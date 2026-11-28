@@ -31,6 +31,7 @@ jobs:
           node research/technical-lab/test_alfred_semiconductor.mjs
           node research/technical-lab/test_semi_monthly_replay.mjs
           node research/technical-lab/test_semi_market_outcomes.mjs
+          node research/technical-lab/test_electronic_components_m3.mjs
           node research/technical-lab/audit_semi_monthly.mjs research/technical-lab/semi_monthly_run_46142381437.json "$RUNNER_TEMP/semi-audit.json"
       - name: Recompute stored exploratory transfer diagnostics
         run: |
