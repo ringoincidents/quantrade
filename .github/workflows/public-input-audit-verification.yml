@@ -1,0 +1,31 @@
+name: Public filing valuation input audit
+on:
+  pull_request:
+    branches: [verification/valuation-dossier-20261128]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Valuation regression and dated filing audit
+        run: |
+          export PYTHONPATH="$PWD"
+          python -m unittest discover -s tests/capabilities -p 'test_valuation*.py' -v
+          python verification/valuation/test_dcf_diagnostics.py -v
+          python verification/valuation/test_method_gate.py -v
+          python verification/valuation/test_fcff_wacc.py -v
+          python verification/valuation/test_peer_valuation.py -v
+          python verification/valuation/test_valuation_dossier.py -v
+          python verification/valuation/test_public_input_audit.py -v
+          PYTHONPATH="$PWD:$PWD/verification/valuation" python - <<'PY'
+          import json
+          from test_public_input_audit import audit
+          r=audit();b=r["report"]
+          print("PUBLIC_INPUT_AUDIT "+json.dumps({"sha256":r["report_sha256"],"state":b["state"],"matches":len(b["crosscheck"]),"diagnostics":b["diagnostics"],"blocked_methods":[m["method"] for m in b["methods"]],"approved":b["valuation_target_approved"]},sort_keys=True))
+          PY
