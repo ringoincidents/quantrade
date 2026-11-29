@@ -85,3 +85,28 @@ def ceiling(category,*,stress_loss_bps,existing_pending_bps,case_risk_consumed_b
         category_limit=max(0,c["category_cap_bps"]-existing)
         bound=int(min(case_limit,category_limit,*headrooms))
     return {**out,"state":"ARITHMETIC_ONLY","additional_ceiling_bps":bound,"stress_bps":stress}
+
+def lot_ceiling(category,*,nav_krw,unit_cost_krw,minimum_lot,requested_units,**kwargs):
+    """Diagnostic exact KRW per whole lot, includes already pending exposure."""
+    from portfolio_projection import number
+    result=ceiling(category,**kwargs)
+    result["maximum_units"]=None;result["requested_fits"]=False
+    if result["state"]!="ARITHMETIC_ONLY":return result
+    try:
+        nav=number(nav_krw,nonnegative=True);cost=number(unit_cost_krw,nonnegative=True)
+        require(nav>0 and cost>0,"MATERIAL_INPUT_INVALID")
+        require(type(minimum_lot) is int and minimum_lot>0 and type(requested_units) is int and requested_units>0,"LOT_INVALID")
+    except ValueError:return {**result,"state":"BLOCKED","reason":"LOT_OR_NAV_INVALID"}
+    with localcontext(Context(prec=80)):
+        cap=nav*Decimal(result["additional_ceiling_bps"])/10000
+        units=int(cap//(cost*minimum_lot))*minimum_lot
+    return {**result,"maximum_units":units,"requested_fits":requested_units%minimum_lot==0 and requested_units<=units,"additional_ceiling_krw":str(cap)}
+
+def drawdown_from_marks(performance):
+    """Flow-neutral drawdown from existing reconciled mark engine, no auto action."""
+    from decimal import Decimal
+    require(performance.get("schema")=="performance-boundary-v1","PERFORMANCE_CONTRACT")
+    current=Decimal(performance["current_drawdown_fraction"])
+    require(current.is_finite() and -1<=current<=0,"DRAWDOWN_RANGE")
+    result=drawdown_stage(int(-current*10000))
+    return {**result,"basis":"FLOW_ADJUSTED_SAMPLED_WEALTH","independent_reconciliation":False}

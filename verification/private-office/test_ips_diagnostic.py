@@ -29,3 +29,14 @@ class IPSReferenceTests(unittest.TestCase):
         self.assertIsNone(ips.ceiling("normal",**args,risk_veto=True)["additional_ceiling_bps"])
         args["headrooms_bps"]={}
         self.assertEqual(ips.ceiling("normal",**args)["state"],"BLOCKED")
+
+    def test_integer_lot_and_pending_exposure(self):
+        heads={k:1000 for k in ("issuer","sector","theme","cash_after_costs","aggregate_risk","liquidity")}
+        v=ips.lot_ceiling("normal",nav_krw="5000000",unit_cost_krw="70000",minimum_lot=1,requested_units=2,stress_loss_bps=2000,existing_pending_bps=0,case_risk_consumed_bps=0,headrooms_bps=heads,lookthrough_verified=True)
+        self.assertEqual(v["maximum_units"],1)
+        self.assertFalse(v["requested_fits"])
+        self.assertFalse(v["order_authorized"])
+    def test_flow_adjusted_drawdown(self):
+        import performance_view as p
+        v=p.evaluate(p.fixture(),currency="KRW",scope="FULL_NAV",flow_coverage_confirmed=True)
+        self.assertEqual(ips.drawdown_from_marks(v)["stage"],"NORMAL")

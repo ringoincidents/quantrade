@@ -22,11 +22,11 @@ def get(handler):
         if r.get("opening_cost_basis")=="OWNER_REPORTED_AVERAGE_UNVERIFIED":html+="<p>기초 원가: 소유자 입력 평균가 · 기존 수수료 반영 여부 미검증</p>"
         p=r["performance"]
         if p:
-            html+="<p>투자 손익(KRW): "+e(p["investment_pnl"])+"</p><p>TWR: "+e(round(float(p["twr_fraction"])*100,4))+"%</p>"
+            html+="<p>투자 손익(KRW): "+e(p["investment_pnl"])+"</p><p>TWR: "+e(round(float(p["twr_fraction"])*100,4))+"%</p><p>현재 낙폭: "+e(round(float(p["current_drawdown_fraction"])*100,4))+"% / 표본 최대 낙폭: "+e(round(float(p["sampled_max_drawdown_fraction"])*100,4))+"%</p>"
             fx=r.get("fx_attribution")
             if fx:html+="<p>평가 시점 기준 환율 기여(KRW): "+e(fx["fx_carry_krw"])+" / 현지 자산·소득 효과: "+e(fx["local_asset_and_income_krw"])+"</p><p>거래 순간의 환율 손익을 검증한 값은 아닙니다.</p>"
             m=p["mwr"]
             html+="<p>MWR (연율 XIRR): "+(e(round(m["annualized_fraction"]*100,4))+"%" if m["state"]=="COMPUTED" else e(m["reason"]))+"</p>"
         else:html+="<p>수익률 미산출: "+e(r["performance_blocker"])+"</p>"
-    html+="<p>최초 스냅샷의 기존 보유종목에는 소유자 입력 원가 필요. 이후 전체 거래·현금 기록과 종료 스냅샷 필요. 모든 입출금 시각의 평가 스냅샷 필요. 누락 거래, 환전 및 단순 분할 기록 지원. 현금 대체 지급·합병 등 복합 기업행위, 시세/환율 자동 검증 및 독립 증빙은 미지원입니다.</p></main></html>"
+    html+="<p>정책 벤치마크: 승인된 지수·비중·환헤지 정의 미확정. 운영비 차감 후 이익: 비용 원장 미대조.</p><p>최초 스냅샷의 기존 보유종목에는 소유자 입력 원가 필요. 이후 전체 거래·현금 기록과 종료 스냅샷 필요. 모든 입출금 시각의 평가 스냅샷 필요. 누락 거래, 환전 및 단순 분할 기록 지원. 현금 대체 지급·합병 등 복합 기업행위, 시세/환율 자동 검증 및 독립 증빙은 미지원입니다.</p></main></html>"
     handler.send(200,html.encode())
