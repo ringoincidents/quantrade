@@ -1,3 +1,66 @@
+# CURRENT OPERATOR PROCEDURE — QuanTrade 1.0 verification only (2026-11-29)
+
+**Only this top section is the current execution procedure. All subsequent sections are preserved historical records, NOT executable instructions. Earlier SHAs, migration versions, paths and commands are superseded.** 
+Executable SHA: `a760afc498eabe004eeef08dd949757da203d809`. Migration 6 on new verified institutional DB copies only. [CI 16/16](https://github.com/ringoincidents/quantrade/actions/runs/46250244998), [P1](https://github.com/ringoincidents/quantrade/actions/runs/46250244985) SUCCESS. Latest package is LOCAL STAGE A E2E TESTED, not a fully accepted actual deployment. Stage A and B separate. No operator command below authorizes itself. No real account or trade, policy activation, paid API, new purchase, main merge, Phase5/6, existing timers/Squid change.
+
+## 1. Offline / read-only preflight (no host change)
+Use exact detached checkout on authorized separate machine. Do not clone into /opt/quantrade; no git pull of operational checkout. From checkout:
+```sh
+git rev-parse HEAD
+python3.12 scripts/qt_release_offline.py institutional
+python3.12 scripts/qt_release_offline.py duty
+python3.12 scripts/qt_release_offline.py office
+```
+Full regression remains CI outside 1GB VPS. Cross-repo probe only with authorized clean Holdings checkout at c63801e033af838718b3b43cbd05ace935a6d651 and existing pinned dependencies, ephemeral no-network sandbox with no production credentials:
+```sh
+python3.12 scripts/qt_holdings_contract_probe.py /approved/isolated/holdings-checkout
+```
+Not executed yet (DNS/read-only execution access blocker). Python network guard is not an OS sandbox; run in isolated no-network environment. Actual provider/model use prohibited. Code checks local fixture delivery only, not deployment. No canonical feed publication.
+
+Read-only host gate before any later approved staging:
+```sh
+git -C /opt/quantrade rev-parse HEAD
+systemctl is-active qt-public-duty.timer qt-operations-audit.timer qt-audit-hq-prepare.timer squid.service
+command -v python3.12
+command -v cryptsetup || true
+command -v openssl || true
+```
+Verify expected previous SHA and all existing states/caps, 780MiB available, >=6GiB free, Python3.12, new dedicated UID not root/qt-duty, current CPU/memory/Swap and baseline latency. The observed 790MiB is historical and just 10MiB over candidate threshold. No full CI, concurrent permanent service or resource upgrade assumed. Existing checkout/timers/Squid unchanged.
+
+## 2. STAGE A — after separate Founder approval only
+Approval must specify isolated checkout, dedicated qt-verify identity, new root/receiver storage, allowed public providers and bounded runs. Scope: UST/BLS verified public sources and synthetic trials only; no private financial DB. Actual Stage A deployment remains not authorized.
+- Operator prepares NEW root-managed detached checkout `/opt/quantrade-verify-a760afc498eabe004eeef08dd949757da203d809`; verify exact SHA, clean tree, ownership, no writable code. Existing stage_fixture.py --checkout and --sha is read-only preflight. Do not use prior checkout SHA. Only after approval, set dedicated /opt/quantrade-verify/current symlink to exact new checkout; no replacement of existing live object. New /srv/qt-stage-a-verification 0700 owned by qt-verify, outside original paths. No deletion/migration of existing DB. New staged services only, no enable/timer.
+- Stage A cycle: verification/operations-duty/qt-stage-a-cycle.service, stage-a.env.example, root-only env file /etc/quantrade-verify/stage-a.env with QT_STAGE_A_PUBLIC_ENABLED=1 only after scope approval. Unit executes existing public_duty, archive_dispatch, office_projection and operations_audit via stage_a_cycle.py. Each tick respects existing public schedule, does not backfill missed network jobs. Explicit isolated new root fixed SCENARIO or PUBLIC_REFERENCE, never mixed. No real personal data. Check existing units and all candidate states before every start; one candidate at a time. Installed unit only after separate approval and review, no automatic enable.
+- Stage A receiver: separately approved isolated Railway verification Office image built from exact executable SHA and existing Dockerfile.ui-auth. Configure QT_MANUAL_PORTFOLIO_ENABLED=0, QT_STAGE_A_RECEIVER_ENABLED=1, QT_STAGE_A_ENV=PUBLIC_REFERENCE (SCENARIO for synthetic only), QT_STAGE_A_RECEIPT_DB=/approved/isolated/owner/stage-a-receipts.sqlite, two directional key-file settings in stage-a.env.example, existing OFFICE_ORIGIN and owner access token. Use distinct 0600 files under dedicated UID, not Git or chat, no personal data. Receiver needs verified persistent storage and exact approved HTTPS Railway hostname; existing no-volume environment is NOT accepted. No new volume purchase implied. No default production deployment. Check auth and sender/receiver storage with synthetic payload first.
+- Sender: verification/operations-duty/qt-stage-a-send.service. Explicit QT_STAGE_A_TRANSFER_ENABLED=1, QT_STAGE_A_UID numeric producer uid, QT_STAGE_A_RECEIVER_URL exact approved https://<approved>.up.railway.app/internal/v1/qt-stage-a-projection, QT_STAGE_A_INTENT_PATH new unique absolute path under 0700 stage root. Request/receipt key files /srv/qt-stage-a-verification/request.key and receipt.key, directional keys distinct. The public certificate and validated HTTPS route must be independently checked. No blind retry or same intent overwrite. Authenticated receipt means transport only.
+- Optional approved local Office unit from previous iteration may be used instead of Railway for bounded fixture; no private data and never concurrently with collector/sender. Its candidate auth-origin constraints must be respected. Actual host install and start not tested. No systemd timer introduced by this package; periodic verification cadence requires separate approved stage-only scheduler design.
+
+Illustrative operator commands AFTER approved installation/config review and read-only preflight, not commands to run now:
+```sh
+SHA=a760afc498eabe004eeef08dd949757da203d809
+VERIFY=/opt/quantrade-verify-$SHA
+sudo python3.12 -B "$VERIFY/verification/operations-duty/stage_fixture.py" --checkout "$VERIFY" --sha "$SHA"
+systemctl is-active qt-verification-fixture.service qt-stage-a-cycle.service qt-stage-a-send.service qt-verify-office.service
+# Proceed only if all candidate units inactive and live services unchanged:
+# sudo systemctl start qt-stage-a-cycle.service
+# sudo -u qt-verify python3.12 -B "$VERIFY/verification/operations-duty/stage_a_cycle.py" --root /srv/qt-stage-a-verification status
+# sudo systemctl start qt-stage-a-send.service
+```
+Verify actual archive, audit state (EXCEPTION is a finding, not success), source timestamps and projection/receipt hash, signed health route /internal/v1/qt-stage-a-health, Field/Lab/Office login, explicit stale/missing/unknown, no account/authority. Check restart retention and replay rejection. Local fixture already passed actual two-process HTTP; real TLS and actual Railway persistence remain pending. External watchdog and monitor-self receipt still not fully implemented.
+Measure RSS/MemoryCurrent/MemoryPeak, CPUUsageNSec, MemAvailable, Swap, disk, response p95 and existing timer/Squid health. Candidate units 96MiB/20% CPU/16 tasks, bounded runtimes. Stop candidate only for MemAvailable <300MiB, swap +64MiB, disk <5GiB, cap hit, p95 regression vs baseline, health degradation, auth/integrity mismatch; proposed p95 local <=1s. No automatic supervisor or guaranteed permanent capacity.
+Rollback if authorized: `sudo systemctl stop qt-stage-a-send.service qt-stage-a-cycle.service qt-verify-office.service` ONLY those installed isolated candidate units; verify old timers/Squid active, retain new evidence and backups. Revert only candidate code pointer/config to exact previously verified candidate, not original production checkout. Never overwrite live DB or delete failed evidence. New migration6 only on verified separate copies; restoration into NEW path. No actual rollback or host change performed.
+
+## 3. STAGE B — separately blocked
+No actual private data until separately approved real LUKS2 file-backed store, root-owned nonwritable underlay, verified mapper UUID, mount/unmount/reboot/UID restrictions and independent security, encrypted offhost recovery, Founder acceptance. Existing storage_layout.EncryptedMountGate and encrypted_backup.py remain tested synthetic. QT_PRIVATE_STORAGE_ACCEPTED=1 and QT_MANUAL_PORTFOLIO_ENABLED=1 only after approval, QT_PRIVATE_LUKS_MOUNT, QT_PRIVATE_LUKS_UUID and owner DB path exact. Stage A receiver cannot run with manual DB. No auto unlock, keys separate from ciphertext. If locked, private data inaccessible, public duty remains independent. No actual encryption or backup generated. No formatting commands authorized here. Key loss without recovery means data irrecoverable. Use independently verified external ciphertext/keys; new restore path only. Actual backup/restore and host security outstanding.
+
+## 4. Remaining authority and acceptance
+Need actual Holdings isolated run, complete official schedule and market data rights, authenticated qualified reviewers, actual cost/evidence and HQ unknown-record resolution. No inferred attempt timestamps or closure from remote comment. All 26 map in integration ledger; 18/18 criteria unchanged, 0/18 accepted, actual F08 10 trading sessions and 24h/72h/7d prospective. Actual stage deployment/real account/production separately approved. Engineering not exhausted (actual inter-service host lifecycle, reviewer/approval/replan, complete UI/reporting, calendar, strategy lifecycle, watchdog). Release INCOMPLETE. 
+
+---
+
+# HISTORICAL RUNBOOK ARCHIVE — DO NOT EXECUTE BELOW
+The following is preserved chronological development evidence only; all prior commands and SHAs superseded by CURRENT OPERATOR PROCEDURE above.
+
 # QT 1.0 verification deployment and owner runbook — 2026-11-29
 Status: preparatory, not authorization. PR #173 draft, tested executable c530f9093bd7144a4700d5ab5f538c5df06bc7b1. Preserve existing #142 F08, #150 operations and #174 inactive IPS. No real account read/order, main merge, paid service or production mutation.
 
