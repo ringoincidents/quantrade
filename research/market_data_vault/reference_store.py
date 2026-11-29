@@ -62,6 +62,33 @@ def normalize(provider,series,data):
             if r["value"]==".":
                 continue
             rows.append((series,d,number(r["value"]),"PERCENT",None))
+    elif provider=="BLS":
+        # Fixed public BLS series only. Observation month is not release date.
+        units={"CUSR0000SA0":"INDEX","CUSR0000SA0L1E":"INDEX","CES0000000001":"THOUSAND_PERSONS","LNS14000000":"PERCENT"}
+        if series!="US_MACRO_4" or data.get("status")!="REQUEST_SUCCEEDED":
+            raise ValueError("UNSUPPORTED_BLS")
+        result=data["Results"]
+        if isinstance(result,list):
+            if len(result)!=1:raise ValueError("BLS_RESULT_SHAPE")
+            result=result[0]
+        ids=set()
+        for item in result["series"]:
+            sid=item["seriesID"]
+            if sid not in units or sid in ids:raise ValueError("BLS_SERIES_SET")
+            ids.add(sid);periods=set()
+            if not isinstance(item["data"],list) or not 0<len(item["data"])<=36:raise ValueError("BLS_ROW_COUNT")
+            for obs in item["data"]:
+                per=obs["period"];yr=obs["year"]
+                if per=="M13":continue
+                if not isinstance(yr,str) or len(yr)!=4 or not yr.isdigit() or not isinstance(per,str) or len(per)!=3 or per[0]!="M" or not per[1:].isdigit():raise ValueError("BLS_PERIOD")
+                day=date(int(yr),int(per[1:]),1).isoformat()
+                if day in periods:raise ValueError("BLS_DUPLICATE_PERIOD")
+                periods.add(day)
+                if obs["value"] in ("","-","."):continue
+                value=number(obs["value"])
+                if Decimal(value)<0:raise ValueError("BLS_NEGATIVE")
+                rows.append((sid,day,value,units[sid],None))
+        if ids!=set(units) or {r[0] for r in rows}!=ids:raise ValueError("BLS_SERIES_SET")
     elif provider=="DART":
         corp,year,report,scope=series.split(":")
         if scope!="CFS" or data["status"]!="000":

@@ -10,6 +10,7 @@ import manual_office
 import manual_journal_office
 import treasury_archive
 import manual_accounting_office
+import bls_archive
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED
@@ -121,4 +122,8 @@ if __name__=="__main__":
     archive_dir=os.environ.get("QT_TREASURY_ARCHIVE_DIR")
     if archive_dir:legacy.TREASURY_CACHE=treasury_archive.ArchiveCache(archive_dir)
     manual_db=os.environ.get("QT_MANUAL_PORTFOLIO_DB") if os.environ.get("QT_MANUAL_PORTFOLIO_ENABLED")=="1" else None
+    bls_db=os.environ.get("QT_BLS_REFERENCE_DB")
+    if manual_db and bls_db and os.path.realpath(manual_db)==os.path.realpath(bls_db):
+        raise SystemExit("PRIVATE_AND_MARKET_DB_MUST_BE_SEPARATE")
+    if bls_db:legacy.BLS_DATA_CACHE=bls_archive.Cache(bls_db)
     Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth,manual_db).serve_forever()

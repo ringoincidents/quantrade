@@ -94,7 +94,7 @@ CACHE=Cache()
 def render(v):
     from html import escape
     e=lambda x:escape(str(x),quote=True)
-    out=['<div class="section">BLS / DIRECT API V1</div><p class="notice">'+e(v["state"])+' · 확인 '+e(v["checked_at"] or "없음")+' · 3시간 단위 접속 시 갱신 시도. 최초 발표시각 미검증.</p>']
+    out=['<div class="section">BLS / DIRECT API V1</div><p class="notice">'+e(v["state"])+' · 확인 '+e(v["checked_at"] or "없음")+' · '+('별도 수집기로 저장된 과거 참고값.' if v.get('mode')=='BLS_PERSISTED_REFERENCE' else '3시간 단위 접속 시 갱신 시도.')+' 최초 발표시각 미검증.</p>']
     for x in v["rows"]:
         out.append('<div class="row"><span>'+e(x["label"])+'<br><small>'+e(x["observation_date"] or "미확인")+' · <a href="'+e(x["source"])+'">BLS 원문</a></small></span><strong>'+e("미확인" if x["value"] is None else x["value"]+" "+x["unit"])+'</strong></div>')
         for k,label in (("mom_pct","전월비 %"),("yoy_pct","전년비 % (계절조정 지수 계산)"),("monthly_change_people","전월 고용차 명")):

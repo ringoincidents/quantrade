@@ -92,6 +92,12 @@ def reconcile(snapshots,records):
         lots={};realized={c:ZERO for c in CCY};dividends=realized.copy();fees=realized.copy()
         by_asset={};events=[x["event"] for x in records if x["event"]["kind"]!="VOID"]
         events.sort(key=lambda e:(timestamp(e["at"]),e["id"]))
+        # ID is not a broker execution sequence; never infer ambiguous trade order.
+        grouped={}
+        for e in events:
+            key=(e["at"],e["currency"])
+            grouped.setdefault(key,[]).append(e["kind"])
+        if any(len(kinds)>1 and any(k in ("BUY","SELL") for k in kinds) for kinds in grouped.values()):return status("AMBIGUOUS_EVENT_ORDER")
         if any(timestamp(e["at"])<=timestamp(opening["as_of"]) for e in events):
             return status("EVENT_AT_OR_BEFORE_OPENING")
         if any(timestamp(e["at"])>timestamp(snapshots[-1][1]["as_of"]) for e in events):
