@@ -32,7 +32,7 @@ def evaluate(marks,*,currency,scope,flow_coverage_confirmed=False):
                         "period_return_fraction":None if period is None else str(period),"wealth_index":str(index),"drawdown_fraction":str(index/peak-1),"evidence_ref":ref})
             prev=at;last=post
         return {"schema":SCHEMA,"currency":currency,"opening_nav":str(first),"closing_nav":str(last),"net_external_flows":str(flows),
-                "investment_pnl":str(last-first-flows),"twr_fraction":str(index-1),"sampled_max_drawdown_fraction":str(dd),
+                "investment_pnl":str(last-first-flows),"twr_fraction":str(index-1),"sampled_max_drawdown_fraction":str(dd),"current_drawdown_fraction":str(index/peak-1),
                 "marks":out,"flow_boundary_method":"PRE_POST_EXTERNAL_FLOW","annualized_return":None,"mwr":None,
                 "independent_flow_coverage_verified":False,"decision_authorized":False,"order_authorized":False}
 

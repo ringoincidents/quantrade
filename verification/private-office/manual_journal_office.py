@@ -22,9 +22,9 @@ def page(state, message=""):
     for name,label,value in (("id","거래 ID (새 기록은 고유 ID)",""),("prior","수정 시 기존 기준 해시 (신규는 공란)",""),("at","거래 시각 (ISO 8601)",datetime.now(timezone.utc).isoformat())):
         h+='<label>'+esc(label)+'<input name="'+name+'" value="'+esc(value)+'"></label>'
     h+='<label>종류<select name="kind">'+''.join('<option>'+x+'</option>' for x in journal.KINDS)+'</select></label><label>통화<select name="currency"><option>KRW</option><option>USD</option></select></label>'
-    for n,label in (("symbol","종목"),("quantity","매수/매도 수량"),("price","매수/매도 단가"),("fee","매수/매도 수수료 (없으면 0)"),("amount","입출금·배당·별도비용 금액"),("note","메모 (취소 VOID는 사유 필수)")):
+    for n,label in (("symbol","종목"),("quantity","수량 / FX 수취액 / 분할 분자"),("price","단가 / FX 수취통화÷원통화 / 분할 분모"),("fee","수수료 (원통화, 없으면 0)"),("amount","입출금·배당·세금 / FX 원통화 원금"),("note","메모 (취소 VOID는 사유 필수)")):
         h+='<label>'+esc(label)+'<input name="'+n+'"></label>'
-    h+='<p>새 거래는 고유 ID를 사용합니다. 기존 ID의 수정·취소는 해당 기록의 기준 해시와 함께 입력합니다. 삭제 대신 VOID를 기록합니다.</p><button>기록 저장</button></form></main></html>'
+    h+='<p>FX: 통화는 출금 통화, 금액은 원금, 수량은 반대 통화 수취액, 단가는 수취/출금 환율. SPLIT: 종목과 분자·분모만 입력. TAX_ESTIMATE는 현금에 반영되지 않으며 근거 메모 필수. 새 거래는 고유 ID를 사용합니다. 기존 ID의 수정·취소는 해당 기록의 기준 해시와 함께 입력합니다. 삭제 대신 VOID를 기록합니다.</p><button>기록 저장</button></form></main></html>'
     return h.encode()
 
 def get(handler):

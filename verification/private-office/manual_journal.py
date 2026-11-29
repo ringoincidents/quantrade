@@ -9,7 +9,7 @@ from decimal import Decimal, Context, localcontext
 from manual_portfolio import connect, timestamp, private_path
 from portfolio_projection import require, number, text
 
-KINDS=("BUY","SELL","DEPOSIT","WITHDRAWAL","DIVIDEND","FEE","VOID")
+KINDS=("BUY","SELL","DEPOSIT","WITHDRAWAL","DIVIDEND","FEE","TAX_PAID","TAX_ESTIMATE","FX","SPLIT","VOID")
 MAX_EVENTS=10000
 
 def normalize(event):
@@ -35,6 +35,21 @@ def normalize(event):
             notional=q*p
             costs=fee
             cash_delta=(-notional if kind=="BUY" else notional)-fee
+        elif kind=="FX":
+            # amount: source principal; quantity: target cash received; price:
+            # target units per source unit, fee paid in source currency.
+            # Record both actual cash legs; no market-rate assumption.
+            require(symbol is None and amount is not None and q is not None and p is not None and fee is not None and min(amount,q,p)>0,"FX_FIELDS_REQUIRED")
+            require(abs(amount*p-q)<=Decimal("0.000001"),"FX_RATE_MISMATCH")
+            cash_delta=-amount-fee
+            costs=fee
+        elif kind=="SPLIT":
+            # q:p exact ratio, with basis unchanged; no cash in lieu supported.
+            require(symbol is not None and q is not None and p is not None and min(q,p)>0 and q==q.to_integral_value() and p==p.to_integral_value() and amount is None and fee is None,"SPLIT_FIELDS_REQUIRED")
+            cash_delta=Decimal(0)
+        elif kind=="TAX_ESTIMATE":
+            require(symbol is None and amount is not None and amount>0 and q is None and p is None and fee is None and note,"TAX_ESTIMATE_EVIDENCE_REQUIRED")
+            cash_delta=Decimal(0)
         elif kind=="VOID":
             require(note and symbol is None and all(x is None for x in (q,p,amount,fee)),"VOID_FIELDS_INVALID")
             cash_delta=Decimal(0)
@@ -46,10 +61,12 @@ def normalize(event):
             dividend=amount if kind=="DIVIDEND" else Decimal(0)
             costs=amount if kind=="FEE" else Decimal(0)
     def val(x):return None if x is None else str(x)
-    return {"id":eid,"kind":kind,"at":at.isoformat(),"currency":currency,"symbol":symbol,
+    result={"id":eid,"kind":kind,"at":at.isoformat(),"currency":currency,"symbol":symbol,
             "quantity":val(q),"price":val(p),"amount":val(amount),"fee":val(fee),"note":note,
             "cash_delta":str(cash_delta),"external_flow":str(external),"dividend":str(dividend),"cost":str(costs),
             "source":"MANUAL","broker_confirmed":False,"order_authorized":False}
+    if kind=="FX":result.update({"target_currency":"USD" if currency=="KRW" else "KRW","target_cash_delta":str(q)})
+    return result
 
 def init(db):
     db.execute("""CREATE TABLE IF NOT EXISTS manual_events(
@@ -110,6 +127,7 @@ def read(path):
         for item in active:
             e=item["event"]
             for k in totals[e["currency"]]:totals[e["currency"]][k]+=Decimal(e[k])
+            if e["kind"]=="FX":totals[e["target_currency"]]["cash_delta"]+=Decimal(e["target_cash_delta"])
     return {"source":"MANUAL","qualification":"OWNER_REPORTED_NOT_RECONCILED",
             "records":sorted(records.values(),key=lambda x:(x["event"]["at"],x["event"]["id"]),reverse=True),
             "totals":{c:{k:str(v) for k,v in t.items()} for c,t in totals.items()},

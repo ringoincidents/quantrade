@@ -16,7 +16,7 @@ def get(handler):
         html+="<p>대조 불가: "+e(r["reason"])+"</p>"
     else:
         html+="<p>"+e(r["opening_at"])+" ~ "+e(r["closing_at"])+"</p><p>이동평균 원가 · 매수 수수료 포함, 매도 수수료 차감</p><table><tr><th>항목</th><th>KRW</th><th>USD</th></tr>"
-        for k,label in (("realized_native","실현손익"),("unrealized_native","미실현손익"),("dividends_native","배당"),("fees_native","수수료 (중복 차감 금지)")):
+        for k,label in (("realized_native","실현손익"),("unrealized_native","미실현손익"),("dividends_native","배당"),("fees_native","수수료 (중복 차감 금지)"),("fx_fees_native","환전 수수료 (수수료에 포함)"),("tax_paid_native","실납부 세금"),("tax_estimate_native","추정 세금 (현금 미반영)")):
             html+="<tr><td>"+label+"</td>"+"".join("<td>"+e(r[k][c])+"</td>" for c in ("KRW","USD"))+"</tr>"
         html+="</table>"
         if r.get("opening_cost_basis")=="OWNER_REPORTED_AVERAGE_UNVERIFIED":html+="<p>기초 원가: 소유자 입력 평균가 · 기존 수수료 반영 여부 미검증</p>"
@@ -28,5 +28,5 @@ def get(handler):
             m=p["mwr"]
             html+="<p>MWR (연율 XIRR): "+(e(round(m["annualized_fraction"]*100,4))+"%" if m["state"]=="COMPUTED" else e(m["reason"]))+"</p>"
         else:html+="<p>수익률 미산출: "+e(r["performance_blocker"])+"</p>"
-    html+="<p>최초 스냅샷의 기존 보유종목에는 소유자 입력 원가 필요. 이후 전체 거래·현금 기록과 종료 스냅샷 필요. 모든 입출금 시각의 평가 스냅샷 필요. 누락 거래, 환전·기업행위, 시세/환율 자동 검증 및 독립 증빙은 미지원입니다.</p></main></html>"
+    html+="<p>최초 스냅샷의 기존 보유종목에는 소유자 입력 원가 필요. 이후 전체 거래·현금 기록과 종료 스냅샷 필요. 모든 입출금 시각의 평가 스냅샷 필요. 누락 거래, 환전 및 단순 분할 기록 지원. 현금 대체 지급·합병 등 복합 기업행위, 시세/환율 자동 검증 및 독립 증빙은 미지원입니다.</p></main></html>"
     handler.send(200,html.encode())

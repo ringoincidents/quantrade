@@ -91,14 +91,15 @@ def reconcile(snapshots,records):
         cash={c:d(opening["cash"][c]) for c in CCY}
         lots={(p["currency"],p["symbol"]):(d(p["quantity"]),d(p["quantity"])*d(p["average_price"])) for p in opening["positions"]}
         realized={c:ZERO for c in CCY};dividends=realized.copy();fees=realized.copy()
+        tax_paid={c:ZERO for c in CCY};tax_estimate=tax_paid.copy();fx_fees=tax_paid.copy()
         by_asset={};events=[x["event"] for x in records if x["event"]["kind"]!="VOID"]
         events.sort(key=lambda e:(timestamp(e["at"]),e["id"]))
         # ID is not a broker execution sequence; never infer ambiguous trade order.
         grouped={}
         for e in events:
-            key=(e["at"],e["currency"])
-            grouped.setdefault(key,[]).append(e["kind"])
-        if any(len(kinds)>1 and any(k in ("BUY","SELL") for k in kinds) for kinds in grouped.values()):return status("AMBIGUOUS_EVENT_ORDER")
+            for c in CCY if e["kind"]=="FX" else (e["currency"],):
+                grouped.setdefault((e["at"],c),[]).append(e["kind"])
+        if any(len(kinds)>1 and any(k in ("BUY","SELL","FX","SPLIT") for k in kinds) for kinds in grouped.values()):return status("AMBIGUOUS_EVENT_ORDER")
         if any(timestamp(e["at"])<=timestamp(opening["as_of"]) for e in events):
             return status("EVENT_AT_OR_BEFORE_OPENING")
         if any(timestamp(e["at"])>timestamp(snapshots[-1][1]["as_of"]) for e in events):
@@ -116,6 +117,15 @@ def reconcile(snapshots,records):
                 e=events[idx];idx+=1;c=e["currency"];kind=e["kind"];key=(c,e["symbol"])
                 cash[c]+=d(e["cash_delta"]);fees[c]+=d(e["cost"]);dividends[c]+=d(e["dividend"])
                 if cash[c]<0:return status("NEGATIVE_CASH_OR_MISSING_EVENT")
+                if kind=="FX":
+                    cash[e["target_currency"]]+=d(e["target_cash_delta"]);fx_fees[c]+=d(e["fee"])
+                elif kind=="SPLIT":
+                    if key not in lots:return status("SPLIT_WITHOUT_POSITION")
+                    held,basis=lots[key];new=held*d(e["quantity"])/d(e["price"])
+                    if new.as_tuple().exponent < -12:return status("FRACTIONAL_SPLIT_REQUIRES_EXPLICIT_CASH_EVENT")
+                    lots[key]=(new,basis)
+                elif kind=="TAX_PAID":tax_paid[c]+=d(e["amount"])
+                elif kind=="TAX_ESTIMATE":tax_estimate[c]+=d(e["amount"])
                 if kind in ("BUY","SELL"):
                     q,p,f=map(d,(e["quantity"],e["price"],e["fee"]))
                     held,basis=lots.get(key,(ZERO,ZERO))
@@ -157,6 +167,8 @@ def reconcile(snapshots,records):
                 "fx_attribution":None,
                 "realized_native":{c:fmt(realized[c]) for c in CCY},"unrealized_native":{c:fmt(unrealized[c]) for c in CCY},
                 "dividends_native":{c:fmt(dividends[c]) for c in CCY},"fees_native":{c:fmt(fees[c]) for c in CCY},
+                "tax_paid_native":{c:fmt(tax_paid[c]) for c in CCY},"tax_estimate_native":{c:fmt(tax_estimate[c]) for c in CCY},
+                "fx_fees_native":{c:fmt(fx_fees[c]) for c in CCY},
                 "asset_realized":[{"currency":c,"symbol":s,"pnl":fmt(v)} for (c,s),v in sorted(by_asset.items())],
                 "performance":None,"performance_blocker":None,"broker_confirmed":False,
                 "flow_coverage_independently_verified":False,"decision_authorized":False,"order_authorized":False}
