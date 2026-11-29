@@ -22,7 +22,7 @@ def cycle(root,now,environment,*,loader=None):
     require(environment in ("SCENARIO","PUBLIC_REFERENCE"),"ENVIRONMENT")
     require((environment=="SCENARIO" and loader is not None) or (environment=="PUBLIC_REFERENCE" and loader is None and os.environ.get("QT_STAGE_A_PUBLIC_ENABLED")=="1"),"SOURCE_AUTHORITY")
     # A root is permanently scoped; never mix a fixture with public observations.
-    for name in ("stage.lock","environment","public.sqlite","audit.sqlite","duty.json"):
+    for name in ("stage.lock","environment","public.sqlite","public.sqlite.lock","audit.sqlite","duty.json"):
         f=root/name
         if f.exists() or f.is_symlink():
             st=f.lstat();require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1 and stat.S_IMODE(st.st_mode)==0o600,"STAGE_FILE")
@@ -36,6 +36,11 @@ def cycle(root,now,environment,*,loader=None):
         require(mode.is_file() and not mode.is_symlink() and mode.read_text()==environment,"ENVIRONMENT_MISMATCH")
         for name in ("treasury","bls"):
             d=root/name;d.mkdir(mode=0o700,exist_ok=True);require(d==d.resolve() and d.stat().st_uid==os.getuid() and stat.S_IMODE(d.stat().st_mode)==0o700,"ARCHIVE_DIR")
+        # SQLite creation must not depend on caller umask. Pre-create only new staged files.
+        for name in ("public.sqlite","audit.sqlite"):
+            f=root/name
+            if not f.exists():
+                fd=os.open(f,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600);os.close(fd)
         config={"QT_PUBLIC_ARCHIVE_ENABLED":"1","QT_PUBLIC_ARCHIVE_ROOT":str(root)}
         prior={k:os.environ.get(k) for k in config};os.environ.update(config)
         try:

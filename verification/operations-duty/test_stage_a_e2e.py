@@ -1,7 +1,8 @@
 """One isolated end-to-end fixture: persisted collector -> sender -> actual UI HTTP.
 Separate subprocess avoids pinned collector module name collisions. No live network.
 """
-import unittest,tempfile,os,sys,subprocess,json,time,http.client
+import unittest,tempfile,os,sys,subprocess,json,time
+from http.client import HTTPConnection
 from pathlib import Path
 from datetime import datetime,timezone
 from unittest.mock import patch
@@ -43,9 +44,11 @@ class E2E(unittest.TestCase):
                 c.cycle(root,n,"SCENARIO",loader=collect)
             # Carry collected historical data to a current fixture projection clock,
             # not a changed observation date. No production freshness assertion.
-            view=c.projection.contract.read(root/"duty.json",os.getuid(),n)
-            body={k:view[k] for k in ("schema","environment","generated_at","jobs","periods","hq_unknown","trade_authorized")}
-            now=int(time.time());body["generated_at"]=now
+            import duty as core
+            now=int(time.time())
+            db=core.open_db(root/"public.sqlite",journal_mode="DELETE")
+            try:body=c.projection.project(db,now,"SCENARIO")
+            finally:db.close()
             c.projection.write(root/"duty.json",body,now)
             env={"PATH":os.environ.get("PATH","/usr/bin:/bin"),"PYTHONPATH":str(ROOT),"PYTHONDONTWRITEBYTECODE":"1","HOME":tmp}
             proc=subprocess.Popen([sys.executable,"-B","-c",CHILD,str(ROOT),str(dest/"stage-a-receipts.sqlite")],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=env)
@@ -55,7 +58,7 @@ class E2E(unittest.TestCase):
                 line=proc.stdout.readline();self.assertTrue(line.strip().isdigit(),"Office startup failed")
                 port=int(line)
                 def http(path,method="GET",data=None,headers=None):
-                    con=http.client.HTTPConnection("127.0.0.1",port,timeout=5)
+                    con=HTTPConnection("127.0.0.1",port,timeout=5)
                     try:
                         con.request(method,path,data,{"Host":"fixture.up.railway.app",**(headers or {})});r=con.getresponse();return r.status,dict(r.getheaders()),r.read()
                     finally:con.close()
