@@ -86,10 +86,11 @@ def reconcile(snapshots,records):
     with localcontext(Context(prec=80)):
         if len(snapshots)<2:return status("OPENING_AND_CLOSING_SNAPSHOTS_REQUIRED")
         opening=snapshots[0][1]
-        if opening["positions"]:return status("EMPTY_OPENING_POSITIONS_REQUIRED")
+        if any(p["average_price"] is None for p in opening["positions"]):return status("OPENING_COST_BASIS_REQUIRED")
         if any(opening["cash"][c] is None for c in CCY):return status("OPENING_CASH_REQUIRED")
         cash={c:d(opening["cash"][c]) for c in CCY}
-        lots={};realized={c:ZERO for c in CCY};dividends=realized.copy();fees=realized.copy()
+        lots={(p["currency"],p["symbol"]):(d(p["quantity"]),d(p["quantity"])*d(p["average_price"])) for p in opening["positions"]}
+        realized={c:ZERO for c in CCY};dividends=realized.copy();fees=realized.copy()
         by_asset={};events=[x["event"] for x in records if x["event"]["kind"]!="VOID"]
         events.sort(key=lambda e:(timestamp(e["at"]),e["id"]))
         # ID is not a broker execution sequence; never infer ambiguous trade order.
@@ -102,9 +103,15 @@ def reconcile(snapshots,records):
             return status("EVENT_AT_OR_BEFORE_OPENING")
         if any(timestamp(e["at"])>timestamp(snapshots[-1][1]["as_of"]) for e in events):
             return status("EVENT_AFTER_CLOSING")
-        idx=0;marks=[];flow_gap=False;fx_gap=False;prior=None
+        idx=0;marks=[];flow_gap=False;fx_gap=False;prior=None;fx_pnl=ZERO;fx_decomp=True;prior_usd=None;prior_fx=None
         for sha,s in snapshots:
             at=timestamp(s["as_of"]);flow=ZERO;flow_events=[]
+            usd_nav=d(s["securities_native"]["USD"])+(d(s["cash"]["USD"]) if s["cash"]["USD"] is not None else ZERO)
+            fx=d(s["fx_usd_krw"]) if s["fx_usd_krw"] is not None else None
+            if prior_usd is not None and prior_usd!=0:
+                if fx is None or prior_fx is None:fx_decomp=False
+                else:fx_pnl+=prior_usd*(fx-prior_fx)
+            prior_usd,prior_fx=usd_nav,fx
             while idx<len(events) and timestamp(events[idx]["at"])<=at:
                 e=events[idx];idx+=1;c=e["currency"];kind=e["kind"];key=(c,e["symbol"])
                 cash[c]+=d(e["cash_delta"]);fees[c]+=d(e["cost"]);dividends[c]+=d(e["dividend"])
@@ -146,6 +153,8 @@ def reconcile(snapshots,records):
         result={"state":"OWNER_LEDGER_RECONCILED","source":"MANUAL","method":METHOD,
                 "qualification":"INTERNAL_RECONCILIATION_ONLY_NOT_BROKER_OR_TAX",
                 "opening_at":opening["as_of"],"closing_at":prior["as_of"],"event_count":len(events),
+                "opening_cost_basis":"OWNER_REPORTED_AVERAGE_UNVERIFIED" if opening["positions"] else "EMPTY_OPENING",
+                "fx_attribution":None,
                 "realized_native":{c:fmt(realized[c]) for c in CCY},"unrealized_native":{c:fmt(unrealized[c]) for c in CCY},
                 "dividends_native":{c:fmt(dividends[c]) for c in CCY},"fees_native":{c:fmt(fees[c]) for c in CCY},
                 "asset_realized":[{"currency":c,"symbol":s,"pnl":fmt(v)} for (c,s),v in sorted(by_asset.items())],
@@ -158,6 +167,10 @@ def reconcile(snapshots,records):
                 perf=performance_view.evaluate(marks,currency="KRW",scope="FULL_NAV",flow_coverage_confirmed=True)
                 perf["mwr"]=irr(marks)
                 result["performance"]=perf
+                if fx_decomp:
+                    result["fx_attribution"]={"method":"PRIOR_USD_NAV_TIMES_FX_CHANGE_AT_MARKS",
+                         "fx_carry_krw":fmt(fx_pnl),"local_asset_and_income_krw":fmt(d(perf["investment_pnl"])-fx_pnl),
+                         "intraperiod_trade_fx_verified":False}
             except ValueError:
                 result["performance_blocker"]="BOUNDARY_PRECISION_OR_NAV_INVALID"
         return result

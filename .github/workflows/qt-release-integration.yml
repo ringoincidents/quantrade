@@ -64,6 +64,17 @@ jobs:
         run: docker build --network none -t qt-office-verify -f verification/private-office/Dockerfile.ui-auth .
       - name: Exercise private storage and auth as the image non-root user
         run: docker run --rm --network none --entrypoint python qt-office-verify -m unittest -v test_manual_office test_manual_journal test_treasury_archive test_ips_diagnostic test_manual_accounting test_bls_archive
+      - name: Separate private and market mount; recreate container and restore synthetic data
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/qt-restart.XXXXXX")
+          trap 'sudo rm -rf "$root"' EXIT
+          mkdir "$root/personal" "$root/market"
+          chmod 755 "$root"
+          chmod 700 "$root/personal" "$root/market"
+          sudo chown 65534:65534 "$root/personal" "$root/market"
+          for mode in write read; do
+            docker run --rm --network none --mount "type=bind,source=$root,target=/state" --entrypoint python qt-office-verify /app/restart_storage_probe.py "$mode" --root /state
+          done
 
   public-bls-roundtrip:
     if: github.head_ref == 'integration/quantrade-1.0-20261129'
