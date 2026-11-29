@@ -356,6 +356,21 @@ class InvestmentOfficeInstitutionalBridgeTests(unittest.TestCase):
         self.assertEqual(0, plans)
         self.assertTrue(self.kernel.verify_ledger_chain())
 
+    def test_fixture_success_through_founder_plan_simulated_record_and_review(self):
+        self._bind()
+        self.kernel.assess_materiality(self.case_id,"HIGH","synthetic end-to-end case")
+        self.assertIn(self.case_id,self.kernel.founder_desk())
+        decision=self.kernel.decide(self.case_id,"APPROVE","synthetic founder fixture; no actual approval")
+        plan=self.kernel.create_decision_plan(decision,"CONDITIONAL","fixture")
+        execution=self.kernel.record_simulated_execution(plan,{"environment":"SCENARIO","broker_side_effect":False})
+        self.assertTrue(execution)
+        reviews=self.kernel.schedule_reviews(self.case_id)
+        self.assertEqual(len(reviews),2)
+        record=self.kernel.conn.execute("SELECT mode,details FROM execution_records WHERE execution_id=?",(execution,)).fetchone()
+        self.assertEqual(record["mode"],"SIMULATED")
+        self.assertFalse(json.loads(record["details"])["broker_side_effect"])
+        self.assertTrue(self.kernel.verify_ledger_chain())
+
     def test_source_observed_at_survives_canonical_evidence_handoff(self):
         result = self._bind()
         row = self.kernel.conn.execute(

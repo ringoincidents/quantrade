@@ -62,7 +62,13 @@ class OrganizationRuntime:
         )
         return eid
 
-    def create_work_order(
+    def create_work_order(self, **kwargs) -> str:
+        with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            return self._insert_work_order(**kwargs)
+
+    def _insert_work_order(
         self,
         *,
         issuer_type: str,
@@ -78,21 +84,20 @@ class OrganizationRuntime:
     ) -> str:
         wid = _id("WO")
         now = _now()
-        with self.conn:
-            self.conn.execute(
-                """INSERT INTO work_orders
-                (work_order_id,issuer_type,issuer_id,recipient_office,recipient_employee_id,
-                 objective,constraints_json,urgency,linked_case_id,authority_scope_json,
-                 budget_json,status,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    wid, issuer_type, issuer_id, recipient_office, recipient_employee_id,
-                    objective, _json(constraints or {}), urgency, linked_case_id,
-                    _json(authority_scope or {}), _json(budget or {}),
-                    "OPEN", now, now,
-                ),
-            )
-        self.kernel.record_activity(
+        self.conn.execute(
+            """INSERT INTO work_orders
+            (work_order_id,issuer_type,issuer_id,recipient_office,recipient_employee_id,
+             objective,constraints_json,urgency,linked_case_id,authority_scope_json,
+             budget_json,status,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                wid, issuer_type, issuer_id, recipient_office, recipient_employee_id,
+                objective, _json(constraints or {}), urgency, linked_case_id,
+                _json(authority_scope or {}), _json(budget or {}),
+                "OPEN", now, now,
+            ),
+        )
+        self.kernel._ledger(
             "WorkOrder", wid, "WORK_ORDER_CREATED",
             {
                 "issuer_type": issuer_type,
@@ -588,6 +593,12 @@ class OrganizationRuntime:
 
     def accept_work_request(self, request_id: str, employee_id: str) -> str:
         """Accept a cross-office request and materialize it as child WorkOrder."""
+        with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            return self._accept_work_request_locked(request_id,employee_id)
+
+    def _accept_work_request_locked(self,request_id,employee_id):
         employee = self._active_employee(employee_id)
         row = self.conn.execute(
             "SELECT * FROM work_requests WHERE request_id=?", (request_id,)
@@ -595,12 +606,16 @@ class OrganizationRuntime:
         if not row:
             raise KeyError(request_id)
         request = dict(row)
-        if request["status"] != "OPEN":
-            raise ValueError(f"work request is not open: {request_id}")
         if request["recipient_office"] != employee["office_id"]:
             raise ValueError("employee belongs to a different office")
         if request["recipient_employee_id"] not in (None, employee_id):
             raise ValueError("work request is assigned to a different employee")
+
+        links=self.conn.execute("SELECT child_work_order_id FROM work_order_links WHERE parent_work_order_id=? AND relation=?",(request["work_order_id"],f"WORK_REQUEST:{request_id}")).fetchall()
+        if request["status"] in ("ACCEPTED","COMPLETED") and len(links)==1 and request["recipient_employee_id"]==employee_id:
+            return links[0]["child_work_order_id"]
+        if request["status"]!="OPEN" or links:
+            raise ValueError("REQUEST_STATE_OR_LINK_CONFLICT")
 
         parent = self.conn.execute(
             "SELECT budget_json,linked_case_id FROM work_orders WHERE work_order_id=?",
@@ -609,7 +624,7 @@ class OrganizationRuntime:
         if not parent:
             raise KeyError(request["work_order_id"])
         context_refs = json.loads(request["context_refs_json"])
-        child_id = self.create_work_order(
+        child_id = self._insert_work_order(
             issuer_type="EMPLOYEE",
             issuer_id=request["issuer_employee_id"],
             recipient_office=employee["office_id"],
@@ -625,23 +640,22 @@ class OrganizationRuntime:
             budget=json.loads(parent["budget_json"]),
         )
         now = _now()
-        with self.conn:
-            self.conn.execute(
-                """INSERT INTO work_order_links
-                (parent_work_order_id,child_work_order_id,relation,created_at)
-                VALUES (?,?,?,?)""",
-                (
-                    request["work_order_id"], child_id,
-                    f"WORK_REQUEST:{request_id}", now,
-                ),
-            )
-            self.conn.execute(
-                """UPDATE work_requests
-                SET recipient_employee_id=?,status='ACCEPTED',updated_at=?
-                WHERE request_id=?""",
-                (employee_id, now, request_id),
-            )
-        self.kernel.record_activity(
+        self.conn.execute(
+            """INSERT INTO work_order_links
+            (parent_work_order_id,child_work_order_id,relation,created_at)
+            VALUES (?,?,?,?)""",
+            (
+                request["work_order_id"], child_id,
+                f"WORK_REQUEST:{request_id}", now,
+            ),
+        )
+        self.conn.execute(
+            """UPDATE work_requests
+            SET recipient_employee_id=?,status='ACCEPTED',updated_at=?
+            WHERE request_id=?""",
+            (employee_id, now, request_id),
+        )
+        self.kernel._ledger(
             "WorkOrder", request["work_order_id"], "WORK_REQUEST_ACCEPTED",
             {
                 "request_id": request_id,
@@ -650,6 +664,19 @@ class OrganizationRuntime:
             },
         )
         return child_id
+
+    def handoff_projection(self, request_id: str) -> dict:
+        """Evidence readback, not Holdings acceptance or authenticated identity."""
+        row=self.conn.execute("SELECT * FROM work_requests WHERE request_id=?",(request_id,)).fetchone()
+        if not row:raise KeyError(request_id)
+        links=self.conn.execute("SELECT child_work_order_id FROM work_order_links WHERE parent_work_order_id=? AND relation=?",(row["work_order_id"],f"WORK_REQUEST:{request_id}")).fetchall()
+        child=links[0][0] if len(links)==1 else None
+        artifacts=[] if child is None else [x[0] for x in self.conn.execute("SELECT artifact_id FROM artifacts WHERE work_order_id=? AND producer_employee_id=?",(child,row["recipient_employee_id"]))]
+        return {"request_id":request_id,"work_order_id":row["work_order_id"],"child_work_order_id":child,
+                "artifact_ids":artifacts,"source_state":row["status"],
+                "receiver_assignment_recorded":bool(child and row["recipient_employee_id"]),
+                "artifact_submitted":bool(artifacts),"holdings_acceptance_verified":False,
+                "canonical_close_authorized":False,"order_authorized":False}
 
     def claim_office_work_request(self, employee_id: str) -> dict | None:
         """Claim the oldest office request and return its child WorkOrder."""

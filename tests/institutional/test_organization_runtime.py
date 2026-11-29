@@ -119,6 +119,20 @@ class OrganizationRuntimeTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual("COMPLETED", row["status"])
 
+    def test_receiver_acceptance_idempotent_and_artifact_not_close(self):
+        wid=self.org.create_work_order(issuer_type="FOUNDER",issuer_id="FOUNDER",recipient_employee_id=self.strategy,objective="fixture")
+        req=self.org.create_work_request(wid,self.strategy,"IID-CHART","fixture",recipient_employee_id=self.chart)
+        with self.assertRaises(ValueError):self.org.accept_work_request(req,self.strategy)
+        child=self.org.accept_work_request(req,self.chart)
+        self.assertEqual(child,self.org.accept_work_request(req,self.chart))
+        self.assertEqual(self.kernel.conn.execute("SELECT count(*) FROM work_order_links WHERE parent_work_order_id=?",(wid,)).fetchone()[0],1)
+        aid=self.org.create_artifact(child,"REPORT","fixture",producer_employee_id=self.chart)
+        p=self.org.handoff_projection(req)
+        self.assertEqual(p["artifact_ids"],[aid])
+        self.assertTrue(p["receiver_assignment_recorded"])
+        self.assertFalse(p["canonical_close_authorized"])
+        self.assertTrue(self.kernel.verify_ledger_chain())
+
     def test_workspace_persists_employee_work_context(self):
         wid = self.org.create_work_order(
             issuer_type="FOUNDER", issuer_id="FOUNDER",
