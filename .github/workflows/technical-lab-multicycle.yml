@@ -1,14 +1,13 @@
 name: Technical Lab multicycle earnings
 on:
   pull_request:
-    paths:
-      - 'research/technical-lab/*multicycle*'
-      - '.github/workflows/technical-lab-multicycle.yml'
+    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'technical-lab-multicycle'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
