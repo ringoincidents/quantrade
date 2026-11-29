@@ -1,0 +1,26 @@
+name: DS quarterly cycle research
+on:
+  pull_request:
+    branches: [verification/samsung-cycle-normalization-20261129]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dated issuer reference diagnostics
+        run: |
+          export PYTHONPATH="$PWD"
+          python verification/valuation/test_samsung_cycle.py -v
+          python verification/valuation/test_ds_quarterly_cycle.py -v
+          PYTHONPATH="$PWD:$PWD/verification/valuation" python - <<'PY'
+          import json
+          from test_ds_quarterly_cycle import run
+          r=run();b=r["report"]
+          print("DS_RESEARCH "+json.dumps({k:b[k] for k in ("calendar_years","latest_ttm","latest_quarter","pre_2026_rolling_margin_max_pct","state")}|{"sha256":r["sha256"]},sort_keys=True))
+          PY
