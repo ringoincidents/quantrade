@@ -1,13 +1,13 @@
 name: Technical Lab semiconductor lead-lag descriptive study
 on:
   pull_request:
-    paths:
-      - '.github/workflows/technical-lab-semi-lead-lag.yml'
+    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   study:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'technical-lab-semi-lead-lag'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
