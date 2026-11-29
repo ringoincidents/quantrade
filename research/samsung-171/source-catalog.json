@@ -1,0 +1,442 @@
+{
+  "ds2023q1": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-first-quarter-2023-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2023Q1",
+    "publication_date_or_vintage": "2023-04-27",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "26c9880a76a5ccc86082cce2d1c4a82c24a124227102767948f56b3781f02709"
+  },
+  "ds2023q2": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-second-quarter-2023-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2023Q2",
+    "publication_date_or_vintage": "2023-07-27",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "2784622ca8051326d2ae740f685a5fa55e7ced6fa1aab4718d2589969e2fc200"
+  },
+  "ds2023q3": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-third-quarter-2023-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2023Q3",
+    "publication_date_or_vintage": "2023-10-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "452172c5830034044c1771a3a6fe8928e7bc3aa376aeb1a58491d8c306b572f4"
+  },
+  "ds2023q4": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2023-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2023Q4",
+    "publication_date_or_vintage": "2024-01-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "813720c75011e3fe51dc29d47a912c9b4cc46e6ae08b859fafb2406a9c5d75a4"
+  },
+  "ds2024q1": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-first-quarter-2024-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2024Q1",
+    "publication_date_or_vintage": "2024-04-30",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "0d16c89336becc3ef4af79537d94bf462e5023cfeb46d431506bcdf7781888b1"
+  },
+  "ds2024q2": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-results-for-second-quarter-of-2024",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2024Q2",
+    "publication_date_or_vintage": "2024-07-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "5078e60ef9ef5b5c8766b4a928b2ddae9e1eef4b6f198a4214ca2913014e3800"
+  },
+  "ds2024q3": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-results-for-third-quarter-of-2024",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2024Q3",
+    "publication_date_or_vintage": "2024-10-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "b2c891237869ee24e38bddc41c1524800361f34097a26860eb1ad87e234e90d9"
+  },
+  "ds2024q4": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2024-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2024Q4",
+    "publication_date_or_vintage": "2025-01-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "ec9df54f6ec39b7945483fbef2602a70ef6d8c5733fd8efd285a709a86c62a6a"
+  },
+  "ds2025q1": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-first-quarter-2025-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2025Q1",
+    "publication_date_or_vintage": "2025-04-30",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "b3d3c624b15804212015b02db1b63b7a7b2f3ef913005a5a3b278e7781e536be"
+  },
+  "ds2025q2": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-second-quarter-2025-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2025Q2",
+    "publication_date_or_vintage": "2025-07-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "d2c7114b553d00c7ce11bc0536dcf5f262611761af00b714c9a5d5801adc4296"
+  },
+  "ds2025q3": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-third-quarter-2025-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2025Q3",
+    "publication_date_or_vintage": "2025-10-30",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "bae264a45f3d86b3502bdb60de9c0732ecdbebb9825b6fbb28c18fff8ab7cb68"
+  },
+  "ds2025q4": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2025-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2025Q4",
+    "publication_date_or_vintage": "2026-01-29",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "1eab3caf910e12b545e1d6667a540eabbc27636dc0af0ee9d6e1a9951822b8a8"
+  },
+  "ds2026q1": {
+    "url": "https://news.samsung.com/kr/삼성전자-2026년-1분기-실적-발표",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2026Q1",
+    "publication_date_or_vintage": "2026-04-30",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "0f0707a8dc3e14a4f8a67e0fec718f04eff074b88d9f4efc23c54f77e6ac9f35"
+  },
+  "ds2026q2": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-second-quarter-2026-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2026Q2",
+    "publication_date_or_vintage": "2026-07-30",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "e568b93cdb45c0304eaabc0ab2ed26f0e99e7bf96b70cd627b7830461a9c79c6"
+  },
+  "ds2026q3": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-third-quarter-2026-results",
+    "scope": "Samsung DS excluding SDC, KRW trillion rounded",
+    "period": "2026Q3",
+    "publication_date_or_vintage": "2026-10-29",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "ec5a4dd7d4842770de844518776c7f93f4b276ced1e40b948018adf69d5e1a55"
+  },
+  "fy2016": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2016-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2016",
+    "publication_date_or_vintage": "2017-01-24",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "710a209f364f9fe97a2b8f3e2a2e46e46bfa04f7389e1103992b6b29afe746cf"
+  },
+  "fy2017": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2017-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2017",
+    "publication_date_or_vintage": "2018-01-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "b5ed3e217a2674f8f0472b1fec5704ad5a0d6e31ae13c26ee90f7d145bdeec17"
+  },
+  "fy2018": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2018-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2018",
+    "publication_date_or_vintage": "2019-01-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "6ce90cd71d6e33ce1f6c9790ff39fc6f76c932cddce4bde38f4ff7c978fa51e4"
+  },
+  "fy2019": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2019-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2019",
+    "publication_date_or_vintage": "2020-01-30",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "b74e8909c047cfa983b286a29898047d5bce0ddcd07bd33874726273ac638ad0"
+  },
+  "fy2020": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2020-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2020",
+    "publication_date_or_vintage": "2021-01-28",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "3177cd6ce66d57e4d7d3667dfe2bf1e6376689184104f78ae3691c9e6ef16fc4"
+  },
+  "fy2021": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2021-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2021",
+    "publication_date_or_vintage": "2022-01-27",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "7a454421fc7b92b4e16f67abea534654caaa05377aa1ccba4f23b27d86d7b192"
+  },
+  "fy2022": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2022-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2022",
+    "publication_date_or_vintage": "2023-01-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "f00aff2851d466da6eca09756889af7e393a81f4212738f2fd69b9e92d5d9931"
+  },
+  "fy2023": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2023-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2023",
+    "publication_date_or_vintage": "2024-01-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "813720c75011e3fe51dc29d47a912c9b4cc46e6ae08b859fafb2406a9c5d75a4"
+  },
+  "fy2024": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2024-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2024",
+    "publication_date_or_vintage": "2025-01-31",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "ec9df54f6ec39b7945483fbef2602a70ef6d8c5733fd8efd285a709a86c62a6a"
+  },
+  "fy2025": {
+    "url": "https://news.samsung.com/global/samsung-electronics-announces-fourth-quarter-and-fy-2025-results",
+    "scope": "Samsung CFS, KRW trillion rounded",
+    "period": "2025",
+    "publication_date_or_vintage": "2026-01-29",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "1eab3caf910e12b545e1d6667a540eabbc27636dc0af0ee9d6e1a9951822b8a8"
+  },
+  "fy25": {
+    "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "scope": "Samsung audited CFS KRW million, class EPS note",
+    "period": "FY2025",
+    "publication_date_or_vintage": "2026-03-10 DART reference date",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "533412fef907b699c3ce52e060a5717c25acbbc598de5a001b3a0dc9577a3574"
+  },
+  "q3pdf": {
+    "url": "https://images.samsung.com/kdp/ir/business-report/2026_3Q_Interim_Business_Report_kr.pdf",
+    "scope": "Samsung reviewed CFS KRW million, DS output and capital notes",
+    "period": "2026Q3 and comparative",
+    "publication_date_or_vintage": "2026-11-16",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "1666926ae5a5af581b1558428167f063655c7c28d2558394dca47c314942f9f7"
+  },
+  "q325.pdf": {
+    "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_3Q_Interim_Report.pdf",
+    "scope": "Samsung 1Gb equivalent after packaging (thousand units)",
+    "period": "9M2025",
+    "publication_date_or_vintage": "2025-11-14",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "da4ffec442cae45ffbba478dbb05001f8dbce0c236a5618c308225548c32667a"
+  },
+  "dart25": {
+    "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260310002820",
+    "scope": "DART business report and TOC",
+    "period": "FY2025",
+    "publication_date_or_vintage": "2026-03-10",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "72cc0474dc0ab62c854e41b6b2d00c2aafbd7afa9f6dc68c1a0587f2633174d8"
+  },
+  "dart25-20": {
+    "url": "https://dart.fss.or.kr/report/viewer.do?rcpNo=20260310002820&dcmNo=11104488&eleId=20&offset=376968&length=55064&dtd=dart4.xsd",
+    "scope": "DART CFS KRW million balance sheet",
+    "period": "FY2025",
+    "publication_date_or_vintage": "2026-03-10",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "e10a4078fca2cadb1145338c38d0cb459373d84debf484a41c7e50f33b5c238e"
+  },
+  "dart25-21": {
+    "url": "https://dart.fss.or.kr/report/viewer.do?rcpNo=20260310002820&dcmNo=11104488&eleId=21&offset=432032&length=19681&dtd=dart4.xsd",
+    "scope": "DART CFS KRW million income",
+    "period": "FY2025",
+    "publication_date_or_vintage": "2026-03-10",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "5233bcc8247f92dda6e3856ac726094743be953e61787a3636f2bb187fd963dc"
+  },
+  "dart25-24": {
+    "url": "https://dart.fss.or.kr/report/viewer.do?rcpNo=20260310002820&dcmNo=11104488&eleId=24&offset=587836&length=47267&dtd=dart4.xsd",
+    "scope": "DART CFS KRW million cash flow",
+    "period": "FY2025",
+    "publication_date_or_vintage": "2026-03-10",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "8735686785c8d4563937ab30afa253ae7f1afebce558cce042b661515035f824"
+  },
+  "dart26": {
+    "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261116001482",
+    "scope": "DART business report and TOC",
+    "period": "2026Q3 and comparative",
+    "publication_date_or_vintage": "2026-11-16",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "7199c94b8e1808d0aed4ce0cb58534c4128d940cc2c4613a72d00f7f601d627f"
+  },
+  "dart26-20": {
+    "url": "https://dart.fss.or.kr/report/viewer.do?rcpNo=20261116001482&dcmNo=11660641&eleId=20&offset=174749&length=37802&dtd=dart4.xsd",
+    "scope": "DART CFS KRW million balance sheet",
+    "period": "2026Q3 and comparative",
+    "publication_date_or_vintage": "2026-11-16",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "cf07dbc4cd443122429864612bdccaa3eebe73644020e65ccd3669c945cfc2a3"
+  },
+  "dart26-21": {
+    "url": "https://dart.fss.or.kr/report/viewer.do?rcpNo=20261116001482&dcmNo=11660641&eleId=21&offset=212551&length=24769&dtd=dart4.xsd",
+    "scope": "DART CFS KRW million income",
+    "period": "2026Q3 and comparative",
+    "publication_date_or_vintage": "2026-11-16",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "26f4e383d87cdcd08107c7c2a3fd77bb3a265d97d9b51bdfc0eb13bd04ba07a9"
+  },
+  "dart26-24": {
+    "url": "https://dart.fss.or.kr/report/viewer.do?rcpNo=20261116001482&dcmNo=11660641&eleId=24&offset=339476&length=33050&dtd=dart4.xsd",
+    "scope": "DART CFS KRW million cash flow",
+    "period": "2026Q3 and comparative",
+    "publication_date_or_vintage": "2026-11-16",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "64ce550891a9b937145f604b53fd9bc4d0dc7f272a1b1ac78233d4c322f2df75"
+  },
+  "fed": {
+    "url": "https://www.federalreserve.gov/econres/notes/feds-notes/the-ai-buildout-and-the-economy-publicly-available-data-to-assess-ais-impact-accessible-20260717.htm",
+    "scope": "Fed Figure 3 citing BOK, DRAM export price index (changes only)",
+    "period": "2021-01–2026-05",
+    "publication_date_or_vintage": "2026-07-17",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "9caf5ff04865a97eb873247dd67f314284ac2078155d094ff3e57d4cc88cecf0"
+  },
+  "sksec": {
+    "url": "https://www.sec.gov/Archives/edgar/data/2120882/000119312526461909/d166755d6k.htm",
+    "scope": "SEC 6-K 2120882, K-IFRS consolidated KRW million",
+    "period": "2026Q3 and comparative",
+    "publication_date_or_vintage": "2026-11-16",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "709b5bf5188474f340e31ec2db878f23820c7e87a352811f6749602c7d1277ad"
+  },
+  "sk": {
+    "url": "https://news.skhynix.com/en/q3-2026-business-results/",
+    "scope": "SK hynix preliminary issuer results, management commentary",
+    "period": "2026Q3",
+    "publication_date_or_vintage": "2026-10-28",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "3755cec0fe11f6a25364f89ba26f92b996ec33df6714ba88d932c5096d709a8f"
+  },
+  "musec": {
+    "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312526000018/a2026q4ex991-pressrelease.htm",
+    "scope": "SEC 8-K release, US GAAP, consolidated USD million",
+    "period": "Micron FY2026 fiscal Q4 and FY",
+    "publication_date_or_vintage": "2026-09-30",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "00b489a2c408aafa090b81ee8eea830235046174ce7e2d5fe2dcdc7f987bdf6a"
+  },
+  "m2022": {
+    "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312522000048/mu-20220901.htm",
+    "scope": "SEC Form 10-K US GAAP consolidated USD million including physical asset proxies",
+    "period": "FY2022 and comparative",
+    "publication_date_or_vintage": "2022-10-07",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "ef8f368c0c1426e5f830ab5b1dddf00d8e3c854120016ae43de83987760d79ad"
+  },
+  "m2024": {
+    "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312524000027/mu-20240829.htm",
+    "scope": "SEC Form 10-K US GAAP consolidated USD million including physical asset proxies",
+    "period": "FY2024 and comparative",
+    "publication_date_or_vintage": "2024-10-04",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "a633fc57278d585c08e4485f6188face2b552c8c956bd914ee15c18911e5434d"
+  },
+  "m2025": {
+    "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312525000028/mu-20250828.htm",
+    "scope": "SEC Form 10-K US GAAP consolidated USD million including physical asset proxies",
+    "period": "FY2025 and comparative",
+    "publication_date_or_vintage": "2025-10-03",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "5c67444ba10a6d711fc1c70f4411fc048a81d893ddb2147aa7a19fdf64513204"
+  },
+  "m2026": {
+    "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm",
+    "scope": "SEC Form 10-K US GAAP consolidated USD million including physical asset proxies",
+    "period": "FY2026 and comparative",
+    "publication_date_or_vintage": null,
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "4fc58ad8395fba406bfca1b7eb8535e61887e78824f63c85eaa05d3d6f7f4f7b"
+  },
+  "listing": {
+    "url": "https://www.samsung.com/sec/ir/stock-information/listing-info/",
+    "scope": "Issuer listing history and nominal issued shares",
+    "period": "dated events, dynamic page",
+    "publication_date_or_vintage": null,
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "2737e1f94d09ebbeb799a3937e7ad4cd09065cc4cd36d1c8d8d8e9da3857c051"
+  },
+  "disposal": {
+    "url": "https://www.samsung.com/sec/ir/reports-disclosures/public-disclosure/4096/",
+    "scope": "Treasury share disposal result",
+    "period": "2026-10-30",
+    "publication_date_or_vintage": "2026-11-04",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "3b79a02a5e68786eee2d89416de5d530ad56a2757a65257c45dcc883c4fcb915"
+  },
+  "bok3": {
+    "url": "https://www.bok.or.kr/portal/bbs/P0002018/view.do?menuNo=200366&nttId=11067075",
+    "scope": "BOK daily financial indicators, 3Y sovereign annual percent",
+    "period": "2026-11-25 close",
+    "publication_date_or_vintage": "2026-11-26",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "f9b94cc14ab9f99c7a303e844a21a123811b160d217a0ded0eb2c1c0ec89da9b"
+  },
+  "bok27": {
+    "url": "https://www.bok.or.kr/portal/bbs/P0002018/view.do?menuNo=200366&nttId=11067164",
+    "scope": "BOK daily financial indicators, underlying date 2026-11-26",
+    "period": "2026-11-26 close",
+    "publication_date_or_vintage": "2026-11-27",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "ad74386eaa2347c8ed9cb3df7c8f2ecb8dc0519741e9ce05286862eb30643675"
+  },
+  "bok27.xlsx": {
+    "url": "https://www.bok.or.kr/fileSrc/portal/65207e5a72bd43279a3c5eef3cfef937/1/bca8e61a30dc45e793f54c4eaeaf1a75.xlsx",
+    "scope": "Public attachment, no KRW 10Y row",
+    "period": "through 2026-11-26",
+    "publication_date_or_vintage": "2026-11-27",
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "bd336f782c1bba9224b77ef2290d66d99ec2630df051d3c6c18b153eb9c1d1b6"
+  },
+  "krx": {
+    "url": "https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd?menuId=MDC0201020101",
+    "scope": "Official KRX daily close UI response: login required",
+    "period": "2026-11-27 requested",
+    "publication_date_or_vintage": null,
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "8638b725a4322523ac01689de55a5d1ec0d94c9771c82c63cc71f3374f1e6eb4"
+  },
+  "ecos": {
+    "url": "https://ecos.bok.or.kr/",
+    "scope": "Public ECOS landing page; matching 10Y observation not acquired",
+    "period": "2026-11-27 requested",
+    "publication_date_or_vintage": null,
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "f60b426ddfbd5f1e4abea70b5dd0af27baf774d7af6927e9104a969c0b41bca1"
+  },
+  "krxterms": {
+    "url": "https://openapi.krx.co.kr/contents/OPP/INFO/OPPINFO002.jsp",
+    "scope": "Public market data terms, articles 7/10/11",
+    "period": "retrieval vintage",
+    "publication_date_or_vintage": null,
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "f1dd54bba0048be7224fb7514e41465842493fefd7afa4f450bd08f0f9d2d94e"
+  },
+  "tf0": {
+    "url": "https://www.trendforce.com/presscenter/news/20260930-13258.html",
+    "scope": "Third-party commentary or forecast only",
+    "period": "2026Q4 onward",
+    "publication_date_or_vintage": null,
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "547fb6b64c58ed8695be9155df13ea2ad204e90067a55d08e5c801a7c6ece241"
+  },
+  "tf1": {
+    "url": "https://www.trendforce.com/presscenter/news/20261119-13314.html",
+    "scope": "Third-party commentary or forecast only",
+    "period": "2026Q4 onward",
+    "publication_date_or_vintage": null,
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "1fd41bb35be6af82fb9f56e4f25b38ad7109508e13ca4b0bc910e37f07ce9d92"
+  },
+  "tf2": {
+    "url": "https://www.trendforce.com/presscenter/news/20261127-13327.html",
+    "scope": "Third-party commentary or forecast only",
+    "period": "2026Q4 onward",
+    "publication_date_or_vintage": null,
+    "retrieval_date_kst": "2026-11-29",
+    "sha256": "1e065b8d435365990fe204acfeb3917cc9ee828fc1962875e5edd41539f5a0a3"
+  }
+}
