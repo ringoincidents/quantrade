@@ -261,6 +261,10 @@ def main():
             print(core.canonical(reconcile(db,a.digest,GitHub(local.read_key(a.token_file).decode("ascii")),int(time.time()),a.publisher_id)))
         finally:db.close()
         return
+    if a.action=="apply-reconcile":
+        if os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1" or os.getenv("QT_HQ_RECOVERY_ENABLED")!="1":raise ValueError("RECOVERY_DISABLED")
+        if not a.digest or not a.comment_id or not a.token_file or not a.publisher_id:p.error("reviewed digest, comment, identity and key required")
+    if a.action=="exchange" and os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1":raise ValueError("EXCHANGE_DISABLED")
     with core.locked(path):
         db=core.open_db(path,journal_mode='DELETE');public.init(db);init(db)
         try:

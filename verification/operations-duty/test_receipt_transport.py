@@ -36,3 +36,19 @@ class Receipt(unittest.TestCase):
             with self.assertRaises(ValueError):r.exchange("http://localhost"+r.PATH,self.request,self.ack)
             with self.assertRaises(ValueError):r.envelope({**self.report,"private":"x"},"b"*32,self.now,self.k)
         finally:db.close()
+
+    def test_sender_receipt_persisted_not_holdings_acceptance(self):
+        db=r.open_store(self.path)
+        try:v=r.receive(db,self.request,self.k,self.ack,self.now)
+        finally:db.close()
+        p=Path(self.tmp.name)/"sender.sqlite"
+        db=r.open_store(p)
+        try:
+            x=r.record_sender_receipt(db,self.request,v,self.ack)
+            self.assertFalse(x["holdings_acceptance_verified"])
+            r.record_sender_receipt(db,self.request,v,self.ack)
+            self.assertEqual(db.execute("SELECT count(*) FROM public_sender_receipts").fetchone()[0],1)
+        finally:db.close()
+        db=r.open_store(p)
+        try:self.assertEqual(db.execute("SELECT count(*) FROM public_sender_receipts").fetchone()[0],1)
+        finally:db.close()

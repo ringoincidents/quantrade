@@ -93,6 +93,21 @@ def receive(db,request,request_key,receipt_key,now):
         db.execute("INSERT INTO public_receipts VALUES(?,?,?,?,?)",(v["request_id"],request_sha,v["report_digest"],now,cc.canonical(receipt).decode()))
         db.commit();return receipt
     except BaseException:db.rollback();raise
+def record_sender_receipt(db,request,receipt,receipt_key):
+    """Persist verified directional receipt; never update GitHub or Holdings state."""
+    v=verify_receipt(request,receipt,receipt_key)
+    require(len(cc.canonical(receipt))<=LIMIT,"SIZE")
+    db.execute("""CREATE TABLE IF NOT EXISTS public_sender_receipts(
+        request_id TEXT PRIMARY KEY,report_digest TEXT NOT NULL,request_sha TEXT NOT NULL,receipt TEXT NOT NULL)""")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        body=cc.canonical(receipt).decode()
+        old=db.execute("SELECT report_digest,request_sha,receipt FROM public_sender_receipts WHERE request_id=?",(v["request_id"],)).fetchone()
+        if old:require(tuple(old)==(v["report_digest"],v["request_sha"],body),"SENDER_RECEIPT_CONFLICT")
+        else:db.execute("INSERT INTO public_sender_receipts VALUES(?,?,?,?)",(v["request_id"],v["report_digest"],v["request_sha"],body))
+        db.commit();return v
+    except BaseException:db.rollback();raise
+
 def verify_receipt(request,receipt,key):
     v=verify(receipt,key)
     require(set(v)=={"schema","receiver","sender","request_id","request_sha","report_digest","received_at","state","holdings_acceptance_verified","execution_authorized","trade_authorized"},"RECEIPT_SCHEMA")
