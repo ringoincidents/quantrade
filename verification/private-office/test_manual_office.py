@@ -99,3 +99,17 @@ class ManualOfficeTests(unittest.TestCase):
         form["prior"]=active["digest"]
         self.assertEqual(self.request("POST",path,form)[0],303)
         self.assertEqual(j.read(self.db)["totals"]["KRW"]["external_flow"],"2000")
+
+    def test_accounting_and_home_no_synthetic_nav(self):
+        self.assertEqual(self.request("GET","/assets/manual/performance")[0],303)
+        self.login()
+        st,h,b=self.request("GET","/workspace?space=office")
+        self.assertEqual(st,200)
+        self.assertIn("수동 스냅샷 미입력",b)
+        self.assertNotIn("합성 성과 엔진",b)
+        self.assertEqual(self.request("POST","/assets/manual",self.form())[0],303)
+        self.assertIn("29000",self.request("GET","/workspace?space=office")[2])
+        st,h,b=self.request("GET","/assets/manual/performance")
+        self.assertEqual(st,200)
+        self.assertIn("OPENING_AND_CLOSING_SNAPSHOTS_REQUIRED",b)
+        self.assertIn("no-store",h["Cache-Control"])

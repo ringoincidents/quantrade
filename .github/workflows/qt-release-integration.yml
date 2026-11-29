@@ -63,4 +63,4 @@ jobs:
       - name: Build existing authenticated office image without provider access
         run: docker build --network none -t qt-office-verify -f verification/private-office/Dockerfile.ui-auth .
       - name: Exercise private storage and auth as the image non-root user
-        run: docker run --rm --network none --entrypoint python qt-office-verify -m unittest -v test_manual_office test_manual_journal test_treasury_archive test_ips_diagnostic
+        run: docker run --rm --network none --entrypoint python qt-office-verify -m unittest -v test_manual_office test_manual_journal test_treasury_archive test_ips_diagnostic test_manual_accounting

@@ -9,6 +9,7 @@ import ui_functional_preview as ui
 import manual_office
 import manual_journal_office
 import treasury_archive
+import manual_accounting_office
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED
@@ -18,12 +19,23 @@ def private(path,label):
     return detail(path,label)
 ui.private=private
 
-def home(space):
+def home(space,manual_db=None):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
     # Keep provenance adjacent to the relevant data; only relocate generic settings.
     if space=="field":
         h=h.replace('<p class="muted">실시간 가격 및 위험 모델 미연결</p>', '<p class="muted">실시간 가격 및 위험 모델 미연결</p>'+detail("/market","시장 상황실 · 전체 지표"))
     if space=="office":
+        # Do not lead with synthetic NAV in authenticated office.
+        start=h.index('<h2>자산 현황</h2>')+len('<h2>자산 현황</h2>')
+        end=h.index('</section>',start)
+        content='<p class="muted">개인 저장소 미설정 · 실제 자산 미확인</p>'
+        if manual_db:
+            try:
+                _,s=manual_office.read_current(manual_db)
+                content='<p class="muted">수동 스냅샷 미입력</p>' if s is None else '<p class="muted">소유자 수동 입력 · '+ui.E(s["as_of"])+'</p><div class="metric">'+ui.E(s["nav_krw"] if s["nav_krw"] is not None else "미확정")+' KRW</div>'
+            except Exception:content='<p class="notice">개인 저장소 접근 또는 검증 실패</p>'
+        content+='<a class="item" href="/assets/manual">수동 포트폴리오 ›</a><a class="item" href="/assets/manual/transactions">거래 원장 ›</a><a class="item" href="/assets/manual/performance">성과 대조 ›</a>'+detail("/performance","성과 실험","합성 검증")
+        h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
     h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
     return h
@@ -67,6 +79,8 @@ class Handler(legacy.Handler):
         return super().do_POST()
     def do_GET(self):
         u=urlsplit(self.path)
+        if u.path == "/assets/manual/performance" and not u.query:
+            return manual_accounting_office.get(self)
         if u.path == "/assets/manual/transactions" and not u.query:
             return manual_journal_office.get(self)
         if u.path == "/assets/manual" and not u.query:
@@ -85,7 +99,7 @@ class Handler(legacy.Handler):
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
-                return self.workspace_send(200,home(space),"text/html; charset=utf-8")
+                return self.workspace_send(200,home(space,self.server.manual_db),"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
             t,h=fragment(path)
