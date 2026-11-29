@@ -76,6 +76,6 @@ class PackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"vintage header"):self.pack()
         self.assertFalse(self.dest.exists())
     def test_no_git_destination(self):
-        g=self.root/"git";g.mkdir(mode=0o700);(g/".git").mkdir()
+        g=self.root/"git";g.mkdir(mode=0o700);(g/".git").mkdir();(g/".git"/"HEAD").write_text("ref: refs/heads/main\n")
         with self.assertRaisesRegex(ValueError,"REPOSITORY_PATH_FORBIDDEN"):p.pack(self.intake,self.pin_review,g/"archive")
 if __name__=="__main__":unittest.main(verbosity=2)

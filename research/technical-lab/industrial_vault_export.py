@@ -17,10 +17,15 @@ def sha(b):return hashlib.sha256(b).hexdigest()
 def timestamp(s):
     need(isinstance(s,str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z",s),"UTC_REQUIRED")
     return datetime.fromisoformat(s.replace("Z","+00:00"))
+def has_git_metadata(directory):
+    marker = directory / ".git"
+    # Linked worktrees use a file. Managed sandboxes can mount empty marker directories.
+    return marker.is_symlink() or marker.is_file() or (marker / "HEAD").exists()
+
 def private_root(path):
     p=Path(path).absolute()
     need(p==p.resolve() and p.is_dir(),"PRIVATE_PATH_REQUIRED")
-    need(not any((a/".git").exists() for a in (p,*p.parents)),"REPOSITORY_PATH_FORBIDDEN")
+    need(not any(has_git_metadata(a) for a in (p,*p.parents)),"REPOSITORY_PATH_FORBIDDEN")
     need(p.stat().st_uid==os.getuid() and stat.S_IMODE(p.stat().st_mode)&0o077==0,"PRIVATE_DIRECTORY_REQUIRED")
     return p
 def read_private(p,maxsize):

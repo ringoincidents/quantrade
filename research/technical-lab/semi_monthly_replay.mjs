@@ -22,11 +22,13 @@ function summarize(rows){
  for(const r of pairs){const k=r.activity.phase,v=byPhase[k]??={n:0,correct:0,baselineCorrect:0,observedUp:0,observedDown:0,observedFlat:0};v.n++;v.correct+=+r.outcome.correct;v.baselineCorrect+=+r.outcome.baselineCorrect;v[r.outcome.observed>0?"observedUp":r.outcome.observed<0?"observedDown":"observedFlat"]++}
  return {counts,paired:pairs.length,correct:pairs.filter(r=>r.outcome.correct).length,baselineCorrect:pairs.filter(r=>r.outcome.baselineCorrect).length,byPhase};
 }
+function summarizeQuarterSpaced(rows){
+ return summarize(rows.filter(r=>[2,5,8,11].includes(+r.vintage.slice(5,7))));
+}
 function finish(raw){
  const rows=raw.map((r,i)=>{const {production,...clean}=r;return {...clean,outcome:outcome(r,raw[i+3])}});
  const phases={};for(const r of rows){let k=r.activity.phase??"BLOCKED";phases[k]=(phases[k]??0)+1}
- const spaced=rows.filter(r=>[2,5,8,11].includes(+r.vintage.slice(5,7)));
- return {status:"SOURCE_PREVIEW_NOT_VERIFIED",schedule:monthEnds(),phaseCounts:phases,summary:summarize(rows),quarterSpaced:summarize(spaced),rows,limitations:["Not independent ground truth, overlaps production input; previously inspected snapshots.","At classified months baseline is mechanically identical by construction; cannot claim incremental predictive skill.","No sector stock prices, profit outcomes, authorized raw archive, trading or forecast authority."]};
+ return {status:"SOURCE_PREVIEW_NOT_VERIFIED",schedule:monthEnds(),phaseCounts:phases,summary:summarize(rows),quarterSpaced:summarizeQuarterSpaced(rows),rows,limitations:["Not independent ground truth, overlaps production input; previously inspected snapshots.","At classified months baseline is mechanically identical by construction; cannot claim incremental predictive skill.","No sector stock prices, profit outcomes, authorized raw archive, trading or forecast authority."]};
 }
 async function collect(fetcher=fetchSnapshot,pause=()=>new Promise(r=>setTimeout(r,1000))){
  const raw=[];let failed=0,stop=null;
@@ -42,4 +44,4 @@ async function collect(fetcher=fetchSnapshot,pause=()=>new Promise(r=>setTimeout
  }
  return finish(raw);
 }
-export {monthEnds,outcome,summarize,finish,collect};
+export {monthEnds,outcome,summarize,summarizeQuarterSpaced,finish,collect};
