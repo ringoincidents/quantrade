@@ -26,7 +26,7 @@ class MigrationAndRecoveryTests(unittest.TestCase):
         legacy.close()
 
         conn = connect(self.path)
-        self.assertEqual(4, schema_version(conn))
+        self.assertEqual(5, schema_version(conn))
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(work_order_leases)")
         }
@@ -38,15 +38,15 @@ class MigrationAndRecoveryTests(unittest.TestCase):
         self.assertIn("usage_json", model_columns)
         self.assertIn("input_context_chars", model_columns)
         self.assertEqual(
-            4,
+            5,
             conn.execute("SELECT COUNT(*) c FROM schema_migrations").fetchone()["c"],
         )
         conn.close()
 
         reopened = connect(self.path)
-        self.assertEqual(4, schema_version(reopened))
+        self.assertEqual(5, schema_version(reopened))
         self.assertEqual(
-            4,
+            5,
             reopened.execute("SELECT COUNT(*) c FROM schema_migrations").fetchone()["c"],
         )
         reopened.close()

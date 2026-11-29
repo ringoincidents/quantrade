@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import sqlite3
 import unittest
 
 from quantrade.institutional.investment_office_bridge import (
@@ -467,6 +468,17 @@ class InvestmentOfficeInstitutionalBridgeTests(unittest.TestCase):
         with self.assertRaisesRegex(InvalidTransition,"RISK_VETO"):
             self.kernel.record_simulated_execution(plan,{"mock":True})
         self.assertEqual(self.kernel.conn.execute("SELECT count(*) FROM execution_records").fetchone()[0],0)
+
+    def test_direct_sql_cannot_approve_or_delete_veto(self):
+        self._bind(risk=_risk("VETO"))
+        self.kernel.assess_materiality(self.case_id,"HIGH","fixture")
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"QT_RISK_OR_PREFLIGHT_BLOCK"):
+            with self.kernel.conn:
+                self.kernel.conn.execute("INSERT INTO decisions(decision_id,case_id,action,founder_note,decided_at) VALUES(?,?,?,?,?)",("forged",self.case_id,"APPROVE","fixture","2026-11-29T00:00:00Z"))
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"QT_IMMUTABLE_VETO"):
+            with self.kernel.conn:
+                self.kernel.conn.execute("DELETE FROM institutional_positions WHERE case_id=? AND office='IPRO' AND stance='VETO'",(self.case_id,))
+        self.assertEqual(self.kernel.conn.execute("SELECT count(*) FROM decisions").fetchone()[0],0)
 
     def test_missing_risk_information_blocks_committee_entry(self):
         result = self._bind(
