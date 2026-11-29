@@ -7,6 +7,7 @@ from urllib.parse import urlsplit,parse_qs,quote
 import server as legacy
 import ui_functional_preview as ui
 import manual_office
+import manual_journal_office
 import treasury_archive
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
@@ -59,11 +60,15 @@ class Handler(legacy.Handler):
         self.end_headers()
         if raw:self.wfile.write(raw)
     def do_POST(self):
+        if self.path == "/assets/manual/transactions":
+            return manual_journal_office.post(self)
         if self.path == "/assets/manual":
             return manual_office.post(self)
         return super().do_POST()
     def do_GET(self):
         u=urlsplit(self.path)
+        if u.path == "/assets/manual/transactions" and not u.query:
+            return manual_journal_office.get(self)
         if u.path == "/assets/manual" and not u.query:
             return manual_office.get(self)
         if u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/legacy"):
