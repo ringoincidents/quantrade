@@ -57,6 +57,6 @@ class EncryptedMountGate:
         except (OSError,ValueError,TypeError,KeyError):return {"state":"PRIVATE_STORAGE_LOCKED_OR_UNVERIFIED","private_access":False,"backup_verified":False}
 
 def runtime_gate(env,manual_db):
-    if not manual_db:return None
+    if not manual_db or env.get("QT_PRIVATE_STORAGE_ACCEPTED")!="1":return None
     try:return EncryptedMountGate(env.get("QT_PRIVATE_LUKS_MOUNT",""),env.get("QT_PRIVATE_LUKS_UUID",""))
     except (ValueError,TypeError,OSError):return None

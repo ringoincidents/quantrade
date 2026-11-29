@@ -54,4 +54,21 @@ class AuthUI(unittest.TestCase):
     def test_host_origin_checks(self):
         self.assertEqual(self.request("/workspace",extra={"Host":"wrong.example"})[0],403)
         self.assertEqual(self.request("/login","POST",urlencode({"token":self.token}),{"Origin":"https://wrong.example","Content-Type":"application/x-www-form-urlencoded"})[0],403)
+    def test_public_projection_in_existing_nav_and_auth(self):
+        import tempfile,os,time
+        from pathlib import Path
+        import public_duty_projection as p
+        with tempfile.TemporaryDirectory() as tmp:
+            f=Path(tmp)/"duty.json";at=int(time.time())
+            row={"state":"COLLECTED","due":at-60,"archive":"VERIFIED_LOCAL_READBACK","observed_at":__import__("datetime").datetime.fromtimestamp(at-30,__import__("datetime").timezone.utc).isoformat(),"source_sha":"a"*64,"values":{"UST_PAR_2Y":{"date":"2026-01-01","value":"4.12"},"UST_PAR_10Y":{"date":"2026-01-01","value":"4.56"}}}
+            body={"schema":"QT_PUBLIC_OFFICE_PROJECTION_V1","environment":"SCENARIO","generated_at":at,"jobs":{"UST_PAR":row,"BLS_V1":{"state":"BLOCKED","due":at-10,"archive":"NOT_VERIFIED","observed_at":None,"source_sha":None,"values":{}}},"periods":{},"hq_unknown":1,"trade_authorized":False}
+            f.write_bytes(p.canonical({"body":body,"sha256":p.digest(body)}));f.chmod(0o600)
+            self.server.projection_file=f;self.server.projection_uid=os.getuid()
+            self.assertEqual(self.request("/workspace?space=field")[0],303)
+            self.login()
+            self.assertIn("4.12",self.request("/workspace?space=field")[2])
+            self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
+            self.assertIn("HQ 전달 불확실",self.request("/workspace?space=office")[2])
+            f.write_bytes(b"corrupt")
+            self.assertIn("공개 업무 원장 미설정 또는 검증 실패",self.request("/workspace?space=field")[2])
 if __name__=="__main__":unittest.main()

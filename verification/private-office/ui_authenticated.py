@@ -13,6 +13,7 @@ import manual_accounting_office
 import bls_archive
 import storage_layout
 import official_archive
+import public_duty_projection
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED
@@ -22,7 +23,27 @@ def private(path,label):
     return detail(path,label)
 ui.private=private
 
-def home(space,manual_db=None,fx_db=None,private_locked=False):
+def render_duty(v,space):
+    e=ui.E
+    if not v:return '<p class="notice">공개 업무 원장 미설정 또는 검증 실패</p>'
+    mode="합성 검증" if v["environment"]=="SCENARIO" else "공개 참조 원장 · 독립 출처 검증 아님"
+    at=__import__("datetime").datetime.fromtimestamp(v["generated_at"],__import__("datetime").timezone.utc).isoformat()
+    out='<p class="muted">'+e(mode+" · "+at+" · "+v["freshness_state"])+'</p>'
+    def row(k,x):return '<div class="row"><span>'+e(k)+'</span><strong>'+e(x)+'</strong></div>'
+    if space=="field":
+        names={"UST_PAR_2Y":"미국 2년 국채 (%)","UST_PAR_10Y":"미국 10년 국채 (%)","CUSR0000SA0":"미 CPI 지수","CUSR0000SA0L1E":"미 근원 CPI 지수","CES0000000001":"미 비농업 고용 (천 명)","LNS14000000":"미 실업률 (%)"}
+        for sop,x in v["jobs"].items():
+            out+=row("국채" if sop=="UST_PAR" else "미국 물가·고용",x["state"]+" / "+x["archive"])
+            if v["freshness_state"]=="STALE":out+='<p class="notice">오래된 업무 원장 · 최신 시장 판단 불가</p>'
+            for k,value in x["values"].items():out+=row(names[k]+" · "+value["date"],value["value"])
+    else:
+        out+=row("HQ 전달 불확실 (공개 원장)",v["hq_unknown"] if v["hq_unknown"] is not None else "미확인")
+        for k,p in v["periods"].items():
+            out+=row(k,"전체 수행 기록" if p["all_completed"] else "일부 또는 미확인")
+        out+='<p class="notice">Holdings 실제 인수 및 독립 감사와 별도입니다.</p>'
+    return out
+
+def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
     # Keep provenance adjacent to the relevant data; only relocate generic settings.
     if space=="field":
@@ -47,6 +68,8 @@ def home(space,manual_db=None,fx_db=None,private_locked=False):
         content+='<a class="item" href="/assets/manual">수동 포트폴리오 ›</a><a class="item" href="/assets/manual/transactions">거래 원장 ›</a><a class="item" href="/assets/manual/performance">성과 대조 ›</a>'+detail("/performance","성과 실험","합성 검증")
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
+    if duty_view is not None and space in ("field","office"):
+        h=h.replace("</main>",ui.section("공개 업무 원장",render_duty(duty_view,space))+"</main>")
     h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
     return h
 
@@ -109,7 +132,7 @@ class Handler(legacy.Handler):
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
-                return self.workspace_send(200,home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked()),"text/html; charset=utf-8")
+                return self.workspace_send(200,home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked(),self.server.duty_view()),"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
             t,h=fragment(path)
@@ -119,9 +142,14 @@ class Handler(legacy.Handler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads=True
-    def __init__(self,address,auth,manual_db=None,fx_db=None,*,private_gate=None,require_encrypted=False):
+    def __init__(self,address,auth,manual_db=None,fx_db=None,*,private_gate=None,require_encrypted=False,projection_file=None,projection_uid=None):
         super().__init__(address,Handler);self.auth=auth;self.manual_db=manual_db;self.fx_db=fx_db
         self.private_gate=private_gate;self.require_encrypted=require_encrypted
+        self.projection_file=projection_file;self.projection_uid=projection_uid
+    def duty_view(self):
+        if not self.projection_file:return None
+        try:return public_duty_projection.read(self.projection_file,self.projection_uid)
+        except (ValueError,OSError,KeyError,TypeError,ArithmeticError):return {}
     def available_manual_db(self):
         if not self.manual_db:return None
         if not self.require_encrypted:return self.manual_db # in-process synthetic fixture only
@@ -147,4 +175,7 @@ if __name__=="__main__":
     if bls_db:legacy.BLS_DATA_CACHE=bls_archive.Cache(bls_db)
     fx_db=os.environ.get("QT_FX_REFERENCE_DB")
     if fx_db:storage_layout.validate(available,fx_db,None)
-    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True).serve_forever()
+    projection=os.environ.get("QT_PUBLIC_OFFICE_PROJECTION_FILE")
+    try:uid=int(os.environ.get("QT_PUBLIC_OFFICE_PROJECTION_UID","-1"))
+    except ValueError:uid=-1
+    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid).serve_forever()

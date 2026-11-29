@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sys
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -165,6 +166,12 @@ def main():
             else:result=tick(db,now,clock=time.time)
             # Public reference values only; no raw body, key, account or private state.
             print(core.canonical(result))
+            if a.action=="tick" and os.environ.get("QT_PUBLIC_OFFICE_PROJECTION_FILE"):
+                import office_projection
+                try:office_projection.configured(db,int(time.time()))
+                except (ValueError,OSError,KeyError,TypeError,sqlite3.Error):
+                    print('{"state":"PUBLIC_OFFICE_PROJECTION_FAILED"}',file=__import__("sys").stderr)
+                    return 1
             if a.action=="probe" and (any(x["latest_state"]!="COLLECTED" for x in result["jobs"]) or result["handoff"]["stage_states"]!={"COMPLETED":6}):
                 return 2
         finally:db.close()
