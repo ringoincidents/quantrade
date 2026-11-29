@@ -52,3 +52,32 @@ class Receipt(unittest.TestCase):
         db=r.open_store(p)
         try:self.assertEqual(db.execute("SELECT count(*) FROM public_sender_receipts").fetchone()[0],1)
         finally:db.close()
+
+    def test_two_process_https_restart_and_persistent_sender(self):
+        import multiprocessing as mp,subprocess,ssl,time
+        folder=Path(self.tmp.name);cert=folder/"cert.pem";key=folder/"key.pem"
+        subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1","-keyout",str(key),"-out",str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20)
+        ctx=ssl.create_default_context(cafile=str(cert))
+        request=r.envelope(self.report,"c"*32,int(time.time()),self.k)
+        sender=r.open_store(folder/"sender-https.sqlite")
+        self.addCleanup(sender.close)
+        for _ in range(2):
+            parent,child=mp.get_context("fork").Pipe(duplex=False)
+            def receiver():
+                parent.close()
+                srv=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);srv.load_cert_chain(str(cert),str(key))
+                r.serve(self.path,self.k,self.ack,0,tls_context=srv,ready=child.send)
+            proc=mp.get_context("fork").Process(target=receiver);proc.start();child.close()
+            try:
+                self.assertTrue(parent.poll(8),"receiver startup")
+                url="https://127.0.0.1:"+str(parent.recv())+r.PATH
+                receipt=r.exchange(url,request,self.ack,tls_context=ctx)
+                self.assertEqual(r.record_sender_receipt(sender,request,receipt,self.ack)["state"],"DURABLY_RECEIVED")
+                with self.assertRaises(Exception):r.exchange(url,request,self.ack)
+            finally:
+                parent.close();proc.terminate();proc.join(5)
+                if proc.is_alive():proc.kill();proc.join(5)
+        self.assertEqual(sender.execute("SELECT count(*) FROM public_sender_receipts").fetchone()[0],1)
+        db=r.open_store(self.path)
+        try:self.assertEqual(db.execute("SELECT count(*) FROM public_reports_received").fetchone()[0],1)
+        finally:db.close()

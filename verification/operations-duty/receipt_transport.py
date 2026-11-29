@@ -11,11 +11,12 @@ import json
 import os
 import re
 import sqlite3
+import ssl
 import time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,HTTPServer
 from urllib.parse import urlsplit
-from urllib.request import Request,build_opener,HTTPRedirectHandler,ProxyHandler
+from urllib.request import Request,build_opener,HTTPRedirectHandler,ProxyHandler,HTTPSHandler
 import command_contract as cc
 import hq_bridge as hq
 
@@ -117,17 +118,22 @@ def verify_receipt(request,receipt,key):
     return v
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
-def exchange(url,request,receipt_key):
+def exchange(url,request,receipt_key,*,tls_context=None):
     u=urlsplit(url)
     require(u.scheme=="https" and u.hostname and u.path==PATH and not (u.query or u.fragment or u.username or u.password),"HTTPS_ENDPOINT_REQUIRED")
     raw=cc.canonical(request)
     require(len(raw)<=LIMIT,"SIZE")
     req=Request(url,data=raw,method="POST",headers={"Content-Type":"application/json"})
-    with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=8) as resp:
+    ctx=tls_context or ssl.create_default_context()
+    require(ctx.check_hostname and ctx.verify_mode==ssl.CERT_REQUIRED,"TLS_VERIFICATION_REQUIRED")
+    with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ctx)).open(req,timeout=8) as resp:
         require(resp.status==200 and resp.geturl()==url,"HTTP_RESPONSE")
         body=resp.read(LIMIT+1)
     require(len(body)<=LIMIT,"SIZE")
-    return verify_receipt(request,json.loads(body),receipt_key)
+    receipt=json.loads(body)
+    require(cc.canonical(receipt)==body,"NONCANONICAL_RECEIPT")
+    verify_receipt(request,receipt,receipt_key)
+    return receipt
 def open_store(path):
     import stat
     p=Path(path).absolute()
@@ -140,7 +146,7 @@ def open_store(path):
         require(stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid() and s.st_nlink==1 and stat.S_IMODE(s.st_mode)==0o600,"PRIVATE_DB")
     finally:os.close(fd)
     db=sqlite3.connect(p,timeout=5);db.execute("PRAGMA journal_mode=DELETE");db.execute("PRAGMA synchronous=FULL");init(db);return db
-def serve(db_path,request_key,receipt_key,port):
+def serve(db_path,request_key,receipt_key,port,*,tls_context=None,ready=None):
     require(request_key!=receipt_key,"DIRECTIONAL_KEYS_REQUIRED")
     db=open_store(db_path)
     class Handler(BaseHTTPRequestHandler):
@@ -159,7 +165,11 @@ def serve(db_path,request_key,receipt_key,port):
             except (ValueError,TypeError,KeyError,OverflowError,sqlite3.Error,OSError):
                 out=b'{"state":"REJECTED_OR_UNAVAILABLE"}';self.send_response(400)
             self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(out)));self.end_headers();self.wfile.write(out)
-    try:HTTPServer(("127.0.0.1",port),Handler).serve_forever()
+    try:
+        with HTTPServer(("127.0.0.1",port),Handler) as server:
+            if tls_context is not None:server.socket=tls_context.wrap_socket(server.socket,server_side=True)
+            if ready:ready(server.server_port)
+            server.serve_forever()
     finally:db.close()
 def main():
     p=argparse.ArgumentParser();p.add_argument("--db",required=True);p.add_argument("--request-key-file",required=True);p.add_argument("--receipt-key-file",required=True);p.add_argument("--port",type=int,default=8091)
