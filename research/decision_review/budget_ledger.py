@@ -108,3 +108,69 @@ def settle(db,request_id,*,actual_input=None,actual_output=None,reported_micro_u
     except BaseException:
         db.rollback()
         raise
+
+# Inactive QT-HR candidate simulation, deliberately separate from provider
+# gateway_attempt. No actual provider request can consume this fixture budget.
+CANDIDATE_DEPARTMENTS={"fundamental":1500000,"counter_risk":1500000,"macro_technical":1000000,"committee":500000}
+CANDIDATE_ORDINARY=4500000
+CANDIDATE_RESERVE=500000
+def candidate_init(db):
+    db.executescript("""
+      CREATE TABLE IF NOT EXISTS candidate_attempt(
+        request_id TEXT PRIMARY KEY,month TEXT NOT NULL,day TEXT NOT NULL,
+        at TEXT NOT NULL,department TEXT NOT NULL,case_id TEXT NOT NULL,event_id TEXT NOT NULL,
+        maximum INTEGER NOT NULL,state TEXT NOT NULL,actual INTEGER,receipt TEXT UNIQUE
+      );
+    """)
+def candidate_reserve(db,*,request_id,department,case_id,event_id,max_micro_usd,at,environment):
+    import calendar
+    from zoneinfo import ZoneInfo
+    if environment!="SCENARIO":raise ValueError("CANDIDATE_ONLY")
+    for v in (request_id,department,case_id,event_id):token(v)
+    natural(max_micro_usd)
+    if max_micro_usd<=0 or department not in CANDIDATE_DEPARTMENTS:raise ValueError("INVALID_CANDIDATE")
+    dt=datetime.fromisoformat(at)
+    if dt.utcoffset() is None:raise ValueError("CLOCK_REQUIRED")
+    # KST is a diagnostic assumption; final budget timezone still pending.
+    kst=dt.astimezone(ZoneInfo("Asia/Seoul"));day=kst.date().isoformat();month=day[:7]
+    utc=dt.astimezone(timezone.utc).isoformat()
+    accrual=CANDIDATE_ORDINARY*kst.day//calendar.monthrange(kst.year,kst.month)[1]
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        if db.execute("SELECT 1 FROM candidate_attempt WHERE state='UNKNOWN' LIMIT 1").fetchone():raise ValueError("UNRECONCILED_USAGE")
+        old=db.execute("SELECT at,department,case_id,event_id,maximum,state FROM candidate_attempt WHERE request_id=?",(request_id,)).fetchone()
+        if old:
+            if old[:5]!=(utc,department,case_id,event_id,max_micro_usd):raise ValueError("REQUEST_CONFLICT")
+            db.commit()
+            return {"state":old[5],"replayed":True,"external_call_authorized":False}
+        rows=db.execute("SELECT at,case_id,event_id FROM candidate_attempt ORDER BY at DESC").fetchall()
+        if rows and datetime.fromisoformat(rows[0][0])>dt:raise ValueError("CLOCK_REGRESSION")
+        if sum(row[1]==case_id for row in rows)>=3:raise ValueError("CASE_LIMIT")
+        if any(row[2]==event_id and (dt-datetime.fromisoformat(row[0])).total_seconds()<21600 for row in rows):raise ValueError("EVENT_COOLDOWN")
+        if db.execute("SELECT count(*) FROM candidate_attempt WHERE day=?",(day,)).fetchone()[0]>=5:raise ValueError("DAILY_LIMIT")
+        used=db.execute("SELECT COALESCE(SUM(CASE WHEN state='REPORTED' THEN actual ELSE maximum END),0) FROM candidate_attempt WHERE month=?",(month,)).fetchone()[0]
+        dept=db.execute("SELECT COALESCE(SUM(CASE WHEN state='REPORTED' THEN actual ELSE maximum END),0) FROM candidate_attempt WHERE month=? AND department=?",(month,department)).fetchone()[0]
+        if used+max_micro_usd>accrual or dept+max_micro_usd>CANDIDATE_DEPARTMENTS[department]:raise ValueError("CANDIDATE_BUDGET_EXCEEDED")
+        db.execute("INSERT INTO candidate_attempt VALUES(?,?,?,?,?,?,?,'RESERVED',NULL,NULL)",(request_id,month,day,utc,department,case_id,event_id,max_micro_usd))
+        db.commit()
+        return {"state":"RESERVED","reserved_micro_usd":max_micro_usd,"external_call_authorized":False,"mode":"SCENARIO","authorized_actual_micro_usd":0}
+    except BaseException:
+        db.rollback();raise
+def candidate_settle(db,request_id,*,actual_micro_usd=None,receipt_sha=None):
+    token(request_id)
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        row=db.execute("SELECT maximum,state,actual,receipt FROM candidate_attempt WHERE request_id=?",(request_id,)).fetchone()
+        if row is None:raise ValueError("UNKNOWN_ATTEMPT")
+        if row[1]=="REPORTED" and row[2:]==(actual_micro_usd,receipt_sha):
+            db.commit();return "REPORTED"
+        if row[1]!="RESERVED":raise ValueError("FINAL_ATTEMPT")
+        if actual_micro_usd is None or receipt_sha is None:
+            db.execute("UPDATE candidate_attempt SET state='UNKNOWN' WHERE request_id=?",(request_id,));state="UNKNOWN"
+        else:
+            natural(actual_micro_usd);sha(receipt_sha)
+            state="REPORTED" if actual_micro_usd<=row[0] else "UNKNOWN"
+            db.execute("UPDATE candidate_attempt SET state=?,actual=?,receipt=? WHERE request_id=?",(state,actual_micro_usd,receipt_sha,request_id))
+        db.commit();return state
+    except BaseException:
+        db.rollback();raise
