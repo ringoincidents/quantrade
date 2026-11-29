@@ -1,0 +1,26 @@
+name: Micron capacity pipeline research
+on:
+  pull_request:
+    branches: [verification/memory-price-validation-20261129]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dated financial reference analysis
+        run: |
+          export PYTHONPATH="$PWD"
+          python verification/valuation/test_dram_price_lag.py -v
+          python verification/valuation/test_micron_capacity_pipeline.py -v
+          PYTHONPATH="$PWD:$PWD/verification/valuation" python - <<'PY'
+          import json
+          from test_micron_capacity_pipeline import run
+          r=run();b=r["report"]
+          print("CAPACITY_RESEARCH "+json.dumps({k:b[k] for k in ("lag_diagnostics","one_year_lag_samples","latest_construction_growth_pct","latest_unplaced_equipment_growth_pct","state")}|{"sha256":r["sha256"]},sort_keys=True))
+          PY
