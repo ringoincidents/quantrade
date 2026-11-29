@@ -100,3 +100,65 @@ done
 See CI jobs public-fx-roundtrip, public-treasury-roundtrip, public-bls-roundtrip and office-image-verification for exact bounded capture/restore and no-network container test; don't run as new schedule. H.10 archive reference is optional via QT_FX_REFERENCE_DB (approved market-only directory, no personal DB path overlap); last observation not live trade FX. SEC requires legitimate contact and source access, no dummy contact; 4MB limit may block large issuer, do not weaken blindly. ALFRED/ECOS/BEA rights and entitlement explicitly required, existing keys never printed. No new data acquisition permission. 
 Migration 5 for existing Institutional DB is forward-only: rehearse on separate verification backup with original schema and current schema, run institutional tests and direct SQL guard regressions, never execute on existing live file without approval. Keep prior binary/config and pre-migration backup; rollback via separate restored copy, verify journal/evidence and ensure new work not silently lost, change pointer only with operator authorization. Do not drop guards or delete VETO records. Manual journal FX, split, tax extensions are owner-entered and unverified; require sample reconciliation, wrong rate/cash/quantity rejection, no default actual benchmark. Do not expose personal data before accepted encrypted mount. 
 Current plan still lacks complete authenticated cross-host receipt/lease and full Holdout/independent monitoring integration. Distinct service users, network/TLS identity, minimal scopes, persistent replay protection, storage capacity and backup restore evidence must be verified before any deployment; do not substitute broad file permissions or open DB access. Existing #148 timers and production services stay untouched. Founder metadata command in preceding supplement remains applicable; no secret values. Actual resource sizing and approved rollback target pending metadata. Mobile test must use verified deployed build, not old URL. 24h/72h/7d/F08 gates remain prospective; no activation during this development directive.
+
+
+## Vultr low-resource verification package — 2026-11-29, tested executable 3a73246231cb13a14a02210e4754f66d3f9999b8
+Founder read-only inventory supersedes resource-unknown parts above. 1 vCPU, 950MiB RAM / 790MiB available, 13GB free ext4, Docker absent, existing charge $5, automatic backup disabled and encryption unknown. Existing systemd/Squid stays untouched. This is a staged candidate and NOT installation approval. Exact latest CI 46228690071 and P1 46228690118 success.
+
+### 1. Only outstanding live incident metadata — safe now
+Existing deployed code 26db2cb7..., no new checkout needed for this read-only command. Run as authorized qt-duty user (sudo only if operator authorized). Does not create DB, output bodies, credentials or private asset values:
+```sh
+sudo -u qt-duty python3 -B - <<'PY'
+import sqlite3,json,datetime
+from pathlib import Path
+for path,table,cols in [
+ ("/var/lib/qt-public-duty/public.sqlite","hq_outbox","digest,hour,attempted,comment_id"),
+ ("/var/lib/qt-audit-hq/outbox.sqlite","audit_hq_outbox","at,fingerprint,comment_id")]:
+ try:
+  db=sqlite3.connect(Path(path).as_uri()+"?mode=ro",uri=True,timeout=5)
+  db.execute("PRAGMA query_only=ON")
+  print(table, "unknown_count", db.execute("SELECT count(*) FROM "+table+" WHERE state='DELIVERY_UNKNOWN'").fetchone()[0])
+  for row in db.execute("SELECT "+cols+" FROM "+table+" WHERE state='DELIVERY_UNKNOWN' LIMIT 30"):
+   print(json.dumps(dict(zip(cols.split(","),row))))
+  db.close()
+ except sqlite3.Error:
+  print(table,"READ_UNAVAILABLE")
+PY
+```
+If unavailable, preserve BLOCKED; do not change permissions or restart. Compare full digest and UTC attempted timestamp against #150 comment 7249851127 (remote UTC 03:07:05, digest 706f7265baaa8198b1faef59f6b8f7ff32f593983e330f089a63a1700213d71f). Confirm original configured publisher ID/which actor performed the POST, no token. If journal records timeout/auth/network/response error, report fixed reason only. No remote match does not prove non-delivery. Audit exit2 means completed finding; exit1/timeout/systemd failure are different. Keep existing historical audit rows. No SQL UPDATE, delete, exit-code suppression, repost or fake receipt.
+
+### 2. Capacity and placement (planning caps, not measured workloads)
+Use native Python/systemd, no Docker on VPS. Existing units each MemoryMax=128M, CPUQuota=20%, oneshot, retain. Proposed isolated verification one at a time <=128MiB, <=20% CPU, up to 300s test limit. Receipt listener optional cap 64–128MiB, CPU 10–20%, TLS ingress resources unmeasured. Start no extra permanent services until measured; preserve >=300MiB available RAM, stop new pilot if sustained swap/CPU starvation or existing proxy latency/health changes. Test suite full dependencies may require higher resources; run heavy tests in existing CI not VPS. Target disk allocation: <=1GB staged checkout + optional verified Python deps, <=2GB public data and ledgers, <=2GB rotation/verified backup copies, <=1GB logs/staging; retain >=5GB free, actual sizes monitored; these are caps not guarantee. Do not delete existing data to fit. No new recurring fee requested; actual CI/shared hosting charges not verified. Existing $5 user-reported bill not an estimate of future bill.
+- Existing /opt/quantrade and /var/lib/qt-public-duty, /var/lib/qt-operations-audit, /var/lib/qt-audit-hq preserved.
+- Candidate separate /opt/quantrade-verify-<SHA>, /var/lib/qt-verify-public (0700 service-specific), /var/lib/qt-verify-backup (separate restricted destination), separate encrypted personal mount path only after encryption and backup accepted; DB files 0600, no shared raw DB across users/hosts. Never give public duty access to personal data. ext4 does not attest encryption. Backups must be encrypted for personal data, key recovery and off-host recovery verified; same disk copy is not disaster recovery. No real personal data until separate verified encryption, access/restore and approval.
+- Railway existing UI remains stateless; previously no volume. Prefer Vultr persistent storage and authenticated scoped projections/receipt API, not broad filesystem permissions or raw SQLite transfer. Current typed receipt listener binds loopback and requires independently approved TLS termination. No public exposure before TLS/identity/network/rate limit review. Receipt receiver on Railway cannot be called durable without accepted persistent volume or approved durable Vultr callback; no paid volume purchased. Existing HMAC prototype not canonical Holdings acceptance; use distinct request/receipt keys and actual scope/recipient validation.
+
+### 3. Staged install and tests (DO NOT RUN UNTIL Founder approval)
+Use authorized operator, approved repo access and distinct test uid, no credential in command line or logs. No package installation, systemd changes, activation or production mutation in current directive. Check Python version vs CI 3.12; Ubuntu runtime version not verified. If dependencies missing, stop and quote needed changes; never silently apt/pip install. Existing code and DB remain unchanged. Example commands for approved isolated staging, not live:
+```sh
+SHA=3a73246231cb13a14a02210e4754f66d3f9999b8
+VERIFY=/opt/quantrade-verify-$SHA
+# Operator must preapprove location/owner and verified repo access.
+git clone --no-checkout https://github.com/ringoincidents/quantrade.git "$VERIFY"
+git -C "$VERIFY" checkout --detach "$SHA"
+test "$(git -C "$VERIFY" rev-parse HEAD)" = "$SHA" || exit 1
+cd "$VERIFY"
+python3 --version
+python3 -B scripts/qt_release_offline.py duty
+# Remaining suite runs in CI or approved isolated test Python environment.
+# Do not run a live public API probe as part of this staging.
+```
+For approved one-shot fixture run, using an authorized dedicated uid and root-managed staging checkout, use `systemd-run --wait --collect --property=User=qt-verify --property=MemoryMax=128M --property=CPUQuota=20% --property=RuntimeMaxSec=300 --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=RestrictAddressFamilies=AF_UNIX --working-directory="$VERIFY" /usr/bin/python3 -B scripts/qt_release_offline.py duty`. Do not install or enable timers. This presumes user qt-verify exists after approved provisioning; no automatic creation. Offline CI is the main regression proof. Verify existing Squid and three timers still active after authorized test. No service restart required. Stop on low-memory, permission or dependency failure.
+
+### 4. Incident readback and recovery — after scoped approval
+Staged new script can inspect all three existing ledgers read-only (authorized user):
+```sh
+python3 -B verification/operations-duty/hq_incident.py --source-db /var/lib/qt-public-duty/public.sqlite --audit-db /var/lib/qt-operations-audit/audit.sqlite --audit-outbox /var/lib/qt-audit-hq/outbox.sqlite
+```
+For approved read-only GitHub check use `QT_HQ_EXCHANGE_ENABLED=1 python3 -B verification/operations-duty/hq_bridge.py --db /var/lib/qt-public-duty/public.sqlite reconcile --digest REVIEWED_DIGEST --publisher-id APPROVED_ID --token-file APPROVED_OWNER_ONLY_FILE`. This action GETs /user and bounded issue comments; no DB mutation/POST. If evidence not exactly verified, stop. After separate explicit write approval, preserve consistent SQLite backup (use SQLite backup API read-only source, new restricted destination, integrity check; no copy of open DB) and record reviewed digest/comment ID. Only then under same existing process lock use `QT_HQ_EXCHANGE_ENABLED=1 QT_HQ_RECOVERY_ENABLED=1 python3 -B verification/operations-duty/hq_bridge.py --db /var/lib/qt-public-duty/public.sqlite apply-reconcile --digest REVIEWED_DIGEST --comment-id REVIEWED_COMMENT_ID --publisher-id APPROVED_ID --token-file APPROVED_OWNER_ONLY_FILE`. Script creates new audit/receipt tables and commits reconciliation atomically; do not run without approval. Check receipt, no duplicate remote comments, previous attempted time retained, then wait for next naturally scheduled audit (no timer change). New audit should no longer find that row if valid, but other findings remain; separate audit outbox and actual canonical Holdings recipient acknowledgement must be verified; close only after independent scoped review and recorded corrective evidence. No auto retry if ambiguous. Current live old code does not include these actions; use tested isolated checkout only when approved.
+ 
+### 5. Receipt endpoint and private app verification
+Candidate `receipt_transport.py --db APPROVED_PUBLIC_DB --request-key-file APPROVED_FILE --receipt-key-file APPROVED_FILE --port 8091` with QT_RECEIPT_VERIFICATION_ENABLED=1, only after authorized persistent public store and TLS proxy. Loopback only, no public listener, two keys owner-only, separate direction; client requires HTTPS fixed route /internal/v1/qt-public-receipt, no redirects. Test synthetic report, repeat same ID/restart, expire request/new ID without duplicate report, wrong key/modified report/receipt rejects. Sender record stored separately. Actual reverse proxy/TLS and worker integration not yet implemented; no deployment or real route claim. Never expose receipt API on Squid or change Squid. For existing Office use separate verified URL/build and configuration, require encrypted owner DB and accepted backup before enabling manual portfolio/expense store; no real account. SQLite migration 5 only on verified copies. Backup and rollback: preserve exact old deployment SHA/config names and untouched /opt/quantrade, use SQLite backup to a new directory and verify integrity, no overwriting active ledger; if candidate fails terminate only verification process and preserve staged DB; if approved future deployment failed, authorized operator reverts to exact prior build/config and separately verified DB copy, no loss of post-migration events; no automatic restart. Actual restore/rollback not yet performed on VPS.
+
+### 6. Founder mobile acceptance after approved deployment
+Actual verification URL not yet available, don't reuse old URL as new build. iPhone Safari: auth and expiration, Field/Lab/Office existing nav, quote source/as-of/blocked states, synthetic non-sensitive manual input then transaction/cost revision/reload, no fabricated real data or automatic order, wrong-origin denied, restart data retention, no other users' data/cache, HQ transport and recipient state explicitly distinct. Only after storage/security acceptance enter private data. Separate independent security, actual canonical receipt and real market E2E required; 24h/72h/7d and F08 10 trading sessions remain prospective. Final release request premature.
