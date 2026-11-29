@@ -11,7 +11,8 @@ import stat
 
 from portfolio_projection import number, text, require, instant, MAX_HOLDINGS
 
-ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1] if HERE.name == 'private-office' and HERE.parent.name == 'verification' else HERE
 SCHEMA = "manual-portfolio-v1"
 
 def timestamp(value):
@@ -98,33 +99,70 @@ def connect(path):
     db.execute("CREATE TABLE IF NOT EXISTS snapshots (digest TEXT PRIMARY KEY, as_of TEXT NOT NULL, payload TEXT NOT NULL)")
     return db
 
-def append(path, document):
+def append(path, document, *, expected_digest=None):
     normalized = normalize(document)
     payload = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",",":"))
     digest = hashlib.sha256(payload.encode()).hexdigest()
     db = connect(path)
     try:
         with db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT digest,as_of FROM snapshots ORDER BY as_of DESC,rowid DESC LIMIT 1").fetchone()
+            if expected_digest is not None:
+                require(expected_digest == (current[0] if current else ""), "REVISION_CONFLICT")
+                require(current is None or normalized["as_of"] >= current[1], "OLDER_SNAPSHOT")
             db.execute("INSERT OR IGNORE INTO snapshots VALUES (?, ?, ?)", (digest, normalized["as_of"], payload))
         return digest
     finally:
         db.close()
 
-def latest(path):
+def latest_record(path):
     require(private_path(path).exists(), "NO_SNAPSHOT")
     db = connect(path)
     try:
         row = db.execute("SELECT digest,payload FROM snapshots ORDER BY as_of DESC,rowid DESC LIMIT 1").fetchone()
         require(row is not None, "NO_SNAPSHOT")
         require(hashlib.sha256(row[1].encode()).hexdigest() == row[0], "SNAPSHOT_HASH_MISMATCH")
-        return json.loads(row[1])
+        return row[0], json.loads(row[1])
     finally:
         db.close()
+
+def latest(path):
+    return latest_record(path)[1]
+
+def backup(source, destination):
+    """Consistent SQLite copy, no overwrite; verify every snapshot before return."""
+    require(private_path(source).exists(), "NO_SNAPSHOT")
+    target = private_path(destination)
+    require(not target.exists(), "BACKUP_EXISTS")
+    src = connect(source)
+    dst = None
+    created = False
+    try:
+        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        created = True
+        os.close(fd)
+        dst = sqlite3.connect(target)
+        src.backup(dst)
+        require(dst.execute("PRAGMA integrity_check").fetchone() == ("ok",), "BACKUP_INTEGRITY")
+        for digest, payload in dst.execute("SELECT digest,payload FROM snapshots"):
+            require(hashlib.sha256(payload.encode()).hexdigest() == digest, "SNAPSHOT_HASH_MISMATCH")
+        dst.close()
+        dst = None
+        return target
+    except Exception:
+        if dst is not None:
+            dst.close()
+        if created:
+            target.unlink(missing_ok=True)
+        raise
+    finally:
+        src.close()
 
 def main():
     parser = argparse.ArgumentParser(description="Owner-local manual portfolio; no live data or order authority")
     parser.add_argument("--db", required=True)
-    parser.add_argument("command", choices=("import","show"))
+    parser.add_argument("command", choices=("import","show","backup"))
     parser.add_argument("--input")
     args = parser.parse_args()
     if args.command == "import":
@@ -132,6 +170,10 @@ def main():
         source = private_path(args.input)
         require(source.stat().st_size <= 2_000_000, "INPUT_TOO_LARGE")
         print(append(args.db, json.loads(source.read_text(encoding="utf-8"))))
+    elif args.command == "backup":
+        require(args.input is not None, "BACKUP_TARGET_REQUIRED")
+        backup(args.db, args.input)
+        print("BACKUP_VERIFIED")
     else:
         require(args.input is None, "UNEXPECTED_INPUT")
         print(json.dumps(latest(args.db), ensure_ascii=False, indent=2))

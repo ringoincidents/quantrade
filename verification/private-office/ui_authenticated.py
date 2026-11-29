@@ -6,6 +6,7 @@ from http.server import ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs,quote
 import server as legacy
 import ui_functional_preview as ui
+import manual_office
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED
@@ -21,7 +22,7 @@ def home(space):
     if space=="field":
         h=h.replace('<p class="muted">실시간 가격 및 위험 모델 미연결</p>', '<p class="muted">실시간 가격 및 위험 모델 미연결</p>'+detail("/market","시장 상황실 · 전체 지표"))
     if space=="office":
-        h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장"))
+        h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
     h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
     return h
 
@@ -56,8 +57,14 @@ class Handler(legacy.Handler):
             self.send_header(k,v)
         self.end_headers()
         if raw:self.wfile.write(raw)
+    def do_POST(self):
+        if self.path == "/assets/manual":
+            return manual_office.post(self)
+        return super().do_POST()
     def do_GET(self):
         u=urlsplit(self.path)
+        if u.path == "/assets/manual" and not u.query:
+            return manual_office.get(self)
         if u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/legacy"):
             return super().do_GET()
         if not self.preflight():return
@@ -82,8 +89,8 @@ class Handler(legacy.Handler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads=True
-    def __init__(self,address,auth):
-        super().__init__(address,Handler);self.auth=auth
+    def __init__(self,address,auth,manual_db=None):
+        super().__init__(address,Handler);self.auth=auth;self.manual_db=manual_db
 if __name__=="__main__":
     auth=legacy.Auth(os.environ.get("OFFICE_ACCESS_TOKEN",""),os.environ.get("OFFICE_ORIGIN",""))
     print(json.dumps({"mode":"AUTH_PILOT_UI","configuration":"READY" if auth.ready else "LOCKED","configuration_reason":auth.configuration_reason,"private_data":"DISCONNECTED"}),flush=True)
@@ -91,4 +98,5 @@ if __name__=="__main__":
         result=legacy.check_link(os.environ.get("OFFICE_BROKER_LINK_KEY",""))
         print(json.dumps({"internal_link":result["state"],"real_data":False}),flush=True)
         print(json.dumps({"research_link":legacy.research_report()["state"]}),flush=True)
-    Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth).serve_forever()
+    manual_db=os.environ.get("QT_MANUAL_PORTFOLIO_DB") if os.environ.get("QT_MANUAL_PORTFOLIO_ENABLED")=="1" else None
+    Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth,manual_db).serve_forever()
