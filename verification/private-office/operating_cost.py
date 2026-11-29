@@ -79,3 +79,28 @@ if __name__=="__main__":
     a=p.parse_args();src=private_path(a.input)
     require(src.is_file() and src.stat().st_size<=8192,"INPUT")
     print(append(a.db,json.loads(src.read_text()),a.prior))
+
+def allocate_reference(path,plan,expected_sha):
+    """Reconcile existing CASH_PAID journal rows, never append duplicate expenses.
+    Explicit weights only; unresolved FX, omitted invoice or stale revision blocks.
+    """
+    require(isinstance(plan,dict) and set(plan)=={"environment","start","end","weights","cost_revision_sha"} and digest(plan)==expected_sha,"ALLOCATION_PLAN")
+    require(plan["environment"] in ("SCENARIO","MANUAL"),"ENVIRONMENT")
+    start,end=timestamp(plan["start"]),timestamp(plan["end"]);require(start<end,"PERIOD")
+    p=private_path(path);require(p.exists(),"COST_LEDGER_MISSING")
+    db=sqlite3.connect(p.as_uri()+"?mode=ro",uri=True)
+    try:
+        db.execute("PRAGMA query_only=ON");db.execute("BEGIN");active=verified(db)
+    finally:db.close()
+    eligible={k:v for k,v in active.items() if not v["body"]["void"] and v["body"]["environment"]==plan["environment"] and v["body"]["basis"]=="CASH_PAID" and start<timestamp(v["body"]["at"])<=end}
+    require(eligible and digest({k:v["digest"] for k,v in eligible.items()})==plan["cost_revision_sha"],"COST_VERSION_CHANGED")
+    require(set(plan["weights"])==set(eligible),"ALLOCATION_COVERAGE")
+    with localcontext(Context(prec=80)):
+        totals={};total=Decimal(0)
+        for k,v in eligible.items():
+            x=v["body"];require(x["fx_krw"] is not None,"FX_MISSING")
+            amount=number(x["amount"])*number(x["fx_krw"]);total+=amount
+            w=plan["weights"][k];require(isinstance(w,dict) and w and all(re.fullmatch(r"[A-Za-z0-9_-]{1,64}",n) and type(b) is int and 0<b<=10000 for n,b in w.items()) and sum(w.values())==10000,"WEIGHTS")
+            for name,b in w.items():totals[name]=totals.get(name,Decimal(0))+amount*Decimal(b)/10000
+        require(sum(totals.values())==total,"ALLOCATION_RECONCILIATION")
+        return {"state":"REFERENCE_ALLOCATED","environment":plan["environment"],"total_cash_paid_krw":str(total),"allocation_krw":{k:str(v) for k,v in sorted(totals.items())},"additional_expense_created":False,"approved_method":False,"actual_cost_coverage_verified":False}

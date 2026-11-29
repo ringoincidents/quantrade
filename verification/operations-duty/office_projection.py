@@ -43,6 +43,9 @@ def project(db,now,environment):
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hq_outbox'").fetchone():
         unknown=db.execute("SELECT count(*) FROM hq_outbox WHERE state='DELIVERY_UNKNOWN'").fetchone()[0]
     p={"schema":"QT_PUBLIC_OFFICE_PROJECTION_V1","environment":environment,"generated_at":now,"jobs":jobs,"periods":periods,"hq_unknown":unknown,"trade_authorized":False}
+    if environment=="SCENARIO" and db.execute("SELECT 1 FROM sqlite_master WHERE type=\x27table\x27 AND name=\x27research_reference_plans\x27").fetchone():
+        import research_ledger
+        p["research"]=research_ledger.projection(db,datetime.fromtimestamp(now,timezone.utc).isoformat())
     return contract.validate(p,now)
 def write(path,p,now):
     path=Path(path)

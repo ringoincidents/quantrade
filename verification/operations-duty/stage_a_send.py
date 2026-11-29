@@ -10,6 +10,7 @@ def send(projection,uid,url,request_key,receipt_key,receipt_path):
     now=int(time.time())
     v=t.p.read(projection,uid,now)
     body={k:v[k] for k in ("schema","environment","generated_at","jobs","periods","hq_unknown","trade_authorized")}
+    if "research" in v:body["research"]=v["research"]
     obj=t.envelope(body,now,request_key)
     # Intent persisted before network. No blind retry on unknown delivery.
     path=Path(receipt_path);t.require(path.is_absolute() and path==path.resolve() and path.parent.stat().st_uid==os.getuid() and path.parent.stat().st_mode&0o777==0o700,"RECEIPT_PATH")

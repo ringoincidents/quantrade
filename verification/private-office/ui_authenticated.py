@@ -69,6 +69,13 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None):
         content+='<a class="item" href="/assets/manual">수동 포트폴리오 ›</a><a class="item" href="/assets/manual/transactions">거래 원장 ›</a><a class="item" href="/assets/manual/performance">성과 대조 ›</a>'+detail("/performance","성과 실험","합성 검증")
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
+    if duty_view is not None and space=="lab":
+        rows=duty_view.get("research")
+        content='<p class="notice">실제 연구 원장 미연결 · 운영 승격 미승인</p>' if rows is None else '<p class="muted">합성 연구 원장 · '+ui.E(duty_view["freshness_state"])+'</p>'
+        if rows is not None:
+            for x in rows:
+                content+='<div class="row"><span>'+ui.E(x["id"])+'<small>'+ui.E(x["deadline"])+'</small></span><strong>'+ui.E(x["state"])+'</strong></div><p>실험 '+ui.E(str(x["trials"]))+' · 파생 '+ui.E(x["derivative_count"])+' · 승격 미승인</p>'
+        h=h.replace("</main>",ui.section("연구 업무 원장",content)+"</main>")
     if duty_view is not None and space in ("field","office"):
         h=h.replace("</main>",ui.section("공개 업무 원장",render_duty(duty_view,space))+"</main>")
     h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')

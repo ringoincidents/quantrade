@@ -11,7 +11,7 @@ MAX=32768
 def canonical(x):return json.dumps(x,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
 def digest(x):return hashlib.sha256(canonical(x)).hexdigest()
 def validate(p,now):
-    require(set(p)=={"schema","environment","generated_at","jobs","periods","hq_unknown","trade_authorized"} and p["schema"]=="QT_PUBLIC_OFFICE_PROJECTION_V1" and p["trade_authorized"] is False,"PROJECTION_SCHEMA")
+    require(set(p)-{"research"}=={"schema","environment","generated_at","jobs","periods","hq_unknown","trade_authorized"} and p["schema"]=="QT_PUBLIC_OFFICE_PROJECTION_V1" and p["trade_authorized"] is False,"PROJECTION_SCHEMA")
     require(p["environment"] in ("SCENARIO","PUBLIC_REFERENCE"),"ENVIRONMENT")
     at=p["generated_at"];require(type(at) is int and 0<=at<=now,"PROJECTION_TIME")
     require(p["hq_unknown"] is None or type(p["hq_unknown"]) is int and 0<=p["hq_unknown"]<=100000,"HQ_COUNT")
@@ -33,6 +33,14 @@ def validate(p,now):
     for x in p["periods"].values():
         require(set(x)=={"end","coverage_complete","all_completed"} and type(x["end"]) is int and 0<=x["end"]<=at and type(x["coverage_complete"]) is bool and type(x["all_completed"]) is bool,"PERIOD")
         require(not x["all_completed"] or x["coverage_complete"],"FALSE_COMPLETION")
+    if "research" in p:
+        require(p["environment"]=="SCENARIO" and isinstance(p["research"],list) and len(p["research"])<=100,"RESEARCH_SCOPE")
+        seen=set()
+        for x in p["research"]:
+            require(set(x)=={"id","state","deadline","trials","derivative_count","adopted"} and re.fullmatch(r"[A-Za-z0-9_-]{1,64}",x["id"]) and x["id"] not in seen and x["adopted"] is False,"RESEARCH_ROW")
+            seen.add(x["id"]);require(x["state"] in ("ACTIVE","BLOCKED","REVIEW_REQUIRED","EVALUATOR_REVIEW_REQUIRED","REVIEW_PENDING","RETROSPECTIVE_CONTAMINATION_UNRESOLVED","DEFERRED_UNDERPOWERED","BLOCKED_COMPLEXITY"),"RESEARCH_STATE")
+            require(datetime.fromisoformat(x["deadline"]).utcoffset() is not None,"DEADLINE")
+            require(set(x["trials"])<={"RESERVED","FAILED","ABORTED","COMPLETED"} and all(type(n) is int and 0<=n<=100000 for n in x["trials"].values()) and type(x["derivative_count"]) is int and 0<=x["derivative_count"]<=10,"RESEARCH_COUNTS")
     return p
 def read(path,expected_uid,now=None):
     now=int(datetime.now(timezone.utc).timestamp()) if now is None else now

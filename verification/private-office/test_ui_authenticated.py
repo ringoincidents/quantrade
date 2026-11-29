@@ -80,6 +80,7 @@ class AuthUI(unittest.TestCase):
             keys=(b"a"*32,b"b"*32)
             row={"state":"BLOCKED","due":None,"archive":"NOT_VERIFIED","observed_at":None,"source_sha":None,"values":{}}
             body={"schema":"QT_PUBLIC_OFFICE_PROJECTION_V1","environment":"SCENARIO","generated_at":now,"jobs":{"UST_PAR":row,"BLS_V1":row},"periods":{},"hq_unknown":7,"trade_authorized":False}
+            body["research"]=[{"id":"fixture-lab","state":"REVIEW_REQUIRED","deadline":"2026-11-29T00:00:00Z","trials":{"FAILED":1},"derivative_count":1,"adopted":False}]
             obj=s.envelope(body,now,keys[0])
             def post(x):return self.request(s.PATH,"POST",s.p.canonical(x),{"Content-Type":"application/json"})
             self.assertEqual(post(obj)[0],503)
@@ -93,4 +94,6 @@ class AuthUI(unittest.TestCase):
             self.assertEqual(post(s.envelope({**body,"hq_unknown":8},now,keys[0]))[0],400)
             self.login();self.assertIn("HQ 전달 불확실",self.request("/workspace?space=office")[2])
             self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
+            self.assertIn("fixture-lab",self.request("/workspace?space=lab")[2])
+            self.assertIn("REVIEW_REQUIRED",self.request("/workspace?space=lab")[2])
 if __name__=="__main__":unittest.main()

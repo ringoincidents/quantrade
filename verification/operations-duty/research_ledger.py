@@ -119,3 +119,35 @@ def reserve_holdout(db,ident,*,plan_sha,evaluator_sha,holdout_ref,now,environmen
         db.execute("UPDATE research_reference_plans SET state='EVALUATOR_REVIEW_REQUIRED' WHERE id=?",(ident,))
         event(db,ident,"FIXTURE_HOLDOUT_RESERVED_ONCE",{"holdout_ref":holdout_ref,"evaluator_sha":evaluator_sha})
     return {"state":"SCENARIO_HOLDOUT_RESERVED","actual_access_authorized":False,"unattended_authorized":False}
+
+def finalize_reference(db,ident,manifest,*,now,sample_count,complexity,evidence_sha,environment):
+    """Existing admission evaluator consumes immutable trial/holdout reservations.
+    No adoption or actual independent evaluation is inferred.
+    """
+    import re
+    require(environment=="SCENARIO" and re.fullmatch(r"[0-9a-f]{64}",evidence_sha or ""),"REFERENCE_ONLY")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT sha,body,deadline,state FROM research_reference_plans WHERE id=?",(ident,)).fetchone()
+        require(row and row[3]=="EVALUATOR_REVIEW_REQUIRED","HOLDOUT_RESERVATION_REQUIRED")
+        plan=json.loads(row[1]);require(admission.freeze(plan)==row[0] and stamp(plan["registered_at"])<=stamp(now)<stamp(row[2]),"PLAN_CHANGED_OR_EXPIRED")
+        hold=db.execute("SELECT plan_sha,evaluator_sha,at FROM research_reference_holdout_uses WHERE plan_id=?",(ident,)).fetchone()
+        require(hold and hold[0]==row[0] and hold[1]==plan["evaluator_sha"]==admission.sha(manifest) and stamp(hold[2])<=stamp(now),"EVALUATOR_VERSION")
+        require(type(sample_count) is int and sample_count>=0 and type(complexity) is int and complexity>=0,"MEASUREMENT")
+        trials=[{"id":x[0],"state":x[1],"seconds":x[2]} for x in db.execute("SELECT id,state,elapsed FROM research_reference_trials WHERE plan_id=?",(ident,))]
+        result=admission.evaluate(plan,row[0],trials,manifest,sample_count=sample_count,complexity=complexity)
+        db.execute("UPDATE research_reference_plans SET state=? WHERE id=?",(result["state"],ident))
+        event(db,ident,"REFERENCE_EVALUATION_RECORDED",{"evidence_sha":evidence_sha,"evaluator_sha":hold[1],"result":result})
+    return result
+
+def projection(db,now):
+    """Only bounded scenario status, no hypotheses, hidden checks or holdout paths."""
+    plans=[]
+    for ident,sha,body,deadline,state in db.execute("SELECT id,sha,body,deadline,state FROM research_reference_plans ORDER BY id LIMIT 101"):
+        import re
+        require(len(plans)<100 and re.fullmatch(r"[A-Za-z0-9_-]{1,64}",ident) and admission.freeze(json.loads(body))==sha,"RESEARCH_PROJECTION")
+        require(stamp(json.loads(body)["registered_at"])<=stamp(now),"RESEARCH_TIME")
+        trials={s:n for s,n in db.execute("SELECT state,count(*) FROM research_reference_trials WHERE plan_id=? GROUP BY state",(ident,))}
+        derivatives=db.execute("SELECT count(*) FROM research_reference_derivatives WHERE parent_id=?",(ident,)).fetchone()[0]
+        plans.append({"id":ident,"state":state,"deadline":deadline,"trials":trials,"derivative_count":derivatives,"adopted":False})
+    return plans

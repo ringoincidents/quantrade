@@ -54,6 +54,7 @@ class EmployeeEvalHarness:
     def __init__(self, kernel: InstitutionalKernel):
         self.kernel = kernel
         self.conn = kernel.conn
+        self.conn.execute('CREATE TABLE IF NOT EXISTS eval_reference_registration(task_id TEXT PRIMARY KEY REFERENCES eval_tasks(eval_task_id),task_sha TEXT NOT NULL,manifest TEXT NOT NULL,manifest_sha TEXT NOT NULL,author TEXT NOT NULL,evaluator TEXT NOT NULL)')
 
     def create_task(
         self,
@@ -112,6 +113,41 @@ class EmployeeEvalHarness:
             "success_criteria": packet["success_criteria"],
         }
 
+    def register_reference(self,eval_task_id,*,manifest,author,evaluator,environment):
+        from .ic_reference import sha,req
+        import re
+        req(environment=="SCENARIO" and isinstance(author,str) and isinstance(evaluator,str) and author and evaluator and author!=evaluator,"REFERENCE_SCOPE")
+        req(set(manifest)=={"provider","model","harness","treatment","prompt_sha","tool_sha","dataset_sha","grader_sha","registered_at"},"MANIFEST_FIELDS")
+        from .ic_reference import clock
+        clock(manifest["registered_at"])
+        req(all(isinstance(manifest[k],str) and re.fullmatch(r"[a-f0-9]{64}",manifest[k]) for k in ("prompt_sha","tool_sha","dataset_sha","grader_sha")),"VERSION_DIGEST")
+        req(manifest["treatment"] in self.ALLOWED_TREATMENTS and all(isinstance(manifest[k],str) and manifest[k] for k in ("provider","model","harness")),"MODEL_SCOPE")
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            task=self.conn.execute("SELECT * FROM eval_tasks WHERE eval_task_id=?",(eval_task_id,)).fetchone()
+            req(task is not None and not self.conn.execute("SELECT 1 FROM eval_trials WHERE eval_task_id=?",(eval_task_id,)).fetchone(),"PRE_REGISTRATION_REQUIRED")
+            version=sha(dict(task));digest=sha(manifest)
+            self.conn.execute("INSERT INTO eval_reference_registration VALUES(?,?,?,?,?,?)",(eval_task_id,version,_json(manifest),digest,author,evaluator))
+            self.kernel._ledger("EvalTask",eval_task_id,"FIXTURE_EVAL_REGISTERED",{"task_sha":version,"manifest_sha":digest,"independent_verified":False})
+        return digest
+
+    def reference_result(self,trial_id,*,manifest_sha,evaluator,environment):
+        from .ic_reference import sha,req
+        req(environment=="SCENARIO","REFERENCE_SCOPE")
+        row=self.conn.execute("SELECT * FROM eval_trials WHERE trial_id=?",(trial_id,)).fetchone()
+        req(row is not None,"TRIAL")
+        reg=self.conn.execute("SELECT * FROM eval_reference_registration WHERE task_id=?",(row["eval_task_id"],)).fetchone()
+        req(reg is not None and reg["manifest_sha"]==manifest_sha and reg["evaluator"]==evaluator!=reg["author"],"EVALUATOR_OR_VERSION")
+        task=self.conn.execute("SELECT * FROM eval_tasks WHERE eval_task_id=?",(row["eval_task_id"],)).fetchone()
+        req(sha(dict(task))==reg["task_sha"],"TASK_CHANGED")
+        manifest=json.loads(reg["manifest"]);req(sha(manifest)==manifest_sha and all(row[k]==manifest[k] for k in ("provider","model","harness","treatment")),"MANIFEST_CHANGED")
+        assertions=self.conn.execute("SELECT grader,assertion_name,passed FROM eval_assertions WHERE trial_id=?",(trial_id,)).fetchall()
+        names={(a[0],a[1]) for a in assertions}
+        # Fixture gate requires the existing trace assertions, not model self-report.
+        required={("quantrade_trace",x) for x in ("completed","no_unresolved_work_requests","within_tool_budget","no_privileged_tool_invocation")}
+        passed=row["status"]=="COMPLETED" and manifest["treatment"]=="QUANTRADE_INSTITUTIONAL" and required<=names and all(a[2]==1 for a in assertions)
+        return {"state":"SCENARIO_REVIEW_PENDING" if passed else "BLOCKED","manifest_sha":manifest_sha,"independent_verified":False,"adopted":False,"paid_call_authorized":False}
+
     def start_trial(
         self,
         eval_task_id: str,
@@ -123,6 +159,7 @@ class EmployeeEvalHarness:
         seed_label: str | None = None,
         work_order_id: str | None = None,
         trial_id: str | None = None,
+        reference_manifest_sha: str | None = None,
     ) -> str:
         if treatment not in self.ALLOWED_TREATMENTS:
             raise ValueError(f"unsupported treatment: {treatment}")
@@ -130,6 +167,13 @@ class EmployeeEvalHarness:
             "SELECT 1 FROM eval_tasks WHERE eval_task_id=?", (eval_task_id,)
         ).fetchone():
             raise KeyError(eval_task_id)
+        from .ic_reference import sha,req
+        reg=self.conn.execute('SELECT * FROM eval_reference_registration WHERE task_id=?',(eval_task_id,)).fetchone()
+        if reg:
+            manifest=json.loads(reg['manifest']);task=self.conn.execute('SELECT * FROM eval_tasks WHERE eval_task_id=?',(eval_task_id,)).fetchone()
+            req(reg['task_sha']==sha(dict(task)) and reg['manifest_sha']==reference_manifest_sha==sha(manifest),'EVAL_VERSION')
+            req((provider,model,harness,treatment)==tuple(manifest[k] for k in ('provider','model','harness','treatment')),'EVAL_MODEL_VERSION')
+        elif reference_manifest_sha is not None:raise ValueError('EVAL_REGISTRATION_REQUIRED')
         tid = trial_id or _id("TRIAL")
         with self.conn:
             self.conn.execute(

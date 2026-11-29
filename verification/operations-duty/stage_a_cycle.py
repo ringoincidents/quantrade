@@ -39,6 +39,9 @@ def cycle(root,now,environment,*,loader=None):
                 db=core.open_db(root/"public.sqlite",journal_mode="DELETE")
                 try:
                     pub.init(db);result=pub.tick(db,now,loader or pub.collect,clock=None if loader else time.time)
+                    if environment=="SCENARIO" and db.execute("SELECT 1 FROM sqlite_master WHERE type=\x27table\x27 AND name=\x27research_reference_plans\x27").fetchone():
+                        import research_ledger
+                        research_ledger.expire(db,datetime.fromtimestamp(now,timezone.utc).isoformat())
                     finished=now if loader else int(time.time())
                     view=projection.project(db,finished,environment)
                     projection.write(root/"duty.json",view,finished)

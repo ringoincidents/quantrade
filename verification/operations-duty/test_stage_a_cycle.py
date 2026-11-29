@@ -28,7 +28,17 @@ class StageA(unittest.TestCase):
                 v=s.projection.contract.read(root/"duty.json",os.getuid(),now)
                 self.assertEqual(v["jobs"]["UST_PAR"]["archive"],"VERIFIED_LOCAL_READBACK")
                 self.assertEqual(v["jobs"]["BLS_V1"]["archive"],"VERIFIED_LOCAL_READBACK")
+                import duty as core,research_ledger as l
+                db=core.open_db(root/"public.sqlite",journal_mode="DELETE")
+                try:
+                    l.init(db);at0=datetime.fromtimestamp(now,timezone.utc).isoformat()
+                    p={k:"fixture" for k in ("question","hypothesis","universe","rights_ref","pit_ref","baseline","mechanism","metric","criteria","evaluator_sha","holdout_ref")}
+                    p.update(level="R1",registered_at=at0,max_trials=2,max_seconds=10,max_derivatives=1,min_samples=20,max_complexity=2)
+                    l.register(db,"fixture-lab",p,"core",environment="SCENARIO")
+                finally:db.close()
                 s.cycle(root,now+1,"SCENARIO",loader=collect)
+                v=s.projection.contract.read(root/"duty.json",os.getuid(),now+1)
+                self.assertEqual(v["research"][0]["id"],"fixture-lab")
                 self.assertEqual(len(calls),2)
             self.assertTrue((root/"audit.sqlite").exists())
             with self.assertRaises(ValueError):s.cycle(root,now+2,"PUBLIC_REFERENCE")

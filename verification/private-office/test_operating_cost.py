@@ -27,3 +27,13 @@ class Costs(unittest.TestCase):
         c.append(self.path,{**self.x,"fx_krw":None})
         r=c.report(self.path,"2026-01-01T00:00:00Z","2026-01-03T00:00:00Z","SCENARIO","10000",True)
         self.assertEqual(r["missing_fx"],1);self.assertIsNone(r["economic"])
+
+    def test_shared_cash_paid_allocation_revision_and_no_duplicate(self):
+        sha=c.append(self.path,self.x)
+        plan={"environment":"SCENARIO","start":"2026-01-01T00:00:00Z","end":"2026-01-03T00:00:00Z","weights":{"a":{"Field":6000,"Lab":4000}},"cost_revision_sha":c.digest({"a":sha})}
+        r=c.allocate_reference(self.path,plan,c.digest(plan))
+        self.assertEqual(Decimal(r["allocation_krw"]["Field"]),4200)
+        self.assertEqual(Decimal(r["allocation_krw"]["Lab"]),2800)
+        self.assertFalse(r["additional_expense_created"])
+        c.append(self.path,{**self.x,"amount":"4"},sha)
+        with self.assertRaises(ValueError):c.allocate_reference(self.path,plan,c.digest(plan))
