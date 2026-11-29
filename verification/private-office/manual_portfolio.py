@@ -118,8 +118,9 @@ def append(path, document, *, expected_digest=None):
 
 def latest_record(path):
     require(private_path(path).exists(), "NO_SNAPSHOT")
-    db = connect(path)
+    db = sqlite3.connect(private_path(path).as_uri()+"?mode=ro",uri=True)
     try:
+        db.execute("PRAGMA query_only=ON")
         row = db.execute("SELECT digest,payload FROM snapshots ORDER BY as_of DESC,rowid DESC LIMIT 1").fetchone()
         require(row is not None, "NO_SNAPSHOT")
         require(hashlib.sha256(row[1].encode()).hexdigest() == row[0], "SNAPSHOT_HASH_MISMATCH")
@@ -135,7 +136,8 @@ def backup(source, destination):
     require(private_path(source).exists(), "NO_SNAPSHOT")
     target = private_path(destination)
     require(not target.exists(), "BACKUP_EXISTS")
-    src = connect(source)
+    src = sqlite3.connect(private_path(source).as_uri()+"?mode=ro",uri=True)
+    src.execute("PRAGMA query_only=ON")
     dst = None
     created = False
     try:
@@ -147,6 +149,9 @@ def backup(source, destination):
         require(dst.execute("PRAGMA integrity_check").fetchone() == ("ok",), "BACKUP_INTEGRITY")
         for digest, payload in dst.execute("SELECT digest,payload FROM snapshots"):
             require(hashlib.sha256(payload.encode()).hexdigest() == digest, "SNAPSHOT_HASH_MISMATCH")
+        if dst.execute("SELECT 1 FROM sqlite_master WHERE type=\x27table\x27 AND name=\x27manual_events\x27").fetchone():
+            from manual_journal import verified
+            verified(dst)
         dst.close()
         dst = None
         return target

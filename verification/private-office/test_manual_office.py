@@ -80,3 +80,22 @@ class ManualOfficeTests(unittest.TestCase):
         store.backup(b,restored)
         self.assertEqual(store.latest_record(self.db),store.latest_record(restored))
         with self.assertRaises(ValueError):store.backup(self.db,b)
+
+    def test_journal_http_and_revision(self):
+        import manual_journal as j
+        path="/assets/manual/transactions"
+        form={"id":"test-deposit","prior":"","kind":"DEPOSIT","at":"2026-01-02T00:00:00+00:00","currency":"KRW","symbol":"","quantity":"","price":"","fee":"","amount":"1000","note":""}
+        self.assertEqual(self.request("POST",path,form)[0],303)
+        self.assertFalse(self.db.exists())
+        self.login()
+        self.assertEqual(self.request("GET",path)[0],200)
+        self.assertFalse(self.db.exists())
+        self.assertEqual(self.request("POST",path,form,"https://evil.example")[0],403)
+        self.assertEqual(self.request("POST",path,form)[0],303)
+        self.assertIn("1000",self.request("GET",path)[2])
+        active=j.read(self.db)["records"][0]
+        form["amount"]="2000"
+        self.assertEqual(self.request("POST",path,form)[0],409)
+        form["prior"]=active["digest"]
+        self.assertEqual(self.request("POST",path,form)[0],303)
+        self.assertEqual(j.read(self.db)["totals"]["KRW"]["external_flow"],"2000")

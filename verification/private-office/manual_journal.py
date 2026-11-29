@@ -2,10 +2,11 @@
 import hashlib
 import json
 import re
+import sqlite3
 from datetime import datetime, timezone
 from decimal import Decimal, Context, localcontext
 
-from manual_portfolio import connect, timestamp
+from manual_portfolio import connect, timestamp, private_path
 from portfolio_projection import require, number, text
 
 KINDS=("BUY","SELL","DEPOSIT","WITHDRAWAL","DIVIDEND","FEE","VOID")
@@ -94,10 +95,15 @@ def verified(db):
     return active
 
 def read(path):
-    db=connect(path)
-    try:
-        init(db);records=verified(db)
-    finally:db.close()
+    p=private_path(path)
+    records={}
+    if p.exists():
+        db=sqlite3.connect(p.as_uri()+"?mode=ro",uri=True)
+        try:
+            db.execute("PRAGMA query_only=ON")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type=\x27table\x27 AND name=\x27manual_events\x27").fetchone():
+                records=verified(db)
+        finally:db.close()
     active=[x for x in records.values() if x["event"]["kind"]!="VOID"]
     totals={k:{"cash_delta":Decimal(0),"external_flow":Decimal(0),"dividend":Decimal(0),"cost":Decimal(0)} for k in ("KRW","USD")}
     with localcontext(Context(prec=80)):
