@@ -130,3 +130,37 @@ def availability_diagnostic(availability,now,*,plan_expiry,broker_expiry_confirm
     if not broker_expiry_confirmed or plan_expiry>expiry:return {**out,"reason":"UNSAFE_ORDER_VALIDITY"}
     if explicit_approval is not True:return {**out,"reason":"FOUNDER_APPROVAL_MISSING"}
     return {**out,"state":"REFERENCE_CONDITIONS_MET","reason":"NOT_EXECUTION_AUTHORITY"}
+
+# Annual reference separate from the narrow F08 close-parity gate.
+# Official NYSE and Nasdaq 2026 cash equity schedules reviewed 2026-11-29.
+ANNUAL_VERSION="2026-11-29-us-annual-reference-v1"
+ANNUAL_US_CLOSED=frozenset(date.fromisoformat(x) for x in (
+    "2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25",
+    "2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25"))
+ANNUAL_US_EARLY=frozenset(date.fromisoformat(x) for x in ("2026-11-27","2026-12-24"))
+KR_CLOSURE_NOTICE="https://kind.krx.co.kr/external/dst/notice/11637/%5B%ED%95%9C%EA%B5%AD%EA%B1%B0%EB%9E%98%EC%86%8C%5D%202026%EB%85%84%20%EC%98%AC%EB%B9%BC%EB%AF%B8%EA%B3%B5%EC%8B%9C%20%EC%95%88%EB%82%B4.pdf"
+KR_NOTICE_CLOSED=frozenset(date.fromisoformat(x) for x in (
+ "2026-02-16","2026-02-17","2026-02-18","2026-03-02","2026-05-01",
+ "2026-05-25","2026-08-17","2026-09-24","2026-09-25","2026-10-05",
+ "2026-10-09","2026-12-25","2026-12-31"))
+def annual_reference(market,day):
+    if not isinstance(day,date) or isinstance(day,datetime) or day.year!=2026:raise ValueError("ANNUAL_COVERAGE")
+    if market not in ("XNYS","XNAS","XKRX"):raise ValueError("MARKET")
+    kr=market=="XKRX"
+    source=KR_CLOSURE_NOTICE if kr else NY_SOURCE if market=="XNYS" else NASDAQ_SOURCE
+    out={"market":market,"session_date":day.isoformat(),"source":source,
+         "version":"2026-11-29-kr-partial-notice-v1" if kr else ANNUAL_VERSION,
+         "actual_close_verified":False,"special_closure_feed_verified":False,"order_authorized":False}
+    if day.weekday()>=5 or day in (KR_NOTICE_CLOSED if kr else ANNUAL_US_CLOSED):
+        return {**out,"state":"CLOSED","open_at":None,"close_at":None}
+    if kr:return {**out,"state":"UNKNOWN","open_at":None,"close_at":None}
+    return {**out,"state":"SCHEDULED","open_at":datetime.combine(day,time(9,30),US_ZONE).isoformat(),
+            "close_at":datetime.combine(day,time(13 if day in ANNUAL_US_EARLY else 16),US_ZONE).isoformat()}
+def scheduled_sessions_between(market,start_exclusive,end_inclusive):
+    if start_exclusive>=end_inclusive or (end_inclusive-start_exclusive).days>366:raise ValueError("SESSION_RANGE")
+    rows=[]
+    for i in range(1,(end_inclusive-start_exclusive).days+1):
+        ref=annual_reference(market,start_exclusive+timedelta(days=i))
+        if ref["state"]=="UNKNOWN":raise ValueError("INCOMPLETE_SESSION_COVERAGE")
+        if ref["state"]=="SCHEDULED":rows.append(ref)
+    return rows

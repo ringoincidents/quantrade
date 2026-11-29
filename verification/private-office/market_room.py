@@ -5,7 +5,7 @@ from datetime import date,datetime,timedelta
 from zoneinfo import ZoneInfo
 from html import escape
 import calendar
-from quantrade.workbench.session_calendar import START,END,VERSION,us_scheduled_session
+from quantrade.workbench.session_calendar import START,END,VERSION,us_scheduled_session,annual_reference
 ET=ZoneInfo("America/New_York")
 KST=ZoneInfo("Asia/Seoul")
 CHECKED="2026-11-28"
@@ -48,6 +48,8 @@ def snapshot():
         "calendar":{"month":"2026-12","timezone":"Asia/Seoul","complete":False,"events":events},
         "exchange":{"coverage_start":START.isoformat(),"coverage_end":END.isoformat(),"reference_version":VERSION,"market":"XNYS","sessions":sessions,"actual_close_verified":False,
                     "source":"https://www.nyse.com/trade/hours-calendars"},
+        "annual_reference":{"state":"SCHEDULE_REFERENCE_ONLY","US_complete_year_scheduled":True,"KR_complete":False,
+          "special_closure_feed_verified":False,"december":[annual_reference(m,date(2026,12,d)) for m in ("XNYS","XNAS","XKRX") for d in range(1,32)]},
         "macro":[{"id":i,"label":label,"value":v,"period":p,"release_date":d,"source":u} for i,label,v,p,d,u in OBS],
         "unconnected_series":list(MISSING),"market_regime":None,"forecast":None,"decision_authorized":False,"order_authorized":False}
 
@@ -84,7 +86,13 @@ def render(refresh=None,treasury_html="",macro_html=""):
     out.append('<p class="notice">거래소 참조 일정 11/23~12/04. 실제 폐장·데이터 확정 여부는 미검증. '+src(v["exchange"]["source"])+'</p>')
     out.append('<div class="section">04 / DATA COVERAGE</div>')
     for x in MISSING:out.append(row(x,"미연결"))
-    out.append(row("한국 거래소 캘린더","미연결"))
+    out.append(row("한국 거래소 캘린더","확인된 휴장일만 · 전체 일정 미확보"))
+    out.append('<details><summary>12월 거래소 공식 참조 일정</summary>')
+    for x in v["annual_reference"]["december"]:
+        if x["state"]=="CLOSED" and date.fromisoformat(x["session_date"]).weekday()<5 or (x["state"]=="SCHEDULED" and datetime.fromisoformat(x["close_at"]).hour==13):
+            label="휴장" if x["state"]=="CLOSED" else "조기 폐장"
+            out.append(row(x["market"]+" "+x["session_date"],label))
+    out.append('<p class="notice">미국 연간 예정 일정. 한국은 공식 공지의 일부 휴장일만 확인. 특별 휴장·실제 폐장 미검증. F08 기존 범위 유지.</p></details>')
     out.append(row("장세 종합 판정 / 예측","보류"))
     out.append('<p><a href="/market/demo/baseline">시장 국면 연구 · 합성 사례</a></p><p class="notice">연구 G0 차단 유지. 공식 발표값은 투자 신호가 아니며 합성 연구와 혼용하지 않습니다.</p>')
     if refresh is not None:
