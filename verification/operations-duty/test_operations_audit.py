@@ -60,4 +60,23 @@ class Audit(unittest.TestCase):
     def test_no_activation_claim(self):
         with self.db:self.db.execute("DELETE FROM public_meta WHERE k='coverage_start'")
         self.assertIn("COVERAGE_UNVERIFIED",self.audit(at(7,11))["findings"])
+    def test_unknown_count_and_metadata(self):
+        import hq_bridge as h
+        h.init(self.db)
+        with self.db:
+            for n in (1,2):
+                self.db.execute("INSERT INTO hq_outbox VALUES(?,?,?,'DELIVERY_UNKNOWN',NULL,?)",(str(n)*64,at(n),"not exported",at(n)+1))
+        v=self.audit(at(7,11))
+        self.assertEqual(v["findings"]["HQ_DELIVERY_UNCERTAIN"],2)
+        self.assertEqual(v["audit_execution"],"COMPLETED")
+        self.assertEqual(len(v["hq_delivery_unconfirmed"]),2)
+        self.assertNotIn("not exported",a.canon(v))
+    def test_entrypoint_failure_distinct(self):
+        from unittest.mock import patch
+        import contextlib,io
+        out=io.StringIO()
+        with patch.object(a,"main",side_effect=OSError("secret")),contextlib.redirect_stderr(out):
+            self.assertEqual(a.entrypoint(),1)
+        self.assertEqual(__import__("json").loads(out.getvalue())["state"],"EXECUTION_FAILED")
+        self.assertNotIn("secret",out.getvalue())
 if __name__=="__main__":unittest.main()

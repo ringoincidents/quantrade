@@ -8,6 +8,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import sys
 import sqlite3
 import time
 from collections import Counter
@@ -47,7 +49,7 @@ def expected(start,end):
                 if start<due<=end:yield sop,due
         day+=timedelta(days=1)
 def audit(db,now):
-    counts=Counter(); samples=[]; checked=Counter()
+    counts=Counter(); samples=[]; checked=Counter(); delivery=[]
     def finding(code,sop=None,due=None):
         counts[code]+=1
         if len(samples)<SAMPLE_LIMIT:
@@ -59,6 +61,7 @@ def audit(db,now):
                 "checked_at":now,"state":"EXCEPTION" if counts else "PASS",
                 "finding_count":sum(counts.values()),"findings":dict(sorted(counts.items())),
                 "samples":samples,"checked":dict(checked),"scope_days":30,
+                "audit_execution":"COMPLETED","hq_delivery_unconfirmed":delivery,
                 "source_independently_verified":False,"execution_authorized":False,
                 "llm_calls":0,"trade_authorized":False}
     required={"public_meta","public_jobs","public_reports","duty_handoffs","duty_reviews","duty_period_reports"}
@@ -162,7 +165,23 @@ def audit(db,now):
     if pending:finding("REVIEW_PENDING")
     if "hq_outbox" in tables:
         n=db.execute("SELECT count(*) FROM hq_outbox WHERE state='DELIVERY_UNKNOWN'").fetchone()[0]
-        if n:finding("HQ_DELIVERY_UNCERTAIN")
+        checked["hq_delivery_unknown"]=n
+        checked["hq_reports_prepared"]=db.execute("SELECT count(*) FROM hq_outbox WHERE state='READY'").fetchone()[0]
+        checked["hq_reports_sent"]=db.execute("SELECT count(*) FROM hq_outbox WHERE state='SENT'").fetchone()[0]
+        if n:
+            counts["HQ_DELIVERY_UNCERTAIN"]+=n
+            for r in db.execute("SELECT digest,hour,attempted FROM hq_outbox WHERE state='DELIVERY_UNKNOWN' ORDER BY hour LIMIT ?",(SAMPLE_LIMIT,)):
+                sha=r["digest"];hour=r["hour"];attempted=r["attempted"]
+                item={"digest":sha if isinstance(sha,str) and re.fullmatch(r"[0-9a-f]{64}",sha) else None,
+                    "hour":hour if type(hour) is int and 0<=hour<=now else None,
+                    "attempted":attempted if type(attempted) is int and 0<=attempted<=now else None,
+                    "last_event":"UNKNOWN"}
+                if "hq_delivery_events" in tables:
+                    ev=db.execute("SELECT event FROM hq_delivery_events WHERE digest=? ORDER BY seq DESC LIMIT 1",(sha,)).fetchone()
+                    codes={"POST_INTENT_RECORDED","POST_ACCESS_REJECTED","POST_RATE_LIMITED","POST_REMOTE_ERROR","POST_HTTP_REJECTED","POST_TIMEOUT","POST_TRANSPORT_ERROR","POST_RESPONSE_UNVERIFIED"}
+                    if ev and ev[0] in codes:item["last_event"]=ev[0]
+                delivery.append(item)
+                if len(samples)<SAMPLE_LIMIT:samples.append({"code":"HQ_DELIVERY_UNCERTAIN","sop":None,"due":item["hour"]})
     if "gateway_attempt" in tables and db.execute("SELECT count(*) FROM gateway_attempt").fetchone()[0]:
         finding("UNEXPECTED_AI_RESERVATION")
     return finish()
@@ -187,4 +206,10 @@ def main():
     save(dst,result)
     print(canon(result))
     return 2 if result["state"]!="PASS" else 0
-if __name__=="__main__":raise SystemExit(main())
+def entrypoint():
+    try:return main()
+    except Exception:
+        print(canon({"schema":"QT_AUDIT_EXECUTION_STATUS_V1","state":"EXECUTION_FAILED",
+                     "audit_execution":"FAILED","findings_verified":False,"trade_authorized":False}),file=sys.stderr)
+        return 1
+if __name__=="__main__":raise SystemExit(entrypoint())

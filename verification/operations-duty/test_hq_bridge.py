@@ -5,12 +5,13 @@ import public_duty as public
 import hq_bridge as h
 from test_public_duty import fixture,at
 class API:
-    def __init__(self):self.rows=[];self.calls=0;self.fail=False
+    def __init__(self):self.rows=[];self.calls=0;self.fail=False;self.now=at(8)
     def actor(self):return 77
     def comments(self):return self.rows
     def post(self,b):
         self.calls+=1
-        r={"id":123,"user":{"id":77},"body":b};self.rows.append(r)
+        stamp=datetime.fromtimestamp(self.now,timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        r={"id":123,"user":{"id":77},"body":b,"created_at":stamp,"updated_at":stamp};self.rows.append(r)
         if self.fail:raise TimeoutError()
         return r
 class Bridge(unittest.TestCase):
@@ -61,4 +62,31 @@ class Bridge(unittest.TestCase):
         c=self.command();p=json.loads(c["body"][len(h.COMMAND_PREFIX):]);p["action"]="EXECUTE"
         c["body"]=h.COMMAND_PREFIX+core.canonical(p)
         self.assertEqual(h.ingest(self.db,[c],self.now,88)["rejected"],1)
+    def test_historical_readback_dry_run_then_reviewed_apply(self):
+        self.api.fail=True
+        with self.assertRaises(TimeoutError):h.publish(self.db,self.api,self.now,77)
+        sha=h.prepare(self.db)["digest"]
+        public.tick(self.db,self.now+3600,fixture)
+        now=self.now+86400
+        v=h.reconcile(self.db,sha,self.api,now,77)
+        self.assertEqual(v["state"],"REMOTE_PUBLICATION_VERIFIED")
+        self.assertFalse(v["receiver_acceptance_verified"])
+        self.assertEqual(self.db.execute("SELECT state FROM hq_outbox WHERE digest=?",(sha,)).fetchone()[0],"DELIVERY_UNKNOWN")
+        with self.assertRaises(ValueError):h.reconcile(self.db,sha,self.api,now,77,apply=True,expected_comment_id=999)
+        v=h.reconcile(self.db,sha,self.api,now,77,apply=True,expected_comment_id=123)
+        self.assertEqual(v["local_state"],"SENT")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM hq_recovery_receipts").fetchone()[0],1)
+        self.assertEqual(self.api.calls,1)
+    def test_conflict_or_edited_never_recovers(self):
+        self.api.fail=True
+        with self.assertRaises(TimeoutError):h.publish(self.db,self.api,self.now,77)
+        sha=h.prepare(self.db)["digest"]
+        c=self.api.rows[0]
+        self.api.rows=[dict(c,user={"id":99})]
+        self.assertEqual(h.reconcile(self.db,sha,self.api,self.now,77)["state"],"REMOTE_ACTOR_MISMATCH")
+        self.api.rows=[c,dict(c,id=456)]
+        self.assertEqual(h.reconcile(self.db,sha,self.api,self.now,77)["state"],"DUPLICATE_REMOTE_REPORT")
+        self.api.rows=[dict(c,updated_at="different")]
+        self.assertEqual(h.reconcile(self.db,sha,self.api,self.now,77)["state"],"REMOTE_TIME_OR_EDIT_MISMATCH")
+        self.assertEqual(self.api.calls,1)
 if __name__=="__main__":unittest.main()

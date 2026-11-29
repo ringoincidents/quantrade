@@ -3,7 +3,7 @@
 No network unless explicit exchange flag/identity/token. Never accepts commands.
 The outbox is separate from both the audited source and auditor's ledger.
 """
-import argparse,json,os,sqlite3,time
+import argparse,json,os,sqlite3,time,re
 from pathlib import Path
 import operations_audit as audit
 import hq_bridge as hq
@@ -36,11 +36,21 @@ def project(p,now):
     for n in findings.values():hq.bounded(n,1,100000)
     state="EXCEPTION" if findings else "PASS"
     if p["state"]!=state or p["finding_count"]!=sum(findings.values()):raise ValueError("FINDING_COUNT")
-    return {"schema":"QT_HQ_AUDIT_STATUS_V1","checked_at":at,"state":state,
+    detail=[]
+    for x in p.get("hq_delivery_unconfirmed",[]):
+        if len(detail)>=30:raise ValueError("DETAIL_LIMIT")
+        if not isinstance(x,dict) or set(x)!={"digest","hour","attempted","last_event"}:raise ValueError("DETAIL_SCHEMA")
+        if x["digest"] is not None and not re.fullmatch(r"[0-9a-f]{64}",x["digest"]):raise ValueError("DETAIL_DIGEST")
+        for k in ("hour","attempted"):
+            if x[k] is not None:hq.bounded(x[k],0,at)
+        if x["last_event"] not in {"UNKNOWN","POST_INTENT_RECORDED","POST_ACCESS_REJECTED","POST_RATE_LIMITED","POST_REMOTE_ERROR","POST_HTTP_REJECTED","POST_TIMEOUT","POST_TRANSPORT_ERROR","POST_RESPONSE_UNVERIFIED"}:raise ValueError("DETAIL_EVENT")
+        detail.append(dict(x))
+    if len(detail)>findings.get("HQ_DELIVERY_UNCERTAIN",0):raise ValueError("DETAIL_COUNT")
+    return {"schema":"QT_HQ_AUDIT_STATUS_V1","checked_at":at,"state":state,"hq_delivery_unconfirmed":detail,
             "findings":findings,"execution_authorized":False,"trade_authorized":False,"llm_calls":0}
 def prepare(db,p,now):
     status=project(p,now);at=status["checked_at"]
-    fp=core.digest({"state":status["state"],"findings":status["findings"]})
+    fp=core.digest({"state":status["state"],"findings":status["findings"],"hq_delivery_unconfirmed":status["hq_delivery_unconfirmed"]})
     row=db.execute("SELECT at,fingerprint FROM audit_hq_checkpoint WHERE id=1").fetchone()
     if row and at<row[0]:raise ValueError("AUDIT_CLOCK_REGRESSION")
     if row and at==row[0] and fp!=row[1]:raise ValueError("AUDIT_CONFLICT")

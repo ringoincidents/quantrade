@@ -25,6 +25,12 @@ SCHEMA="""
 CREATE TABLE IF NOT EXISTS hq_outbox(
  digest TEXT PRIMARY KEY, hour INTEGER UNIQUE NOT NULL, body TEXT NOT NULL,
  state TEXT NOT NULL, comment_id INTEGER, attempted INTEGER);
+CREATE TABLE IF NOT EXISTS hq_delivery_events(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,digest TEXT NOT NULL,at INTEGER NOT NULL,
+ event TEXT NOT NULL,comment_id INTEGER,actor_id INTEGER);
+CREATE TABLE IF NOT EXISTS hq_recovery_receipts(
+ digest TEXT PRIMARY KEY,comment_id INTEGER NOT NULL UNIQUE,actor_id INTEGER NOT NULL,
+ remote_created INTEGER NOT NULL,checked_at INTEGER NOT NULL,previous_attempt INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS hq_proposals(
  comment_id INTEGER PRIMARY KEY, actor_id INTEGER NOT NULL, report_digest TEXT NOT NULL,
  sop TEXT NOT NULL, created INTEGER NOT NULL, state TEXT NOT NULL);
@@ -107,25 +113,109 @@ def actor_id(comment):
     user=comment.get("user")
     if not isinstance(user,dict):return None
     return user.get("id") if type(user.get("id")) is int else None
+def record_delivery(db,sha,now,event,cid=None,actor=None):
+    db.execute("INSERT INTO hq_delivery_events(digest,at,event,comment_id,actor_id) VALUES(?,?,?,?,?)",(sha,now,event,cid,actor))
+
+def validate_outbox(db,row,now):
+    hour=bounded(row["hour"],0,now)
+    source=db.execute("SELECT payload,digest FROM public_reports WHERE hour=?",(hour,)).fetchone()
+    if source is None:raise ValueError("SOURCE_REPORT_MISSING")
+    obj=json.loads(source[0])
+    if core.digest(obj)!=source[1]:raise ValueError("SOURCE_REPORT_CORRUPT")
+    view=project(obj);sha=core.digest(view)
+    if view["hour"]!=hour or view["created_at"]>now or sha!=row["digest"] or row["body"]!=REPORT_PREFIX+core.canonical({"digest":sha,"status":view}):raise ValueError("OUTBOX_SOURCE_MISMATCH")
+    return view
+
+def match_remote(db,row,comments,now,expected_actor):
+    view=validate_outbox(db,row,now)
+    matches=[]
+    for c in comments:
+        body=c.get("body")
+        if body==row["body"]:matches.append(c)
+        elif isinstance(body,str) and body.startswith(REPORT_PREFIX):
+            try:
+                if json.loads(body[len(REPORT_PREFIX):]).get("digest")==row["digest"]:return {"state":"REMOTE_DIGEST_CONFLICT"}
+            except (ValueError,AttributeError,TypeError):pass
+    if len(matches)>1:return {"state":"DUPLICATE_REMOTE_REPORT"}
+    if not matches:return {"state":"NO_REMOTE_MATCH"}
+    c=matches[0]
+    if actor_id(c)!=expected_actor:return {"state":"REMOTE_ACTOR_MISMATCH"}
+    try:
+        at=epoch(c["created_at"]);cid=bounded(c["id"],1)
+        lower=view["created_at"]
+        if row["state"]=="DELIVERY_UNKNOWN":lower=max(lower,bounded(row["attempted"],0,now))
+        if c["created_at"]!=c["updated_at"] or not lower<=at<=now:return {"state":"REMOTE_TIME_OR_EDIT_MISMATCH"}
+    except (KeyError,ValueError,TypeError,OverflowError):return {"state":"REMOTE_METADATA_UNVERIFIED"}
+    return {"state":"REMOTE_PUBLICATION_VERIFIED","comment_id":cid,"remote_created":at}
+
+def reconcile(db,sha,api,now,expected_actor,*,apply=False,expected_comment_id=None):
+    """Explicit historical readback; never POST, never infer Holdings acceptance."""
+    if not re.fullmatch(r"[0-9a-f]{64}",sha):raise ValueError("DIGEST")
+    bounded(expected_actor,1)
+    row=db.execute("SELECT * FROM hq_outbox WHERE digest=?",(sha,)).fetchone()
+    if row is None or row["state"]!="DELIVERY_UNKNOWN" or row["comment_id"] is not None:raise ValueError("UNKNOWN_ROW_REQUIRED")
+    if api.actor()!=expected_actor:raise ValueError("PUBLISHER_IDENTITY")
+    ev=match_remote(db,row,api.comments(),now,expected_actor)
+    result={**ev,"digest":sha,"hour":row["hour"],"attempted":row["attempted"],"local_state":"DELIVERY_UNKNOWN",
+            "post_attempted":False,"receiver_acceptance_verified":False,"server_origin_verified":False,"execution_authorized":False}
+    if not apply or ev["state"]!="REMOTE_PUBLICATION_VERIFIED":return result
+    if type(expected_comment_id) is not int or expected_comment_id!=ev["comment_id"]:raise ValueError("REVIEWED_COMMENT_ID_REQUIRED")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        current=db.execute("SELECT * FROM hq_outbox WHERE digest=?",(sha,)).fetchone()
+        if current is None or tuple(current)!=tuple(row):raise ValueError("OUTBOX_CHANGED")
+        validate_outbox(db,current,now)
+        db.execute("INSERT INTO hq_recovery_receipts VALUES(?,?,?,?,?,?)",(sha,ev["comment_id"],expected_actor,ev["remote_created"],now,row["attempted"]))
+        db.execute("UPDATE hq_outbox SET state='SENT',comment_id=? WHERE digest=? AND state='DELIVERY_UNKNOWN'",(ev["comment_id"],sha))
+        record_delivery(db,sha,now,"REMOTE_READBACK_RECONCILED",ev["comment_id"],expected_actor)
+        db.commit()
+    except BaseException:
+        db.rollback();raise
+    return {**result,"local_state":"SENT","recovery_recorded":True}
+
+def failure_code(exc):
+    from urllib.error import HTTPError,URLError
+    if isinstance(exc,HTTPError):
+        if exc.code in (401,403):return "POST_ACCESS_REJECTED"
+        if exc.code==429:return "POST_RATE_LIMITED"
+        if exc.code>=500:return "POST_REMOTE_ERROR"
+        return "POST_HTTP_REJECTED"
+    if isinstance(exc,TimeoutError):return "POST_TIMEOUT"
+    if isinstance(exc,(URLError,OSError)):return "POST_TRANSPORT_ERROR"
+    return "POST_RESPONSE_UNVERIFIED"
+
 def publish(db,api,now,expected_actor):
     row=prepare(db)
     if now<row["hour"] or now-row["hour"]>=7200:raise ValueError("STALE_REPORT")
     if api.actor()!=expected_actor:raise ValueError("PUBLISHER_IDENTITY")
     if row["state"]=="SENT":return "SENT"
-    matches=[c for c in api.comments() if actor_id(c)==expected_actor and c.get("body")==row["body"]]
-    if len(matches)>1:raise ValueError("DUPLICATE_REMOTE_REPORT")
-    if matches:
-        cid=bounded(matches[0]["id"],1)
-        with db:db.execute("UPDATE hq_outbox SET state='SENT',comment_id=? WHERE digest=?",(cid,row["digest"]))
-        return "SENT"
-    if row["state"]!="READY":
-        # Unknown outcome never blindly re-posts: inspect authoritative remote state.
+    if row["state"]=="DELIVERY_UNKNOWN":
+        ev=reconcile(db,row["digest"],api,now,expected_actor)
+        if ev["state"]=="REMOTE_PUBLICATION_VERIFIED":
+            return reconcile(db,row["digest"],api,now,expected_actor,apply=True,expected_comment_id=ev["comment_id"])["local_state"]
         return "DELIVERY_UNKNOWN"
-    with db:db.execute("UPDATE hq_outbox SET state='DELIVERY_UNKNOWN',attempted=? WHERE digest=?",(now,row["digest"]))
-    c=api.post(row["body"])
-    if actor_id(c)!=expected_actor or c.get("body")!=row["body"]:raise ValueError("RECEIPT_MISMATCH")
-    cid=bounded(c["id"],1)
-    with db:db.execute("UPDATE hq_outbox SET state='SENT',comment_id=? WHERE digest=?",(cid,row["digest"]))
+    ev=match_remote(db,row,api.comments(),now,expected_actor)
+    if ev["state"]=="REMOTE_PUBLICATION_VERIFIED":
+        with db:
+            db.execute("UPDATE hq_outbox SET state='SENT',comment_id=? WHERE digest=? AND state='READY'",(ev["comment_id"],row["digest"]))
+            record_delivery(db,row["digest"],now,"REMOTE_PUBLICATION_READBACK",ev["comment_id"],expected_actor)
+        return "SENT"
+    if ev["state"]!="NO_REMOTE_MATCH":raise ValueError(ev["state"])
+    if row["state"]!="READY":return "DELIVERY_UNKNOWN"
+    with db:
+        cur=db.execute("UPDATE hq_outbox SET state='DELIVERY_UNKNOWN',attempted=? WHERE digest=? AND state='READY'",(now,row["digest"]))
+        if cur.rowcount!=1:raise ValueError("OUTBOX_CHANGED")
+        record_delivery(db,row["digest"],now,"POST_INTENT_RECORDED")
+    try:
+        c=api.post(row["body"])
+        if actor_id(c)!=expected_actor or c.get("body")!=row["body"]:raise ValueError("RECEIPT_MISMATCH")
+        cid=bounded(c["id"],1)
+    except Exception as exc:
+        with db:record_delivery(db,row["digest"],now,failure_code(exc))
+        raise
+    with db:
+        db.execute("UPDATE hq_outbox SET state='SENT',comment_id=? WHERE digest=? AND state='DELIVERY_UNKNOWN'",(cid,row["digest"]))
+        record_delivery(db,row["digest"],now,"POST_RECEIPT_VERIFIED",cid,expected_actor)
     return "SENT"
 def epoch(s):
     if not isinstance(s,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z",s):raise ValueError("TIME")
@@ -156,14 +246,30 @@ def ingest(db,comments,now,authorized_actor):
     return counts
 def main():
     p=argparse.ArgumentParser();p.add_argument("--db",required=True)
-    p.add_argument("action",choices=("prepare","exchange"))
+    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile"))
     p.add_argument("--token-file");p.add_argument("--publisher-id",type=int);p.add_argument("--commander-id",type=int)
+    p.add_argument("--digest");p.add_argument("--comment-id",type=int)
     a=p.parse_args();os.umask(0o077);path=Path(a.db)
     if not path.is_file():raise ValueError("EXISTING_PUBLIC_DB_REQUIRED")
+    if a.action=="reconcile":
+        if not a.digest or not a.token_file or not a.publisher_id:p.error("explicit digest, identity and key required")
+        if os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1":raise ValueError("EXCHANGE_DISABLED")
+        import operations_audit as audit
+        db=audit.open_readonly(path)
+        try:
+            db.execute("BEGIN")
+            print(core.canonical(reconcile(db,a.digest,GitHub(local.read_key(a.token_file).decode("ascii")),int(time.time()),a.publisher_id)))
+        finally:db.close()
+        return
     with core.locked(path):
         db=core.open_db(path,journal_mode='DELETE');public.init(db);init(db)
         try:
             if a.action=="prepare":print(prepare(db)["body"]);return
+            if a.action=="apply-reconcile":
+                if os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1" or os.getenv("QT_HQ_RECOVERY_ENABLED")!="1":raise ValueError("RECOVERY_DISABLED")
+                if not a.digest or not a.comment_id or not a.token_file or not a.publisher_id:p.error("reviewed digest, comment, identity and key required")
+                print(core.canonical(reconcile(db,a.digest,GitHub(local.read_key(a.token_file).decode("ascii")),int(time.time()),a.publisher_id,apply=True,expected_comment_id=a.comment_id)))
+                return
             if not a.token_file or not a.publisher_id or not a.commander_id:p.error("explicit identities and owner-only token file required")
             if os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1":raise ValueError("EXCHANGE_DISABLED")
             # Token file permissions, regular-file ownership checked by local contract.
