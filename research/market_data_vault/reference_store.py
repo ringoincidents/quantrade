@@ -120,6 +120,9 @@ def normalize_raw(provider,series,raw):
     elif provider=="SEC":
         from official_reference import sec
         rows=sec(json.loads(raw,parse_float=Decimal),series)
+    elif provider in ("ALFRED","ECOS","BEA"):
+        from gated_macro import normalize as macro_normalize
+        rows=macro_normalize(provider,series,json.loads(raw))
     else:
         rows=normalize(provider,series,json.loads(raw))
     if not rows or len(rows)>10000 or len({(r[0],r[1]) for r in rows})!=len(rows):
