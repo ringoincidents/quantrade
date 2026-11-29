@@ -63,11 +63,13 @@ def check(kernel,cid,plan,now):
     result=json.loads(risk["result"])
     req(risk["policy_version"]==POLICY and result["schema"]=="quantrade_risk_opinion_v1" and result["status"]=="PASS","RISK_CLEARANCE_REQUIRED")
     req(result.get("environment")=="SCENARIO" and result.get("snapshot_id")==risk["snapshot_id"] and at<clock(result["expires_at"]),"RISK_SCOPE_OR_EXPIRY")
+    exposure=result.get("gross_exposure") or {}; base=result.get("base_opinion") or {}
+    req(exposure.get("state")=="SCENARIO_EXPOSURE_COMPUTED" and exposure.get("breaches")==[] and base.get("status")=="PASS" and base.get("case_id")==cid and base.get("state",{}).get("snapshot_id")==risk["snapshot_id"] and base.get("authority",{}).get("execution_authorized") is False and result.get("policy_activated") is False and result.get("order_authorized") is False,"COMPUTED_RISK_REQUIRED")
     k._assert_no_risk_veto(cid)
     v=sha(plan)
     h=db.execute("SELECT evidence_sha,at FROM ic_reference_hearing WHERE fingerprint=? ORDER BY number DESC LIMIT 1",(fp,)).fetchone()
     req(h is not None and h[0]==v and clock(h[1])<=at,"HEARING_VERSION")
-    review=ReviewCapacity(k,initialize=False).check(case_id=cid,version_sha=v,level=plan["review_level"],now=now,environment="SCENARIO")
+    review=ReviewCapacity(k,initialize=False).check(case_id=cid,version_sha=v,level=plan["review_level"],now=now,environment="SCENARIO",scope="risk")
     req(review["state"]=="SCENARIO_REVIEW_COVERAGE","REVIEW_UNAVAILABLE")
     k._ledger("Case",cid,"GOVERNED_COMMITTEE_CHECKED",{"case_version":event["version"],"plan":plan,"plan_sha":v,"reference_only":True,"independent_review_verified":False,"order_authorized":False})
     return ready

@@ -67,14 +67,14 @@ class ReviewCapacity:
             req(clock(row["assigned_at"])<=at<end<=clock(row["expires"]),"REVIEW_EXPIRY")
             self.db.execute("INSERT INTO ic_review_reference_results VALUES(?,?,?,?,?)",(slot,evidence_sha,result,at.isoformat(),end.isoformat()))
             self.k._ledger("ICReviewReference",slot,"FIXTURE_REVIEW_RESULT",{"result":result,"evidence_sha":evidence_sha,"original_access_ref":original_access_ref,"version_sha":version_sha})
-    def check(self,*,case_id,version_sha,level,now,environment):
+    def check(self,*,case_id,version_sha,level,now,environment,scope=None):
         out={"state":"BLOCKED","reason":"REVIEW_UNAVAILABLE","independent_review_verified":False,"order_authorized":False}
         if environment!="SCENARIO":return out
         req(type(level) is int and level in (2,3),"LEVEL");at=clock(now)
-        rows=self.db.execute("""SELECT s.reviewer,s.level,r.result,r.at,r.expires FROM ic_review_reference_assignments a
+        rows=self.db.execute("""SELECT s.reviewer,s.level,s.scope,a.author,r.result,r.at,r.expires FROM ic_review_reference_assignments a
              JOIN ic_review_reference_slots s USING(slot) LEFT JOIN ic_review_reference_results r USING(slot)
              WHERE a.case_id=? AND a.version_sha=?""",(case_id,digest(version_sha))).fetchall()
-        valid=[x for x in rows if x["at"] and clock(x["at"])<=at<clock(x["expires"]) and x["level"]>=level]
+        valid=[x for x in rows if (scope is None or x["scope"]==scope) and x["reviewer"]!=x["author"] and x["at"] and clock(x["at"])<=at<clock(x["expires"]) and x["level"]>=level]
         if any(x["result"]!="PASS" for x in valid):return {**out,"reason":"DISSENT_OR_BLOCK"}
         if len({x["reviewer"] for x in valid})<(1 if level==2 else 2):return out
         return {**out,"state":"SCENARIO_REVIEW_COVERAGE","reason":"NO_ACTUAL_INDEPENDENT_AUTHORITY"}
