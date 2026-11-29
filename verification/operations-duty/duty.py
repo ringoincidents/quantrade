@@ -40,11 +40,17 @@ def digest(value):
 def event(db, now, slot, sop, kind, detail):
     db.execute("INSERT INTO events(at,slot,sop,kind,detail) VALUES(?,?,?,?,?)",
                (now,slot,sop,kind,detail))
-def open_db(path):
+def open_db(path, journal_mode='WAL'):
     # Caller must own directory and hold the process lock in production.
     db=sqlite3.connect(path, timeout=5)
     db.row_factory=sqlite3.Row
-    db.execute("PRAGMA journal_mode=WAL")
+    if journal_mode not in ("WAL","DELETE"):
+        db.close()
+        raise ValueError("INVALID_JOURNAL_MODE")
+    actual=db.execute("PRAGMA journal_mode="+journal_mode).fetchone()[0].upper()
+    if actual!=journal_mode and str(path)!=":memory:":
+        db.close()
+        raise RuntimeError("JOURNAL_MODE_UNAVAILABLE")
     db.execute("PRAGMA synchronous=FULL")
     db.executescript(SCHEMA + commands.SCHEMA)
     with db:
