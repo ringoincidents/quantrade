@@ -62,6 +62,8 @@ def recover(db,now):
 def collect(sop,now):
     # Use actual collection clock, not scheduled date, not a historical replay.
     at=datetime.fromtimestamp(now,timezone.utc)
+    from archive_dispatch import configured, persist
+    archive=configured()
     if sop=="UST_PAR":
         year=at.astimezone(treasury.ET).year
         raw,url=treasury.fetch(year)
@@ -74,7 +76,9 @@ def collect(sop,now):
         if len(rows)!=4 or any(r["value"] is None or r["observation_date"] is None for r in rows):
             raise ValueError("PARTIAL_BLS")
     else: raise ValueError("UNKNOWN_SOP")
+    proof=persist(archive,sop,raw,url) if archive else None
     return {"mode":"OFFICIAL_PUBLIC_REFERENCE","source":url,"observed_at":at.isoformat(),
+            "archive":proof,
             "source_sha256":hashlib.sha256(raw).hexdigest(),"rows":rows,
             "latest_session_verified":False,"original_publication_time_verified":False,
             "decision_authorized":False,"trade_authorized":False}
