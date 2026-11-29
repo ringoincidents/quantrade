@@ -2,6 +2,7 @@
 import sqlite3
 from manual_office import gate, esc
 import manual_accounting
+import operating_cost
 PATH="/assets/manual/performance"
 
 def get(handler):
@@ -20,6 +21,12 @@ def get(handler):
             html+="<tr><td>"+label+"</td>"+"".join("<td>"+e(r[k][c])+"</td>" for c in ("KRW","USD"))+"</tr>"
         html+="</table>"
         if r.get("opening_cost_basis")=="OWNER_REPORTED_AVERAGE_UNVERIFIED":html+="<p>기초 원가: 소유자 입력 평균가 · 기존 수수료 반영 여부 미검증</p>"
+        try:
+            cost=operating_cost.report(handler.server.manual_db,r["opening_at"],r["closing_at"])
+            html+="<p>기록된 운영·연구비: "+e(cost["count"])+"건 · 원화 환산 불가 "+e(cost["missing_fx"])+"건</p>"
+            for k,label in (("CASH_PAID","실지급"),("ALLOCATED","배정"),("NONCASH_ESTIMATE","비현금 추정")):
+                html+="<p>"+label+": "+e(cost["totals_krw"][k])+" KRW</p>"
+        except (ValueError,OSError,sqlite3.Error,KeyError,TypeError):html+="<p>비용 원장 검증 실패</p>"
         p=r["performance"]
         if p:
             html+="<p>투자 손익(KRW): "+e(p["investment_pnl"])+"</p><p>TWR: "+e(round(float(p["twr_fraction"])*100,4))+"%</p><p>현재 낙폭: "+e(round(float(p["current_drawdown_fraction"])*100,4))+"% / 표본 최대 낙폭: "+e(round(float(p["sampled_max_drawdown_fraction"])*100,4))+"%</p>"

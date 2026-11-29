@@ -152,6 +152,9 @@ def backup(source, destination):
         if dst.execute("SELECT 1 FROM sqlite_master WHERE type=\x27table\x27 AND name=\x27manual_events\x27").fetchone():
             from manual_journal import verified
             verified(dst)
+        if dst.execute("SELECT 1 FROM sqlite_master WHERE type=\x27table\x27 AND name=\x27manual_cost_events\x27").fetchone():
+            from operating_cost import verified
+            verified(dst)
         dst.close()
         dst = None
         return target
