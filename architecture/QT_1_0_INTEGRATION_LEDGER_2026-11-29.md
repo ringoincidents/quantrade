@@ -60,3 +60,70 @@ python scripts/qt_release_offline.py worker
 python scripts/qt_release_offline.py office-register
 ```
 No live API or account probes. Fix actual CI failures, then verify service contracts and lawful data rights/close parity, manual private ledger, authenticated device acceptance and independent security review. Prior CI is upstream-specific. No new hosting cost authorized; actual monthly usage and disk space unavailable. Next: same branch; no new PR for individual fixes.
+
+## Founder final mandate continuation — 2026-11-29 KST (supersedes snapshot above)
+Release status: **INCOMPLETE**. No new branch or PR; #173 remains draft. #174 approved IPS reference, not activation. Actual public Treasury HTTP calls in isolated CI are the explicit exception to the earlier offline-only description; no paid inference, account read, trade, production mutation, main merge or storage purchase.
+
+### Executed changes and evidence
+| Commit | Scope | Evidence |
+|---|---|---|
+| 2e66915a9786201d248a59605f12df96bcf8d5b6 | Authenticated manual snapshots / private SQLite / backup / optimistic concurrency | CI 46222611465 |
+| 26b1636c968f8eea7f341e001a5de1a4ecd36a45 | Treasury archive and existing UI cache adapter; pytest coverage | CI 46222769676 |
+| 6c1d7f92b3426b8ec4010b594f40b4606a82b | Append-only trade/cash/dividend/fee journal and authenticated subpage | CI 46222951330 |
+| 7549f2568f826db76e6f3d43d4276613dfef903f | Exact #174 inactive IPS reference, offline stress/limits, journal backup/HTTP tests | CI 46223122516 |
+| d9d422eda4fa39c693de9afaf07f3654af1aa94b | Mandatory risk veto at approval, plan and simulated execution; blocked public-case intake; image test | superseded by next commit |
+| c530f9093bd7144a4700d5ab5f538c5df06bc7b1 | Reject direct transitions around release preflight; durable ledger evidence | [14/14 CI](https://github.com/ringoincidents/quantrade/actions/runs/46223384027), [P1](https://github.com/ringoincidents/quantrade/actions/runs/46223384061) |
+
+CI office job 141222875715: 110 tests passed; office image job 141222875477 successful (non-root image tests, not production). Institutional/capabilities use pytest rather than only unittest discovery. Actual Treasury job 141222875649: capture 2026-11-29T04:07:27.068248Z, observation 2026-11-27, 227 each 2Y/10Y; raw sha256 748f0217211390ec2450e17ee23931485ad867fd6e01ac51738c16d2ebeaa1ba, capture/reopen/dedup/restore pass. CI temporary directory, not permanent server; original publication timestamp/latest session not verified; no decision authority. Existing Vault and macro UI reused.
+
+Manual journal supports BUY/SELL/DEPOSIT/WITHDRAWAL/DIVIDEND/FEE/VOID, revisions and per-currency cash flows. Not reconciled to actual broker or snapshot basis. Realized PNL, TWR, MWR remain blocked absent coverage/reconciliation. Full revision UI, sector/ETF exposure and automatic prices remain incomplete. Private storage permissions are not encryption. No real personal values entered.
+
+Risk defect: committee previously carried VETO but kernel did not recheck on approval/plan/simulated execution. Current implementation conservatively makes historical explicit veto sticky until governed clearance design and independent review. No actual IPS activation. #174 exact reference JSON blob 0edc8f5d7686bd0e1d97bb503547907a84fd5369. Target 20/40/10/30, emergency 18%, candidate AI $5/month, actual authorized spend $0, order execution disabled. Hypothetical target weights with all risky assets down 30% imply loss 24%; not observed portfolio drawdown.
+
+### E2E results (not five passed production workflows)
+- QT-E2E-001: prior dated Samsung public filing accepted as dated reference only; missing admissible current price/valuation inputs recorded in actual existing InstitutionalKernel SQLite in test; promotion and approval blocked. No new live case or committee deliberation. #171/#172 independent HOLD remains.
+- QT-E2E-002: Alteogen preflight with missing clinical/valuation inputs; BLOCKED; no invented probability.
+- QT-E2E-003: US Apple preflight; missing admissible current price/financial/FX inputs; BLOCKED. Prior AAPL schema probe not current-price proof.
+- QT-E2E-004: inactive IPS synthetic stress and veto regressions pass; actual portfolio stress and activation remain blocked.
+- QT-E2E-005: offline outage/stale/conflict/missing/duplicate/storage related regressions and authority stop tests; actual live fault injection/recovery not performed.
+
+### Infra audit
+Railway quantrade verification: six services, one replica each, zero volumes, no staged changes. research-worker SUCCESS; broker-gateway, office-register-preview, f08-entry-monitor, ui-ux-preview, private-office-auth SLEEPING at inspection. Holdings world r2 verify task-104/task-105 FAILED, zero volumes. Existing code branch deployments differ from #173. Last-24h mean/peak memory GB: office .0202/.0591, worker .0361/.0520, F08 .0276/.0769; disk metric zero is not filesystem capacity. Actual billing not retrieved. Vultr direct SSH unavailable; #150 evidence only; no claim of continuous operation. Existing VPS private disk is first candidate; no new volume/plan approved.
+
+### Dependency ledger (all on #173 unless indicated)
+| ID | Priority / component | Prerequisite | State / completion evidence | New cost / approval |
+|---|---|---|---|---|
+| QT-R-A | P0 host / storage | read-only audit, existing disk capacity | BLOCKED; verify permissions, encrypted private persistence, backup capacity | no purchase; deployment/storage location approval |
+| QT-R-B | P0 data / Vault #138 #142 | rights, source clock, quote parity | partial REAL_DATA_VERIFIED Treasury only; latest-close and history unresolved | no paid expansion; rights confirmation |
+| QT-R-C | P0 portfolio / Office | A, auth deployment, owner entry | INTEGRATED/OFFLINE_TESTED manual snapshot/journal; actual reconciled prices, positions, accounting pending | deployment approval; no account read |
+| QT-R-D | P0 governance / #174 | independent reviews, active policy authority | OFFLINE_TESTED inactive reference and veto; active policy BLOCKED | Founder activation, no spend |
+| QT-R-E | P1 analysis | B, C, D, #171 method evidence | existing engines OFFLINE_TESTED; actual enterprise/technical/macro/valuation chain BLOCKED | no new API authority |
+| QT-R-F | P1 scheduler/Holdings #150 | A,B, authenticated receipts, recoverable runtime | existing bounded pilot DEPLOYED; current reports and reverse channel not accepted | no paid calls; deployment scope approval |
+| QT-R-G | P1 investment workflow | B–F, valid evidence, independent counter research | partial INTEGRATED; real decision and Founder acceptance BLOCKED | independent reviews, Founder authority |
+| QT-R-H | P1 performance | C, reconciled ledger, full NAV and flow history | fixtures OFFLINE_TESTED; actual return/risk attribution BLOCKED | no account expansion |
+| QT-R-I | P0 security/release | A–H | integration/image CI pass, independent security and mobile acceptance pending | separate reviewer and approved scoped deploy |
+| QT-R-J | P0 elapsed acceptance | I, #142 valid start | 24h/72h/7d and 10 trading sessions NOT VERIFIED | no unapproved deployment; Founder release |
+
+### 18 release criteria as of executable head
+| # | Requirement | Status / missing |
+|---|---|---|
+| 1 | Auth office | INTEGRATED/OFFLINE_TESTED new build; existing pilot DEPLOYED, user actual access pending |
+| 2 | Scheduler | DEPLOYED prior pilot; OPERATION_VERIFIED pending |
+| 3 | Work/audit | INTEGRATED partial; authenticated receipts and recovery pending |
+| 4 | Market data | BLOCKED current close/history rights, parity |
+| 5 | Persistence | REAL_DATA_VERIFIED Treasury ephemeral only; operational storage BLOCKED |
+| 6 | Macro | partial REAL_DATA_VERIFIED Treasury; actual comprehensive macro chain pending |
+| 7 | Fundamental/value | BLOCKED accepted current valuation inputs/method |
+| 8 | Technical | OFFLINE_TESTED; actual validated series BLOCKED |
+| 9 | F08 | BLOCKED #142 S1/parity/10 trading sessions |
+| 10 | Portfolio | INTEGRATED/OFFLINE_TESTED; deployed real owner use/reconciliation pending |
+| 11 | IPS risk | OFFLINE_TESTED inactive reference; activation BLOCKED |
+| 12 | Committee | INTEGRATED/OFFLINE_TESTED gates; actual approval chain pending |
+| 13 | Performance | OFFLINE_TESTED partial, actual reconciled NAV/flows missing |
+| 14 | Actual E2E | BLOCKED; blocked-case diagnostics are not end-to-end release |
+| 15 | Regression/security | OFFLINE_TESTED 14/14 + P1; independent security review pending |
+| 16 | Operational recovery | OFFLINE_TESTED + temporary public archive restore; live failover pending |
+| 17 | Cost controls | OFFLINE_TESTED guard; actual bill/gateway activation absent |
+| 18 | Founder final release | NOT_STARTED / withheld until mandatory gates met |
+
+No criterion declared ACCEPTED by this continuation. No percentage of code or tests is used as release completion. Formal release request is premature. Reproduction uses Python 3.12 with pytest, requests, urllib3; see runbook. Next session start from current #173 HEAD and re-read #142/#150/#171/#174; don't recreate branch. Finish host audit, secure storage/rights, approved verification deployment, mobile test, actual E2E and independent/elapsed gates.
