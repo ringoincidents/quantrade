@@ -1,0 +1,127 @@
+{
+  "runId": 46211327693,
+  "status": "HISTORICAL_BRIDGE_NOT_NORMALIZED",
+  "as_of": "2026-03-01",
+  "companies": [
+    {
+      "cik": "0001045810",
+      "period_end": "2026-01-25",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "reported_ebit_usd": "130387000000",
+      "reported_simple_fcf_usd": "96676000000",
+      "sbc_cfo_addback_usd": "6386000000",
+      "sbc_revenue_pct": 2.9573303448211985,
+      "sbc_simple_fcf_pct": 6.605569117464521,
+      "fcf_less_sbc_cost_proxy_usd": "90290000000",
+      "fcf_less_sbc_cost_proxy_margin_pct": 41.812927784827124,
+      "weighted_average_basic_shares": "24359000000",
+      "weighted_average_diluted_shares": "24514000000",
+      "dilutive_award_gap_pct": 0.6363151196682951,
+      "basic_share_yoy_pct": -0.7982081042557524,
+      "diluted_share_yoy_pct": -1.1691662635058861,
+      "reported_simple_fcf_per_diluted_share": 3.9437056375948436,
+      "depreciation_amortization_usd": "2843000000",
+      "acquisition_intangible_amortization_usd": null,
+      "maintenance_capex_usd": null,
+      "normalized_ebit_usd": null,
+      "normalized_fcf_usd": null,
+      "events": [
+        {
+          "id": "H20_FY26_Q1",
+          "kind": "EXPORT_CONTROL",
+          "basis": "GROSS_EVENT_CHARGE_NOT_ANNUAL_NET",
+          "amount_usd": "4500000000",
+          "base_treatment": "RETAIN",
+          "isolated_ebit_ex_charge_sensitivity_usd": null,
+          "isolated_margin_pct": null,
+          "locator": "MD&A / export controls: Q1 FY2026 H20 excess inventory and purchase obligation charge, approximate",
+          "reason": "No annual net charge sensitivity or recurring cost retained"
+        },
+        {
+          "id": "ACQUISITION_OTHER_FY26",
+          "kind": "ACQUISITION_OTHER",
+          "basis": "RECURRING_ACCOUNTING_EXPENSE",
+          "amount_usd": "527000000",
+          "base_treatment": "RETAIN",
+          "isolated_ebit_ex_charge_sensitivity_usd": null,
+          "isolated_margin_pct": null,
+          "locator": "Note segment reconciliation: Acquisition-related and other costs",
+          "reason": "No annual net charge sensitivity or recurring cost retained"
+        }
+      ],
+      "notes": "SBC cash flow addback is expense not realized dilution cost. H20 initial charge is not a verified full-year net standalone adjustment. D&A includes amortization; maintenance capex not disclosed separately."
+    },
+    {
+      "cik": "0000002488",
+      "period_end": "2025-12-27",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "reported_ebit_usd": "3694000000",
+      "reported_simple_fcf_usd": "5519000000",
+      "sbc_cfo_addback_usd": "1638000000",
+      "sbc_revenue_pct": 4.7287739253442655,
+      "sbc_simple_fcf_pct": 29.67928972639971,
+      "fcf_less_sbc_cost_proxy_usd": "3881000000",
+      "fcf_less_sbc_cost_proxy_margin_pct": 11.204134068535465,
+      "weighted_average_basic_shares": "1624000000",
+      "weighted_average_diluted_shares": "1636000000",
+      "dilutive_award_gap_pct": 0.7389162561576355,
+      "basic_share_yoy_pct": 0.24691358024691357,
+      "diluted_share_yoy_pct": -0.06108735491753207,
+      "reported_simple_fcf_per_diluted_share": 3.3734718826405867,
+      "depreciation_amortization_usd": "750000000",
+      "acquisition_intangible_amortization_usd": "2254000000",
+      "maintenance_capex_usd": null,
+      "normalized_ebit_usd": null,
+      "normalized_fcf_usd": null,
+      "events": [
+        {
+          "id": "MI308_FY25_NET",
+          "kind": "EXPORT_CONTROL",
+          "basis": "ANNUAL_NET_CHARGE",
+          "amount_usd": "440000000",
+          "base_treatment": "RETAIN",
+          "isolated_ebit_ex_charge_sensitivity_usd": "4134000000",
+          "isolated_margin_pct": 11.934524668726002,
+          "locator": "Note 3 / MD&A: approximate net MI308 inventory and related charges, 800 initial less 360 reversal",
+          "reason": "Hypothetical removal of one net annual charge; not recurring-risk estimate"
+        },
+        {
+          "id": "ACQUISITION_AMORT_FY25",
+          "kind": "ACQUISITION_AMORTIZATION",
+          "basis": "RECURRING_ACCOUNTING_EXPENSE",
+          "amount_usd": "2254000000",
+          "base_treatment": "RETAIN",
+          "isolated_ebit_ex_charge_sensitivity_usd": null,
+          "isolated_margin_pct": null,
+          "locator": "Note 4 Segment Reporting, acquisition-related intangible amortization",
+          "reason": "No annual net charge sensitivity or recurring cost retained"
+        },
+        {
+          "id": "ACQUISITION_OTHER_FY25",
+          "kind": "ACQUISITION_OTHER",
+          "basis": "RECURRING_ACCOUNTING_EXPENSE",
+          "amount_usd": "228000000",
+          "base_treatment": "RETAIN",
+          "isolated_ebit_ex_charge_sensitivity_usd": null,
+          "isolated_margin_pct": null,
+          "locator": "Note 4 Segment Reporting, acquisition-related and other costs",
+          "reason": "No annual net charge sensitivity or recurring cost retained"
+        }
+      ],
+      "notes": "AMD continuing CFO only. Acquisition intangible amortization is separate from D&A in cash flow reconciliation; not automatically excluded from EBIT. Weighted average shares refer to whole issuer; not current outstanding shares. MI308 annual net charge is approximate."
+    }
+  ],
+  "blocked": [],
+  "limitations": [
+    "Manual mapping; no independent source audit or current financials.",
+    "SBC subtraction from CFO-based simple FCF is an illustrative accounting-cost proxy, not a cash payment or exact dilution cost; no extra EPS dilution deduction combined with it.",
+    "No blanket addbacks: export risks can recur; gross charges are not annual net effects. No maintenance/growth allocation from depreciation alone. No normalized earnings, valuation or trade authority."
+  ],
+  "input_hashes": [
+    "06d69f54f09694a185d982dd2193fb6f50f6c11e28ab3d4d6debea4c387ebab8",
+    "595848d0694e89ac907bef61ed5e2a137a653d750c51c600f40190b773477329"
+  ],
+  "code_sha256": "dcc7849f0880f22c6d67d53f0efb3848f11fa679af5f4e675b1e578de3207249"
+}
