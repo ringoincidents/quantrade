@@ -29,9 +29,10 @@ def directory(path):
 
 def capture(path, *, now=None, loader=view.fetch):
     root=directory(path)
-    now=now or datetime.now(timezone.utc)
-    year=now.astimezone(view.ET).year
+    requested=now or datetime.now(timezone.utc)
+    year=requested.astimezone(view.ET).year
     raw,url=loader(year)
+    now=now or datetime.now(timezone.utc)
     require(url==vault.official_url(year),"SOURCE_MISMATCH")
     require(b"<!DOCTYPE" not in raw.upper() and b"<!ENTITY" not in raw.upper(),"UNSAFE_XML")
     view.parse(raw,year,now)
@@ -104,8 +105,8 @@ def prove(path):
     # Bounded live smoke in disposable private directory, no raw upload.
     root=directory(path)
     require(not any(root.iterdir()),"PROOF_REQUIRES_EMPTY_DIRECTORY")
+    result=capture(root)
     now=datetime.now(timezone.utc)
-    result=capture(root,now=now)
     first=read(root,now=now)
     require(capture(root,now=now,loader=lambda year:(
         (root/"sha256"/(result["sha256"]+".xml")).read_bytes(),vault.official_url(year)))["status"]=="unchanged","DEDUP_FAILED")

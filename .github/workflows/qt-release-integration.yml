@@ -51,3 +51,16 @@ jobs:
           private=$(mktemp -d "$RUNNER_TEMP/qt-treasury.XXXXXX")
           trap 'rm -rf "$private"' EXIT
           python verification/private-office/treasury_archive.py prove --dir "$private"
+
+  office-image-verification:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build existing authenticated office image without provider access
+        run: docker build --network none -t qt-office-verify -f verification/private-office/Dockerfile.ui-auth .
+      - name: Exercise private storage and auth as the image non-root user
+        run: docker run --rm --network none --entrypoint python qt-office-verify -m unittest -v test_manual_office test_manual_journal test_treasury_archive test_ips_diagnostic

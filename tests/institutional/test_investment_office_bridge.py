@@ -9,7 +9,7 @@ from quantrade.institutional.investment_office_bridge import (
     InvestmentOfficeBridgeError,
     InvestmentOfficeInstitutionalBridge,
 )
-from quantrade.institutional.service import InstitutionalKernel
+from quantrade.institutional.service import InstitutionalKernel, InvalidTransition
 
 
 DOMAIN_CASE_ID = "CASE-IO-DOMAIN-001"
@@ -443,6 +443,30 @@ class InvestmentOfficeInstitutionalBridgeTests(unittest.TestCase):
             if item["office"] == "IPRO"
         ][0]
         self.assertEqual("VETO", ipro["stance"])
+
+    def test_founder_cannot_override_veto_even_with_later_pass_stance(self):
+        result = self._bind(risk=_risk("VETO"))
+        self.assertTrue(result["committee_entered"])
+        self.kernel.assess_materiality(self.case_id,"HIGH","synthetic risk test")
+        self.kernel.add_position(self.case_id,"IPRO","PASS","unqualified later stance",
+                                 supersedes_id=result["risk_position_id"])
+        with self.assertRaisesRegex(InvalidTransition,"RISK_VETO"):
+            self.kernel.decide(self.case_id,"APPROVE","attempted override")
+        self.assertEqual(self.kernel.get_case(self.case_id)["status"],"FOUNDER_PENDING")
+        self.assertEqual(self.kernel.conn.execute("SELECT count(*) FROM decisions").fetchone()[0],0)
+        self.kernel.decide(self.case_id,"HOLD","risk veto retained")
+
+    def test_veto_after_approval_blocks_plan_and_execution(self):
+        self._bind()
+        self.kernel.assess_materiality(self.case_id,"HIGH","synthetic risk test")
+        decision=self.kernel.decide(self.case_id,"APPROVE","fixture")
+        plan=self.kernel.create_decision_plan(decision,"CONDITIONAL")
+        self.kernel.add_position(self.case_id,"IPRO","VETO","new material risk")
+        with self.assertRaisesRegex(InvalidTransition,"RISK_VETO"):
+            self.kernel.create_decision_plan(decision,"NOW")
+        with self.assertRaisesRegex(InvalidTransition,"RISK_VETO"):
+            self.kernel.record_simulated_execution(plan,{"mock":True})
+        self.assertEqual(self.kernel.conn.execute("SELECT count(*) FROM execution_records").fetchone()[0],0)
 
     def test_missing_risk_information_blocks_committee_entry(self):
         result = self._bind(

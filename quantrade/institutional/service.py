@@ -494,6 +494,42 @@ class InstitutionalKernel:
         package["package_id"] = pid
         return package
 
+    def _assert_no_risk_veto(self, case_id: str) -> None:
+        """Fail closed on explicit blockers. Legacy PAPER fixtures have no live authority.
+
+        A veto cannot be removed by adding a newer arbitrary stance. Until a
+        governed, version-bound Risk resolution exists, keep historical VETO
+        sticky within the case. HOLD/REJECT/RESEARCH remain available.
+        """
+        if self.conn.execute(
+            "SELECT 1 FROM ledger_events WHERE aggregate_type='Case' AND aggregate_id=? AND event_type='RELEASE_PREFLIGHT_BLOCKED' LIMIT 1",
+            (case_id,),
+        ).fetchone():
+            raise InvalidTransition("RELEASE_PREFLIGHT_BLOCKED")
+        rows = self.conn.execute(
+            "SELECT stance FROM institutional_positions WHERE case_id=? AND office='IPRO'",
+            (case_id,),
+        ).fetchall()
+        if any(str(row["stance"]).upper() == "VETO" for row in rows):
+            raise InvalidTransition("RISK_VETO")
+        position = self._latest_current_position(case_id, "IPRO")
+        if position and str(position["stance"]).upper() in {
+            "REQUIRE_MORE_INFORMATION", "STALE", "UNKNOWN"
+        }:
+            raise InvalidTransition("RISK_INFORMATION_BLOCKED")
+        opinions = []
+        for row in self.conn.execute(
+            "SELECT result FROM risk_assessments WHERE case_id=? ORDER BY created_at, rowid",
+            (case_id,),
+        ):
+            result = json.loads(row["result"])
+            if isinstance(result, dict) and result.get("schema") == "quantrade_risk_opinion_v1":
+                opinions.append(result.get("status"))
+        if "VETO" in opinions:
+            raise InvalidTransition("RISK_VETO")
+        if opinions and opinions[-1] not in {"PASS", "PASS_WITH_LIMITS"}:
+            raise InvalidTransition("RISK_INFORMATION_BLOCKED")
+
     def decide(self, case_id: str, action: DecisionAction | str, founder_note: str) -> str:
         action = DecisionAction(action)
         current = CaseStatus(self.get_case(case_id)["status"])
@@ -501,6 +537,12 @@ class InstitutionalKernel:
             raise InvalidTransition("Founder decision requires FOUNDER_PENDING")
         did = _id("DEC")
         with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            if CaseStatus(self.get_case(case_id)["status"]) != CaseStatus.FOUNDER_PENDING:
+                raise InvalidTransition("Founder decision requires FOUNDER_PENDING")
+            if action == DecisionAction.APPROVE:
+                self._assert_no_risk_veto(case_id)
             self.conn.execute(
                 """INSERT INTO decisions
                 (decision_id,case_id,action,founder_note,decided_at) VALUES (?,?,?,?,?)""",
@@ -536,6 +578,9 @@ class InstitutionalKernel:
             raise ValueError("DecisionPlan requires an approved decision")
         pid = _id("PLN")
         with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            self._assert_no_risk_veto(decision["case_id"])
             self.conn.execute(
                 """INSERT INTO decision_plans
                 (plan_id,decision_id,timing_mode,condition_text,status,created_at)
@@ -556,6 +601,9 @@ class InstitutionalKernel:
             raise KeyError(plan_id)
         eid = _id("EXE")
         with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            self._assert_no_risk_veto(plan["case_id"])
             self.conn.execute(
                 """INSERT INTO execution_records
                 (execution_id,plan_id,mode,status,details,executed_at)
