@@ -1,0 +1,140 @@
+"""Owner-local manual portfolio snapshots. Never a broker or trade authority."""
+from datetime import datetime, timezone
+from decimal import Context, Decimal, localcontext
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+
+from portfolio_projection import number, text, require, instant, MAX_HOLDINGS
+
+ROOT = Path(__file__).resolve().parents[2]
+SCHEMA = "manual-portfolio-v1"
+
+def timestamp(value):
+    require(isinstance(value, str), "INVALID_TIME")
+    return instant(datetime.fromisoformat(value))
+
+def normalize(document):
+    require(isinstance(document, dict), "INVALID_DOCUMENT")
+    require(set(document) <= {"as_of", "positions", "cash", "fx_usd_krw"}, "UNKNOWN_FIELD")
+    as_of = timestamp(document.get("as_of"))
+    require(as_of <= datetime.now(timezone.utc), "FUTURE_SNAPSHOT")
+    rows = document.get("positions")
+    require(isinstance(rows, list) and len(rows) <= MAX_HOLDINGS, "INVALID_POSITIONS")
+    cash = document.get("cash")
+    require(isinstance(cash, dict) and set(cash) <= {"KRW", "USD"}, "INVALID_CASH")
+    fx_raw = document.get("fx_usd_krw")
+    fx = None if fx_raw is None else number(fx_raw, nonnegative=True)
+    require(fx is None or fx > 0, "INVALID_FX")
+    result = []
+    seen = set()
+    with localcontext(Context(prec=80)):
+        totals = {"KRW": Decimal(0), "USD": Decimal(0)}
+        cash_values = {k: None if cash.get(k) is None else number(cash[k], nonnegative=True)
+                       for k in totals}
+        for row in rows:
+            require(isinstance(row, dict) and set(row) <= {"symbol","currency","quantity","average_price","mark"}, "INVALID_POSITION")
+            symbol = text(row.get("symbol"), 40)
+            currency = row.get("currency")
+            require(currency in totals, "CURRENCY_UNSUPPORTED")
+            key = (symbol, currency)
+            require(key not in seen, "DUPLICATE_POSITION")
+            seen.add(key)
+            quantity = number(row.get("quantity"), nonnegative=True)
+            require(quantity > 0, "ZERO_QUANTITY")
+            average = None if row.get("average_price") is None else number(row["average_price"], nonnegative=True)
+            mark = number(row.get("mark"), nonnegative=True)
+            require(mark > 0, "INVALID_MARK")
+            value = quantity * mark
+            totals[currency] += value
+            result.append({"symbol":symbol,"currency":currency,"quantity":str(quantity),
+                           "average_price":None if average is None else str(average),
+                           "mark":str(mark),"market_value":str(value),
+                           "unrealized_pnl":None if average is None else str(quantity*(mark-average))})
+        securities = totals["KRW"] + totals["USD"] * fx if fx is not None else totals["KRW"] if totals["USD"] == 0 else None
+        nav = None
+        if all(v is not None for v in cash_values.values()) and securities is not None:
+            if fx is not None or cash_values["USD"] == 0:
+                nav = securities + cash_values["KRW"] + (cash_values["USD"] * fx if fx is not None else 0)
+        for row in result:
+            value = Decimal(row["market_value"])
+            converted = value if row["currency"] == "KRW" else value * fx if fx is not None else None
+            row["nav_weight_fraction"] = str(converted / nav) if nav is not None and nav > 0 and converted is not None else None
+    return {"schema":SCHEMA,"source":"MANUAL","qualification":"OWNER_REPORTED_UNVERIFIED",
+            "as_of":as_of.isoformat(),"positions":sorted(result,key=lambda x:(x["currency"],x["symbol"])),
+            "cash":{k:None if v is None else str(v) for k,v in cash_values.items()},
+            "securities_native":{k:str(v) for k,v in totals.items()},
+            "fx_usd_krw":None if fx is None else str(fx),
+            "securities_value_krw":None if securities is None else str(securities),
+            "nav_krw":None if nav is None else str(nav),
+            "total_return":None,"decision_authorized":False,"order_authorized":False}
+
+def private_path(path):
+    require(os.name == "posix", "POSIX_PRIVATE_STORAGE_REQUIRED")
+    path = Path(path).expanduser()
+    require(not path.is_symlink(), "SYMLINK_REJECTED")
+    path = path.resolve()
+    require(not path.is_relative_to(ROOT), "REPOSITORY_STORAGE_PROHIBITED")
+    parent = path.parent
+    require(parent.is_dir() and parent.stat().st_uid == os.getuid() and
+            stat.S_IMODE(parent.stat().st_mode) == 0o700, "PRIVATE_DIRECTORY_REQUIRED")
+    if path.exists():
+        s = path.stat()
+        require(stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and
+                stat.S_IMODE(s.st_mode) == 0o600 and s.st_nlink == 1, "PRIVATE_FILE_REQUIRED")
+    return path
+
+def connect(path):
+    path = private_path(path)
+    if not path.exists():
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+    db = sqlite3.connect(path)
+    db.execute("PRAGMA journal_mode=DELETE")
+    db.execute("CREATE TABLE IF NOT EXISTS snapshots (digest TEXT PRIMARY KEY, as_of TEXT NOT NULL, payload TEXT NOT NULL)")
+    return db
+
+def append(path, document):
+    normalized = normalize(document)
+    payload = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",",":"))
+    digest = hashlib.sha256(payload.encode()).hexdigest()
+    db = connect(path)
+    try:
+        with db:
+            db.execute("INSERT OR IGNORE INTO snapshots VALUES (?, ?, ?)", (digest, normalized["as_of"], payload))
+        return digest
+    finally:
+        db.close()
+
+def latest(path):
+    require(private_path(path).exists(), "NO_SNAPSHOT")
+    db = connect(path)
+    try:
+        row = db.execute("SELECT digest,payload FROM snapshots ORDER BY as_of DESC,rowid DESC LIMIT 1").fetchone()
+        require(row is not None, "NO_SNAPSHOT")
+        require(hashlib.sha256(row[1].encode()).hexdigest() == row[0], "SNAPSHOT_HASH_MISMATCH")
+        return json.loads(row[1])
+    finally:
+        db.close()
+
+def main():
+    parser = argparse.ArgumentParser(description="Owner-local manual portfolio; no live data or order authority")
+    parser.add_argument("--db", required=True)
+    parser.add_argument("command", choices=("import","show"))
+    parser.add_argument("--input")
+    args = parser.parse_args()
+    if args.command == "import":
+        require(args.input is not None, "INPUT_REQUIRED")
+        source = private_path(args.input)
+        require(source.stat().st_size <= 2_000_000, "INPUT_TOO_LARGE")
+        print(append(args.db, json.loads(source.read_text(encoding="utf-8"))))
+    else:
+        require(args.input is None, "UNEXPECTED_INPUT")
+        print(json.dumps(latest(args.db), ensure_ascii=False, indent=2))
+
+if __name__ == "__main__":
+    main()
