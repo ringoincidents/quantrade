@@ -29,7 +29,8 @@ def discover(db,*,ident,fingerprint,severity,scope,owner,at,evidence_sha,environ
         prior=db.execute("SELECT id,state,severity,scope,owner FROM audit_defect_reference WHERE fingerprint=? ORDER BY rowid DESC LIMIT 1",(fingerprint,)).fetchone()
         if prior and prior[1]!="CLOSED_SCENARIO":
             require(prior[2:]==(severity,scope,owner),"DEFECT_SCOPE_CHANGED")
-            add(db,prior[0],"RECURRENCE",at,{"evidence_sha":evidence_sha});return prior[0]
+            add(db,prior[0],"RECURRENCE",at,{"evidence_sha":evidence_sha})
+            db.execute("UPDATE audit_defect_reference SET state=\x27OPEN\x27 WHERE id=?",(prior[0],));return prior[0]
         db.execute("INSERT INTO audit_defect_reference VALUES(?,?,?,?,?,?,'OPEN',?)",(ident,fingerprint,severity,scope,owner,at,prior[0] if prior else None))
         add(db,ident,"DISCOVERED",at,{"evidence_sha":evidence_sha,"prior_id":prior[0] if prior else None})
     return ident
