@@ -1,0 +1,29 @@
+name: Public valuation readiness verification
+on:
+  pull_request:
+    branches: [verification/roic-capital-structure-20261129]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dated public reference and prior regressions
+        run: |
+          export PYTHONPATH="$PWD"
+          python verification/valuation/test_public_input_audit.py -v
+          python verification/valuation/test_dart_valuation_mapping.py -v
+          python verification/valuation/test_operating_capital.py -v
+          python verification/valuation/test_public_readiness.py -v
+          PYTHONPATH="$PWD:$PWD/verification/valuation" python - <<'PY'
+          import json
+          from public_readiness import run
+          r=run(scope="DATED_PUBLIC_REFERENCE_AUDIT",as_of="2026-11-29T09:00:00+09:00")
+          b=r["report"]
+          print("PUBLIC_READINESS "+json.dumps({"sha256":r["sha256"],"ttm":b["ttm_krw_million"],"margin_pct":b["ttm_operating_margin_pct"],"share_state":b["shares_2026_09_30"]["state"],"quote_state":b["quotes"]["state"],"rate_state":b["risk_free"]["state"],"state":b["state"]},sort_keys=True))
+          PY
