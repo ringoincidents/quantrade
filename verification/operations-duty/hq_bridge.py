@@ -161,7 +161,7 @@ def main():
     a=p.parse_args();os.umask(0o077);path=Path(a.db)
     if not path.is_file():raise ValueError("EXISTING_PUBLIC_DB_REQUIRED")
     with core.locked(path):
-        db=core.open_db(path);public.init(db);init(db)
+        db=core.open_db(path,journal_mode='DELETE');public.init(db);init(db)
         try:
             if a.action=="prepare":print(prepare(db)["body"]);return
             if not a.token_file or not a.publisher_id or not a.commander_id:p.error("explicit identities and owner-only token file required")
