@@ -1,0 +1,26 @@
+name: Samsung cycle research verification
+on:
+  pull_request:
+    branches: [verification/krx-valuation-source-probe-20261129]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Actual dated reference analysis and regression
+        run: |
+          export PYTHONPATH="$PWD"
+          python verification/valuation/test_public_readiness.py -v
+          python verification/valuation/test_samsung_cycle.py -v
+          PYTHONPATH="$PWD:$PWD/verification/valuation" python - <<'PY'
+          import json
+          from test_samsung_cycle import run
+          r=run();b=r["report"]
+          print("CYCLE_RESEARCH "+json.dumps({k:b[k] for k in ("historical_margin_pct","ttm_margin_pct","constant_ttm_revenue_sensitivity_ebit_trillion","mae_pp","evaluation_years","state")}|{"sha256":r["sha256"]},sort_keys=True))
+          PY
