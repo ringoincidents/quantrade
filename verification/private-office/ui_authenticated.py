@@ -14,6 +14,7 @@ import bls_archive
 import storage_layout
 import official_archive
 import public_duty_projection
+import stage_a_transport
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED
@@ -105,6 +106,18 @@ class Handler(legacy.Handler):
         self.end_headers()
         if raw:self.wfile.write(raw)
     def do_POST(self):
+        if self.path==stage_a_transport.PATH:
+            if not self.preflight():return
+            if not self.server.stage_receiver:return self.send(503,b'{"state":"DISABLED"}',"application/json")
+            try:
+                if self.headers.get("Content-Type")!="application/json" or self.headers.get("Transfer-Encoding"):raise ValueError("CONTENT")
+                size=int(self.headers.get("Content-Length","0"))
+                if not 0<size<=stage_a_transport.MAX:raise ValueError("SIZE")
+                self.connection.settimeout(8);raw=self.rfile.read(size);obj=json.loads(raw)
+                if len(raw)!=size or public_duty_projection.canonical(obj)!=raw:raise ValueError("BODY")
+                receipt=self.server.stage_receiver.receive(obj,int(__import__('time').time()))
+                return self.send(200,public_duty_projection.canonical(receipt),"application/json")
+            except (ValueError,KeyError,TypeError,OSError,ArithmeticError,__import__('sqlite3').Error):return self.send(400,b'{"state":"REJECTED"}',"application/json")
         if self.path == "/assets/manual/transactions":
             return manual_journal_office.post(self)
         if self.path == "/assets/manual":
@@ -142,11 +155,15 @@ class Handler(legacy.Handler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads=True
-    def __init__(self,address,auth,manual_db=None,fx_db=None,*,private_gate=None,require_encrypted=False,projection_file=None,projection_uid=None):
+    def __init__(self,address,auth,manual_db=None,fx_db=None,*,private_gate=None,require_encrypted=False,projection_file=None,projection_uid=None,stage_receiver=None):
         super().__init__(address,Handler);self.auth=auth;self.manual_db=manual_db;self.fx_db=fx_db
         self.private_gate=private_gate;self.require_encrypted=require_encrypted
-        self.projection_file=projection_file;self.projection_uid=projection_uid
+        self.projection_file=projection_file;self.projection_uid=projection_uid;self.stage_receiver=stage_receiver
+        if stage_receiver and manual_db:raise ValueError('STAGE_A_PRIVATE_DATA_PROHIBITED')
     def duty_view(self):
+        if self.stage_receiver:
+            try:return self.stage_receiver.view(int(__import__('time').time()))
+            except (ValueError,OSError,KeyError,TypeError,ArithmeticError,__import__('sqlite3').Error):return {}
         if not self.projection_file:return None
         try:return public_duty_projection.read(self.projection_file,self.projection_uid)
         except (ValueError,OSError,KeyError,TypeError,ArithmeticError):return {}
@@ -178,4 +195,8 @@ if __name__=="__main__":
     projection=os.environ.get("QT_PUBLIC_OFFICE_PROJECTION_FILE")
     try:uid=int(os.environ.get("QT_PUBLIC_OFFICE_PROJECTION_UID","-1"))
     except ValueError:uid=-1
-    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid).serve_forever()
+    receiver=None
+    if os.environ.get("QT_STAGE_A_RECEIVER_ENABLED")=="1":
+        if manual_db or not auth.ready:raise ValueError("STAGE_A_CONFIGURATION")
+        receiver=stage_a_transport.Receiver(os.environ["QT_STAGE_A_RECEIPT_DB"],stage_a_transport.read_key(os.environ["QT_STAGE_A_REQUEST_KEY_FILE"]),stage_a_transport.read_key(os.environ["QT_STAGE_A_RECEIPT_KEY_FILE"]),os.environ["QT_STAGE_A_ENV"])
+    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid,stage_receiver=receiver).serve_forever()

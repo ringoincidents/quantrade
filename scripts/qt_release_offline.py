@@ -60,7 +60,7 @@ def main():
     directory = ROOT / SUITES[suite]
     sys.path.insert(0, str(ROOT))
     if suite in ("office", "worker"):
-        for p in ("verification/private-office", "research/market_data_vault", "research/qt_mri"):
+        for p in ("verification/private-office", "verification/operations-duty", "research/market_data_vault", "research/qt_mri"):
             sys.path.insert(0, str(ROOT / p))
     restrict_network()
     if suite in ("institutional", "capabilities"):

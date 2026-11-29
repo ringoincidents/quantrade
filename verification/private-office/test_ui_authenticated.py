@@ -71,4 +71,26 @@ class AuthUI(unittest.TestCase):
             self.assertIn("HQ 전달 불확실",self.request("/workspace?space=office")[2])
             f.write_bytes(b"corrupt")
             self.assertIn("공개 업무 원장 미설정 또는 검증 실패",self.request("/workspace?space=field")[2])
+    def test_stage_a_authenticated_projection_restart_replay(self):
+        import tempfile,time
+        from pathlib import Path
+        import stage_a_transport as s
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"stage-a-receipts.sqlite";now=int(time.time())
+            keys=(b"a"*32,b"b"*32)
+            row={"state":"BLOCKED","due":None,"archive":"NOT_VERIFIED","observed_at":None,"source_sha":None,"values":{}}
+            body={"schema":"QT_PUBLIC_OFFICE_PROJECTION_V1","environment":"SCENARIO","generated_at":now,"jobs":{"UST_PAR":row,"BLS_V1":row},"periods":{},"hq_unknown":7,"trade_authorized":False}
+            obj=s.envelope(body,now,keys[0])
+            def post(x):return self.request(s.PATH,"POST",s.p.canonical(x),{"Content-Type":"application/json"})
+            self.assertEqual(post(obj)[0],503)
+            self.server.stage_receiver=s.Receiver(path,*keys,"SCENARIO")
+            self.assertEqual(post({**obj,"signature":"invalid"})[0],400)
+            status,_,raw=post(obj);self.assertEqual(status,200)
+            self.assertFalse(s.verify_receipt(obj,json.loads(raw),keys[1])["holdings_acceptance_verified"])
+            self.server.stage_receiver=s.Receiver(path,*keys,"SCENARIO")
+            self.assertEqual(post(obj)[0],200)
+            self.assertEqual(post(s.envelope({**body,"generated_at":now-1},now,keys[0]))[0],400)
+            self.assertEqual(post(s.envelope({**body,"hq_unknown":8},now,keys[0]))[0],400)
+            self.login();self.assertIn("HQ 전달 불확실",self.request("/workspace?space=office")[2])
+            self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
 if __name__=="__main__":unittest.main()

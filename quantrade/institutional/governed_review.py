@@ -39,10 +39,10 @@ def artifact_version(kernel,cid):
     tables=("evidence","portfolio_snapshots","risk_assessments","institutional_positions","challenges")
     data={table:[dict(x) for x in kernel.conn.execute(f"SELECT * FROM {table} WHERE case_id=? ORDER BY rowid",(cid,))] for table in tables}
     return sha(data)
-def check(kernel,cid,plan,now):
+def check(kernel,cid,plan,now,*,record=True):
     """Called within the same write transaction as the canonical transition."""
     k=kernel;db=k.conn;at=clock(now)
-    req(isinstance(plan,dict) and set(plan)=={"case_id","environment","policy_sha","artifact_sha","risk_assessment_id","review_level","expires_at","plan_version"},"PLAN_REQUIRED")
+    req(isinstance(plan,dict) and set(plan)=={"case_id","environment","policy_sha","artifact_sha","risk_assessment_id","review_level","expires_at","plan_version","execution"},"PLAN_REQUIRED")
     req(plan["case_id"]==cid and plan["environment"]=="SCENARIO" and plan["policy_sha"]==POLICY,"PLAN_SCOPE")
     req(type(plan["review_level"]) is int and plan["review_level"] in (2,3) and isinstance(plan["plan_version"],str) and bool(plan["plan_version"]),"REVIEW_LEVEL")
     req(at<clock(plan["expires_at"]),"PLAN_EXPIRED")
@@ -61,15 +61,19 @@ def check(kernel,cid,plan,now):
     req(ready["artifacts"]["risk_assessment_id"]==plan["risk_assessment_id"],"RISK_VERSION")
     risk=db.execute("SELECT * FROM risk_assessments WHERE assessment_id=?",(plan["risk_assessment_id"],)).fetchone()
     result=json.loads(risk["result"])
-    req(risk["policy_version"]==POLICY and result["schema"]=="quantrade_risk_opinion_v1" and result["status"]=="PASS","RISK_CLEARANCE_REQUIRED")
+    req(risk["policy_version"]==POLICY and result["schema"]=="quantrade_risk_opinion_v1" and result["status"] in ("PASS","PASS_WITH_LIMITS"),"RISK_CLEARANCE_REQUIRED")
     req(result.get("environment")=="SCENARIO" and result.get("snapshot_id")==risk["snapshot_id"] and at<clock(result["expires_at"]),"RISK_SCOPE_OR_EXPIRY")
     exposure=result.get("gross_exposure") or {}; base=result.get("base_opinion") or {}
-    req(exposure.get("state")=="SCENARIO_EXPOSURE_COMPUTED" and exposure.get("breaches")==[] and base.get("status")=="PASS" and base.get("case_id")==cid and base.get("state",{}).get("snapshot_id")==risk["snapshot_id"] and base.get("authority",{}).get("execution_authorized") is False and result.get("policy_activated") is False and result.get("order_authorized") is False,"COMPUTED_RISK_REQUIRED")
+    req(exposure.get("state")=="SCENARIO_EXPOSURE_COMPUTED" and exposure.get("breaches")==[] and base.get("status")==result["status"] and base.get("case_id")==cid and base.get("state",{}).get("snapshot_id")==risk["snapshot_id"] and base.get("authority",{}).get("execution_authorized") is False and result.get("policy_activated") is False and result.get("order_authorized") is False,"COMPUTED_RISK_REQUIRED")
     k._assert_no_risk_veto(cid)
+    from .governed_plan import validate
+    snapshot=db.execute("SELECT snapshot FROM portfolio_snapshots WHERE snapshot_id=? AND case_id=?",(risk["snapshot_id"],cid)).fetchone()
+    req(snapshot is not None,"SNAPSHOT_REQUIRED")
+    limits=validate(plan,result,json.loads(snapshot[0]))
     v=sha(plan)
     h=db.execute("SELECT evidence_sha,at FROM ic_reference_hearing WHERE fingerprint=? ORDER BY number DESC LIMIT 1",(fp,)).fetchone()
     req(h is not None and h[0]==v and clock(h[1])<=at,"HEARING_VERSION")
     review=ReviewCapacity(k,initialize=False).check(case_id=cid,version_sha=v,level=plan["review_level"],now=now,environment="SCENARIO",scope="risk")
     req(review["state"]=="SCENARIO_REVIEW_COVERAGE","REVIEW_UNAVAILABLE")
-    k._ledger("Case",cid,"GOVERNED_COMMITTEE_CHECKED",{"case_version":event["version"],"plan":plan,"plan_sha":v,"reference_only":True,"independent_review_verified":False,"order_authorized":False})
+    if record:k._ledger("Case",cid,"GOVERNED_COMMITTEE_CHECKED",{"case_version":event["version"],"plan":plan,"plan_sha":v,"execution_limits":limits,"reference_only":True,"independent_review_verified":False,"order_authorized":False})
     return ready
