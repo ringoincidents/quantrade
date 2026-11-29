@@ -82,3 +82,51 @@ def assess(market, as_of, *, declared_session=None):
             "plan_eligible_at":eligible.isoformat(),"calendar_version":VERSION,
             "calendar_source":expected.source,"provider_source":MASSIVE_SOURCE,
             "actual_finality_verified":False,"decision_authorized":False}
+
+def review_windows(market,day,*,official_session):
+    """Explicit source-reviewed local session input. No extrapolated holidays.
+    Candidate SOP timing only; no execution permission.
+    """
+    if market not in ("XKRX","XNYS","XNAS"):raise ValueError("UNSUPPORTED_MARKET")
+    if not isinstance(official_session,dict) or official_session.get("session_date")!=day.isoformat() or not official_session.get("source") or not official_session.get("version"):
+        raise ValueError("SESSION_EVIDENCE_REQUIRED")
+    if official_session.get("market")!=market:raise ValueError("SESSION_MARKET_MISMATCH")
+    if official_session.get("state")=="CLOSED":
+        return {"state":"CLOSED_REFERENCE","windows":[],"order_authorized":False}
+    if official_session.get("state")!="SCHEDULED":raise ValueError("SESSION_UNVERIFIED")
+    zone=KR_ZONE if market=="XKRX" else US_ZONE
+    o=datetime.fromisoformat(official_session["open_at"]);c=datetime.fromisoformat(official_session["close_at"])
+    require_aware(o);require_aware(c)
+    o=o.astimezone(zone);c=c.astimezone(zone)
+    if o.date()!=day or c.date()!=day or c<=o:raise ValueError("SESSION_TIME_MISMATCH")
+    mins=lambda n:timedelta(minutes=n)
+    first=(o+mins(20 if market=="XKRX" else 30),o+mins(90))
+    second=(c-mins(120),c-mins(60))
+    windows=[]
+    if first[0]<first[1]<=second[0]<second[1]<c:
+        windows=[{"start":a.isoformat(),"end":b.isoformat()} for a,b in (first,second)]
+    intraday=o+mins(180 if market=="XKRX" else 150)
+    points={"precheck":o-mins(120),"final_precheck":o-mins(30),"open":o,
+            "reconcile_open_orders":c-mins(60),"no_new_order_review":c-mins(30),"close":c}
+    if intraday<c:points["intraday"]=intraday
+    return {"state":"REFERENCE_WINDOWS" if windows else "DEFER_SHORT_OR_OVERLAPPING",
+            "market":market,"session_id":day.isoformat(),"windows":windows,
+            "points":{k:v.isoformat() for k,v in points.items()},
+            "kst":{k:v.astimezone(KR_ZONE).isoformat() for k,v in points.items()},
+            "source":official_session["source"],"version":official_session["version"],
+            "actual_close_verified":False,"order_authorized":False}
+
+def availability_diagnostic(availability,now,*,plan_expiry,broker_expiry_confirmed=False,explicit_approval=False):
+    require_aware(now);require_aware(plan_expiry)
+    out={"state":"DEFER","reason":"AVAILABILITY_UNKNOWN","existing_order_cancelled":False,
+         "order_authorized":False,"auto_cancel_authorized":False}
+    if not isinstance(availability,dict) or availability.get("state")!="AVAILABLE" or availability.get("explicit") is not True:return out
+    try:
+        at=datetime.fromisoformat(availability["at"]);require_aware(at)
+        expiry=datetime.fromisoformat(availability["expiry"]) if availability.get("expiry") else at+timedelta(minutes=60)
+        require_aware(expiry)
+    except (ValueError,KeyError,TypeError):return out
+    if not at<=now<expiry or plan_expiry<=now:return {**out,"reason":"AVAILABILITY_EXPIRED"}
+    if not broker_expiry_confirmed or plan_expiry>expiry:return {**out,"reason":"UNSAFE_ORDER_VALIDITY"}
+    if explicit_approval is not True:return {**out,"reason":"FOUNDER_APPROVAL_MISSING"}
+    return {**out,"state":"REFERENCE_CONDITIONS_MET","reason":"NOT_EXECUTION_AUTHORITY"}
