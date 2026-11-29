@@ -162,3 +162,58 @@ Candidate `receipt_transport.py --db APPROVED_PUBLIC_DB --request-key-file APPRO
 
 ### 6. Founder mobile acceptance after approved deployment
 Actual verification URL not yet available, don't reuse old URL as new build. iPhone Safari: auth and expiration, Field/Lab/Office existing nav, quote source/as-of/blocked states, synthetic non-sensitive manual input then transaction/cost revision/reload, no fabricated real data or automatic order, wrong-origin denied, restart data retention, no other users' data/cache, HQ transport and recipient state explicitly distinct. Only after storage/security acceptance enter private data. Separate independent security, actual canonical receipt and real market E2E required; 24h/72h/7d and F08 10 trading sessions remain prospective. Final release request premature.
+
+
+## Staged verification execution sequence — executable c1b9b25ab4629b5325691d50c9b629deea8016da
+Prior Vultr observations retained. New tested host preflight and stage_fixture.py are candidate controls, not authorization. Latest CI 46230986535 and P1 46230986499 SUCCESS. No server mutation yet.
+
+### 1. Read-only inspection and preserve existing state
+Use previously supplied HQ metadata query; no need to re-survey CPU/RAM/disk. Check current availability immediately before any approved staging. Record only unit names/states and commit, not secret values. Original /opt/quantrade and all three existing DB directories, timers and Squid untouched. Do not run git pull, systemctl enable/restart, apt install, Docker install, or any mutation before separate approval. Verify Python executable/version, cryptsetup/age availability only using command -v, and operator-confirmed service accounts. No actual receipt endpoint yet. 
+```sh
+git -C /opt/quantrade rev-parse HEAD
+systemctl is-active qt-public-duty.timer qt-operations-audit.timer qt-audit-hq-prepare.timer squid.service
+command -v python3.12 || true
+command -v cryptsetup || true
+command -v age || true
+```
+If actual old SHA or service caps/health differ, stop verification admission, investigate separately. Existing audit exit2 is a finding, not proof of process crash. Do not suppress.
+
+### 2. Resource envelope
+Existing 3 oneshot services each MemoryMax=128MiB/CPUQuota=20% per checked code. Conservative incremental maximum 384MiB / 60% CPU. Require current MemAvailable >= 384+96+300 = 780MiB, one candidate fixture only MemoryMax=96MiB/CPUQuota=20%/TasksMax16/runtime120s; leave 300MiB RAM and 20% CPU headroom under cap assumptions. Founder observed 790MiB, only 10MiB headroom above conservative gate; not permission to assume current resources or run concurrent permanent services. Existing Squid memory/CPU accounted only through observed baseline, not a guaranteed cap. Measure health/latency, RSS and swap before/during/after on approved host; stop candidate only if capacity/health fails. Do not run full CI on VPS. Disk cap initial 1GB checkout/staging, 2GB public data, 2GB rotated backups, 1GB logs/temporary, retain >=5GiB free; staging preflight requires >=6GiB free. No disk deletion to make room. Measure actual cost separately. Existing $5 bill user-reported, no new recurring fee committed.
+
+### 3. Approval-gated isolated checkout and native fixture
+Only after explicit scoped verification permission, approved repo access and root-managed directory/account provisioning. Use exact SHA below; do not use existing live checkout. Commands illustrative operator sequence; do not run now. Root-managed staged checkout readable by qt-verify, no write access; dedicated unprivileged qt-verify UID must not equal qt-duty. No secret command-line args. Python baseline 3.12 pinned to CI; no dependencies installed for selected fixture stdlib; actual Ubuntu Python version unverified. If absent, stop for approved environment change.
+```sh
+SHA=c1b9b25ab4629b5325691d50c9b629deea8016da
+VERIFY=/opt/quantrade-verify-$SHA
+test ! -e "$VERIFY" || exit 1
+# Authorized operator using approved repository access, new path only.
+sudo git clone --no-checkout https://github.com/ringoincidents/quantrade.git "$VERIFY"
+sudo git -C "$VERIFY" checkout --detach "$SHA"
+test "$(sudo git -C "$VERIFY" rev-parse HEAD)" = "$SHA" || exit 1
+# Only if service account creation separately approved and absent:
+# sudo useradd --system --no-create-home --shell /usr/sbin/nologin qt-verify
+sudo python3.12 -B "$VERIFY/verification/operations-duty/stage_fixture.py" --checkout "$VERIFY" --sha "$SHA"
+# Requires preflight PASS, real approval reference and operator authorization:
+# sudo python3.12 -B "$VERIFY/verification/operations-duty/stage_fixture.py" --checkout "$VERIFY" --sha "$SHA" --run-fixture --approval-ref APPROVED_REFERENCE
+```
+Expected: read-only check outputs bounded metadata and reasons; explicit run only invokes fixed transient qt-verification-fixture.service, no timers enabled, no network (AF_UNIX and PrivateNetwork), clean env, synthetic duty tests; exact path, root ownership/permissions, Git head/clean state, existing memory/CPU caps, timer/Squid state and dedicated UID checked. Test launcher command construction passed CI; actual host execution not tested. If resource/permission or runtime mismatch, no run, record reason; do not widen caps to force pass. Failure can stop only candidate unit `sudo systemctl stop qt-verification-fixture.service` after operator confirms unit identity; existing services unchanged. No private data in fixture. 
+
+### 4. Private storage option decision (proposed, not yet accepted)
+Compare:
+- filesystem permissions alone: low overhead, no encryption at rest, NOT ACCEPTABLE for real private financial data;
+- application-level column encryption: key handling in app, difficult SQLite temp/log/backup coverage, larger changes and residual metadata exposure;
+- separate file-backed LUKS2 filesystem on existing ext4: no new volume purchase, strong at-rest boundary while closed, transparent SQLite, requires available cryptsetup/device-mapper, manual unlock after reboot, host root can access mounted data, disk capacity/backup key burden;
+- full root-disk encryption: affects existing boot/Squid/timers, migration/recovery and downtime, not recommended on current VPS without dedicated plan.
+Recommend file-backed LUKS2 private-only mount, dedicated uid and separate encrypted off-host backup (age recipient-encrypted archive or approved equivalent), manual unlock with passphrase outside server, no key on same root disk, no private data if mount closed. This is a design recommendation, not proof actual encryption, no password/key generated or installed. Compare available tools and approved backup destination first; off-host existing offline storage must be verified independently, same-host copy alone insufficient. Candidate 512MiB–1GiB initial container subject to actual allocation/backup headroom; do not use real personal data until restore and access tests accepted. Keep public market DB separate with rights/retention. Never mount unencrypted personal DB on Railway or copy raw private SQLite to GitHub. No automatic restart/unlock, no actual private input yet.
+Only after explicit encryption/provisioning approval, operator must create a NEW exclusively named backing file in a root-owned 0700 directory outside repo, reserve disk with fallocate (not sparse), verify no existing file/map/mount, use cryptsetup luksFormat --type luks2 on that new file ONLY, cryptsetup open to new dedicated mapper, mkfs.ext4 ONLY on new mapper after matching backing device, mount to dedicated private path; set directory 0700 dedicated private service uid and SQLite 0600; never format root device or existing volumes. Manual interactive passphrase (no command/env/log). Actual command sequence must be reviewed against host device identity before execution; deliberately no unattended destructive install script. On close: stop only authorized private verification app, consistent backup, unmount, cryptsetup close. On reboot: verify exact mapper mount, manual unlock then approved app start; otherwise disabled. Test with synthetic files, deny unrelated UID, verify unmounted access and encrypted backup restoration using new separate test mount. Backup encryption recipient/private key recovery tested offline; never transmit private key. Use SQLite backup API, integrity_check and ledger hash verification, encrypt only within approved encrypted workspace and transfer ciphertext to approved off-host store. Preserve old copy until tested; recovery into NEW path, never overwrite live DB. Actual storage/restore/backup acceptance pending.
+
+### 5. Existing HQ and Holdings, approved readback only
+Follow prior public-outbox reconcile commands. For separate audit outbox, exact new staged code supports:
+```sh
+# Read-only only after approved GitHub read scope and staged checkout:
+# QT_HQ_EXCHANGE_ENABLED=1 python3.12 -B verification/operations-duty/audit_bridge.py --audit-db /var/lib/qt-operations-audit/audit.sqlite --outbox-db /var/lib/qt-audit-hq/outbox.sqlite reconcile --at REVIEWED_EPOCH --publisher-id APPROVED_ID --token-file APPROVED_OWNER_ONLY_FILE
+```
+Missing legacy attempted time -> ADDITIONAL_EVIDENCE_REQUIRED, cannot apply. For newer recorded-attempt rows unique unchanged match, separate recovery approval + verified backup + exact comment ID required; use same command with apply-reconcile, QT_HQ_RECOVERY_ENABLED=1, --comment-id; no blind retry or SQL change. Re-audit naturally; verify receipt plus actual canonical recipient and independent closure separately. For canonical Holdings, use existing CEO proposal feed and authenticated outcomes routes; do not start old workflow (main publish side effect). New projection only drafts/checks, no canonical authority. Need approved isolated cross-repo runtime/test DB and auth route, no duplicate engine. Actual TLS host integration still blocked; local two-process proof includes cert rejection, restart/dedup. Receiver and sender stores must remain distinct from private financial data. No live port exposed; do not use existing Squid as improvised inbound TLS. 
+### 6. Subsequent verification deploy and rollback gate
+Only after approved TLS/network, qualified independent security, accepted persistent encrypted backup/storage, actual rights and canonical service integration: run existing public-source and synthetic portfolio tests on separate staging stores, apply Institutional migration5 only to verified copy (not production), verify auth/mobile, real data source/as-of, error/unknown state, no real order/API spend, restart/restore. Existing Railway no verified persistent volume; approved Vultr API projection and separate owner app path still needs implementation and host test. No current integrated verification URL. Do not present old URL as this build. Stop only isolated service, preserve staged ledgers, revert exact staged binary/config pointer and restore into new path if authorized; original code and timers untouched. For eventual actual production deployment separate Founder approval, prospective 24/72/168h and 10 F08 sessions, no backdate. Actual service launch, canonical cross-host flow and full end-to-end acceptance not ready; this package is executable for isolated fixture, not all-service deploy.
