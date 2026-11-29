@@ -498,6 +498,31 @@ MIGRATIONS = [
             """CREATE TRIGGER qt_immutable_decision BEFORE UPDATE ON decisions WHEN 1 BEGIN SELECT RAISE(ABORT,'QT_IMMUTABLE_DECISION'); END""",
         ),
     ),
+
+    (
+        6,
+        "governed_scenario_boundary",
+        (
+            """CREATE TRIGGER qt_governed_case_gate BEFORE UPDATE OF status ON cases
+            WHEN EXISTS(SELECT 1 FROM events WHERE event_id=NEW.trigger_event_id AND source='QT_GOVERNED_SCENARIO')
+            AND (NEW.status IN ('FOUNDER_PENDING','DECIDED','DECISION_MANAGEMENT','EXECUTION_PENDING','OUTCOME_TRACKING','CLOSED')
+            OR (NEW.status='COMMITTEE' AND NOT EXISTS(SELECT 1 FROM ledger_events
+            WHERE aggregate_type='Case' AND aggregate_id=NEW.case_id AND event_type='GOVERNED_COMMITTEE_CHECKED'
+            AND json_extract(payload,'$.case_version')=OLD.version)))
+            BEGIN SELECT RAISE(ABORT,'QT_GOVERNED_REFERENCE_BOUNDARY'); END""",
+            """CREATE TRIGGER qt_governed_no_decision BEFORE INSERT ON decisions
+            WHEN EXISTS(SELECT 1 FROM cases c JOIN events e ON e.event_id=c.trigger_event_id WHERE c.case_id=NEW.case_id AND e.source='QT_GOVERNED_SCENARIO')
+            BEGIN SELECT RAISE(ABORT,'QT_GOVERNED_REFERENCE_BOUNDARY'); END""",
+            """CREATE TRIGGER qt_governed_no_desk BEFORE INSERT ON founder_desk
+            WHEN EXISTS(SELECT 1 FROM cases c JOIN events e ON e.event_id=c.trigger_event_id WHERE c.case_id=NEW.case_id AND e.source='QT_GOVERNED_SCENARIO')
+            BEGIN SELECT RAISE(ABORT,'QT_GOVERNED_REFERENCE_BOUNDARY'); END""",
+            """CREATE TRIGGER qt_governed_source_immutable BEFORE UPDATE ON events WHEN OLD.source='QT_GOVERNED_SCENARIO'
+            BEGIN SELECT RAISE(ABORT,'QT_GOVERNED_REFERENCE_BOUNDARY'); END""",
+            """CREATE TRIGGER qt_governed_case_source_immutable BEFORE UPDATE OF trigger_event_id ON cases
+            WHEN EXISTS(SELECT 1 FROM events WHERE event_id=OLD.trigger_event_id AND source='QT_GOVERNED_SCENARIO')
+            BEGIN SELECT RAISE(ABORT,'QT_GOVERNED_REFERENCE_BOUNDARY'); END""",
+        ),
+    ),
 ]
 
 

@@ -13,6 +13,12 @@ CREATE TABLE IF NOT EXISTS research_reference_trials(
  plan_id TEXT NOT NULL REFERENCES research_reference_plans(id),id TEXT NOT NULL,
  reserved_seconds INTEGER NOT NULL,state TEXT NOT NULL,elapsed INTEGER,
  evidence_sha TEXT,PRIMARY KEY(plan_id,id));
+CREATE TABLE IF NOT EXISTS research_reference_derivatives(
+ parent_id TEXT NOT NULL,question_sha TEXT NOT NULL,body TEXT NOT NULL,
+ created_at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(parent_id,question_sha));
+CREATE TABLE IF NOT EXISTS research_reference_holdout_uses(
+ holdout_ref TEXT PRIMARY KEY,plan_id TEXT NOT NULL,plan_sha TEXT NOT NULL,
+ evaluator_sha TEXT NOT NULL,at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS research_reference_events(
  seq INTEGER PRIMARY KEY AUTOINCREMENT,plan_id TEXT NOT NULL,event TEXT NOT NULL,
  body TEXT NOT NULL,digest TEXT NOT NULL);
@@ -72,3 +78,44 @@ def status(db,ident):
     require(p is not None,"PLAN_MISSING")
     trials={s:n for s,n in db.execute("SELECT state,count(*) FROM research_reference_trials WHERE plan_id=? GROUP BY state",(ident,))}
     return {"state":p[1],"plan_sha":p[0],"deadline":p[2],"trial_states":trials,"unattended_authorized":False,"adopted":False}
+
+def derive(db,ident,candidate,now):
+    require(isinstance(candidate,dict) and set(candidate)=={"question","rationale","inputs","priority"},"DERIVATIVE_FIELDS")
+    require(all(isinstance(candidate[k],str) and 0<len(candidate[k].strip())<=2000 for k in ("question","rationale","inputs")) and type(candidate["priority"]) is int and candidate["priority"] in range(4),"DERIVATIVE_VALUE")
+    sha=core.digest({"question":" ".join(candidate["question"].split()).casefold()})
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT sha,body,deadline,state FROM research_reference_plans WHERE id=?",(ident,)).fetchone()
+        require(row and row[3]=="ACTIVE" and stamp(now)<stamp(row[2]),"PLAN_NOT_ACTIVE_OR_EXPIRED")
+        plan=json.loads(row[1]);require(admission.freeze(plan)==row[0] and stamp(plan["registered_at"])<=stamp(now),"PLAN_INTEGRITY_OR_TIME")
+        old=db.execute("SELECT body FROM research_reference_derivatives WHERE parent_id=? AND question_sha=?",(ident,sha)).fetchone()
+        if old:
+            require(old[0]==core.canonical(candidate),"DERIVATIVE_CONFLICT");return sha
+        require(db.execute("SELECT count(*) FROM research_reference_derivatives WHERE parent_id=?",(ident,)).fetchone()[0]<plan["max_derivatives"],"DERIVATIVE_LIMIT")
+        db.execute("INSERT INTO research_reference_derivatives VALUES(?,?,?,?,'CANDIDATE')",(ident,sha,core.canonical(candidate),now))
+        event(db,ident,"DERIVATIVE_CANDIDATE",{"question_sha":sha})
+    return sha
+def expire(db,now):
+    at=stamp(now);expired=[]
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        for ident,end in db.execute("SELECT id,deadline FROM research_reference_plans WHERE state='ACTIVE'").fetchall():
+            if at>=stamp(end):
+                db.execute("UPDATE research_reference_plans SET state='REVIEW_REQUIRED' WHERE id=?",(ident,))
+                event(db,ident,"DEADLINE_REVIEW_REQUIRED",{"at":now});expired.append(ident)
+    return expired
+def reserve_holdout(db,ident,*,plan_sha,evaluator_sha,holdout_ref,now,environment):
+    """Only reserve a synthetic single-use token. Does not read holdout or certify evaluator."""
+    require(environment=="SCENARIO","REAL_EVALUATOR_AUTHORITY_UNAVAILABLE")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT sha,body,deadline,state FROM research_reference_plans WHERE id=?",(ident,)).fetchone()
+        require(row and row[3]=="ACTIVE" and stamp(now)<stamp(row[2]),"PLAN_NOT_ACTIVE_OR_EXPIRED")
+        plan=json.loads(row[1]);require(admission.freeze(plan)==row[0]==plan_sha and plan["evaluator_sha"]==evaluator_sha and plan["holdout_ref"]==holdout_ref,"FROZEN_PLAN_MISMATCH")
+        require(stamp(plan["registered_at"])<=stamp(now),"PLAN_TIME")
+        require(db.execute("SELECT count(*) FROM research_reference_trials WHERE plan_id=? AND state='COMPLETED'",(ident,)).fetchone()[0]>0,"NO_COMPLETED_TRIAL")
+        require(db.execute("SELECT count(*) FROM research_reference_trials WHERE plan_id=? AND state='RESERVED'",(ident,)).fetchone()[0]==0,"TRIAL_UNSETTLED")
+        db.execute("INSERT INTO research_reference_holdout_uses VALUES(?,?,?,?,?)",(holdout_ref,ident,plan_sha,evaluator_sha,now))
+        db.execute("UPDATE research_reference_plans SET state='EVALUATOR_REVIEW_REQUIRED' WHERE id=?",(ident,))
+        event(db,ident,"FIXTURE_HOLDOUT_RESERVED_ONCE",{"holdout_ref":holdout_ref,"evaluator_sha":evaluator_sha})
+    return {"state":"SCENARIO_HOLDOUT_RESERVED","actual_access_authorized":False,"unattended_authorized":False}

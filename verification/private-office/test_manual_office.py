@@ -113,3 +113,15 @@ class ManualOfficeTests(unittest.TestCase):
         self.assertEqual(st,200)
         self.assertIn("OPENING_AND_CLOSING_SNAPSHOTS_REQUIRED",b)
         self.assertIn("no-store",h["Cache-Control"])
+
+    def test_locked_storage_blocks_every_private_route_but_public_ui(self):
+        class Gate:
+            def check(self,db):return {"private_access":False}
+        self.server.require_encrypted=True;self.server.private_gate=Gate()
+        self.login()
+        self.assertEqual(self.request("GET","/workspace?space=field")[0],200)
+        self.assertIn("개인 암호화 저장소 잠김",self.request("GET","/workspace?space=office")[2])
+        for path in ("/assets/manual","/assets/manual/transactions","/assets/manual/performance"):
+            self.assertEqual(self.request("GET",path)[0],503)
+        self.assertEqual(self.request("POST","/assets/manual",self.form())[0],503)
+        self.assertFalse(self.db.exists())

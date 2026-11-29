@@ -149,6 +149,9 @@ class InstitutionalKernel:
 
     def transition(self, case_id: str, target: CaseStatus | str) -> None:
         target = CaseStatus(target)
+        from .governed_review import is_governed
+        if is_governed(self,case_id) and target in {CaseStatus.COMMITTEE,CaseStatus.FOUNDER_PENDING,CaseStatus.DECIDED,CaseStatus.DECISION_MANAGEMENT,CaseStatus.EXECUTION_PENDING,CaseStatus.OUTCOME_TRACKING,CaseStatus.CLOSED}:
+            raise InvalidTransition("GOVERNED_REFERENCE_ROUTE_REQUIRED_OR_AUTHORITY_INACTIVE")
         with self.conn:
             row = self.conn.execute(
                 "SELECT status,version FROM cases WHERE case_id=?", (case_id,)
@@ -421,7 +424,7 @@ class InstitutionalKernel:
             "unresolved_challenge_ids": unresolved,
         }
 
-    def enter_committee(self, case_id: str) -> dict:
+    def enter_committee(self, case_id: str, *, governed_plan=None, checked_at=None) -> dict:
         """Enter Committee only when the parallel artifact gate is satisfied."""
         self._assert_release_preflight(case_id)
         readiness = self.committee_readiness(case_id)
@@ -448,6 +451,15 @@ class InstitutionalKernel:
             )
 
         with self.conn:
+            from .governed_review import is_governed,check
+            if is_governed(self,case_id):
+                if not self.conn.in_transaction:self.conn.execute("BEGIN IMMEDIATE")
+                # The explicit checked_at is a fixture clock only; no authority
+                # can be granted through this scenario route.
+                try:readiness=check(self,case_id,governed_plan,checked_at or _now())
+                except (ValueError,KeyError,TypeError,sqlite3.Error) as e:
+                    raise InvalidTransition("GOVERNED_COMMITTEE_BLOCKED") from e
+                if self.get_case(case_id)["status"]!=current.value:raise InvalidTransition("CASE_CHANGED")
             self.conn.execute(
                 """UPDATE cases SET status=?,version=version+1
                 WHERE case_id=?""",
@@ -548,6 +560,8 @@ class InstitutionalKernel:
     def decide(self, case_id: str, action: DecisionAction | str, founder_note: str) -> str:
         action = DecisionAction(action)
         current = CaseStatus(self.get_case(case_id)["status"])
+        from .governed_review import is_governed
+        if is_governed(self,case_id):raise InvalidTransition("SCENARIO_HAS_NO_APPROVAL_AUTHORITY")
         if current != CaseStatus.FOUNDER_PENDING:
             raise InvalidTransition("Founder decision requires FOUNDER_PENDING")
         did = _id("DEC")

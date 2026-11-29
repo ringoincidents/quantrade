@@ -23,3 +23,20 @@ class ResearchLedger(unittest.TestCase):
                 l.register(db,"p2",{**p,"hypothesis":"other"},"core",environment="SCENARIO")
                 self.assertFalse(l.status(db,"p2")["unattended_authorized"])
             finally:db.close()
+
+    def test_derivative_cap_expiry_and_one_use(self):
+        db=sqlite3.connect(":memory:");self.addCleanup(db.close);l.init(db)
+        p={k:"fixture" for k in ("question","hypothesis","universe","rights_ref","pit_ref","baseline","mechanism","metric","criteria","evaluator_sha","holdout_ref")}
+        p.update(level="R1",registered_at="2026-11-29T00:00:00Z",max_trials=2,max_seconds=10,max_derivatives=1,min_samples=20,max_complexity=2)
+        now=p["registered_at"];s=l.register(db,"p",p,"core",environment="SCENARIO")
+        c={"question":"another","rationale":"fixture","inputs":"fixture","priority":3}
+        self.assertEqual(l.derive(db,"p",c,now),l.derive(db,"p",c,now))
+        with self.assertRaises(ValueError):l.derive(db,"p",{**c,"question":"other"},now)
+        l.reserve(db,"p","a",5,now);l.finish(db,"p","a","COMPLETED",1,"a"*64)
+        kw=dict(plan_sha=s,evaluator_sha="fixture",holdout_ref="fixture",now=now,environment="SCENARIO")
+        self.assertFalse(l.reserve_holdout(db,"p",**kw)["actual_access_authorized"])
+        with self.assertRaises(ValueError):l.reserve_holdout(db,"p",**kw)
+        s2=l.register(db,"p2",{**p,"question":"other"},"core",environment="SCENARIO")
+        l.reserve(db,"p2","a",5,now);l.finish(db,"p2","a","COMPLETED",1,"a"*64)
+        with self.assertRaises(sqlite3.IntegrityError):l.reserve_holdout(db,"p2",**{**kw,"plan_sha":s2})
+        self.assertEqual(l.expire(db,"2026-12-02T00:00:00Z"),["p2"])

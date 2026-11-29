@@ -35,6 +35,8 @@ class AccountingTests(unittest.TestCase):
         self.assertEqual(Decimal(p["net_external_flows"]),100)
         self.assertEqual(p["mwr"]["state"],"COMPUTED")
         self.assertFalse(r["broker_confirmed"])
+        self.assertAlmostEqual(float(r["turnover_reference"]["fraction"]),160/1111,12)
+        self.assertFalse(r["turnover_reference"]["policy_approved"])
     def test_correction_blocks_until_reconciled(self):
         self.setup_case()
         rec=next(x for x in j.read(self.db)["records"] if x["event"]["id"]=="deposit")

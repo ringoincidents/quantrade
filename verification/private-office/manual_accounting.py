@@ -92,6 +92,7 @@ def reconcile(snapshots,records):
         lots={(p["currency"],p["symbol"]):(d(p["quantity"]),d(p["quantity"])*d(p["average_price"])) for p in opening["positions"]}
         realized={c:ZERO for c in CCY};dividends=realized.copy();fees=realized.copy()
         tax_paid={c:ZERO for c in CCY};tax_estimate=tax_paid.copy();fx_fees=tax_paid.copy()
+        trade_notional={c:{"BUY":ZERO,"SELL":ZERO} for c in CCY}
         by_asset={};events=[x["event"] for x in records if x["event"]["kind"]!="VOID"]
         events.sort(key=lambda e:(timestamp(e["at"]),e["id"]))
         # ID is not a broker execution sequence; never infer ambiguous trade order.
@@ -128,6 +129,7 @@ def reconcile(snapshots,records):
                 elif kind=="TAX_ESTIMATE":tax_estimate[c]+=d(e["amount"])
                 if kind in ("BUY","SELL"):
                     q,p,f=map(d,(e["quantity"],e["price"],e["fee"]))
+                    trade_notional[c][kind]+=q*p
                     held,basis=lots.get(key,(ZERO,ZERO))
                     if kind=="BUY":lots[key]=(held+q,basis+q*p+f)
                     else:
@@ -160,7 +162,11 @@ def reconcile(snapshots,records):
         for row in prior["positions"]:
             key=(row["currency"],row["symbol"]);q,basis=lots[key]
             unrealized[key[0]]+=q*d(row["mark"])-basis
-        result={"state":"OWNER_LEDGER_RECONCILED","source":"MANUAL","method":METHOD,
+        turnover={"state":"BLOCKED","method":"HALF_GROSS_NOTIONAL_OVER_MEAN_ENDPOINT_NAV","fraction":None,"reason":"TRADE_FX_OR_NAV_MISSING","annualized":False,"policy_approved":False,"native_notional":{c:{k:fmt(v) for k,v in m.items()} for c,m in trade_notional.items()}}
+        if not flow_gap and not fx_gap and all(v==0 for v in trade_notional["USD"].values()) and opening["nav_krw"] is not None and prior["nav_krw"] is not None:
+            mean=(d(opening["nav_krw"])+d(prior["nav_krw"]))/2
+            if mean>0:turnover.update(state="OWNER_REPORTED_REFERENCE",fraction=fmt(sum(trade_notional["KRW"].values())/2/mean),reason=None)
+        result={"state":"OWNER_LEDGER_RECONCILED","turnover_reference":turnover,"source":"MANUAL","method":METHOD,
                 "qualification":"INTERNAL_RECONCILIATION_ONLY_NOT_BROKER_OR_TAX",
                 "opening_at":opening["as_of"],"closing_at":prior["as_of"],"event_count":len(events),
                 "opening_cost_basis":"OWNER_REPORTED_AVERAGE_UNVERIFIED" if opening["positions"] else "EMPTY_OPENING",

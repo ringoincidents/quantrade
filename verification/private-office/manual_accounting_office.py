@@ -27,6 +27,10 @@ def get(handler):
             for k,label in (("CASH_PAID","실지급"),("ALLOCATED","배정"),("NONCASH_ESTIMATE","비현금 추정")):
                 html+="<p>"+label+": "+e(cost["totals_krw"][k])+" KRW</p>"
         except (ValueError,OSError,sqlite3.Error,KeyError,TypeError):html+="<p>비용 원장 검증 실패</p>"
+        tr=r.get("turnover_reference")
+        if tr:
+            html+="<p>거래 회전율 (기간, 양방향 거래대금 ÷ 2 ÷ 기초·기말 평균 NAV, 후보 방식): "+(e(round(float(tr["fraction"])*100,4))+"%" if tr["fraction"] is not None else e(tr["reason"]))+"</p>"
+            html+="<p>거래대금: "+e(tr["native_notional"]["KRW"]["BUY"])+" / "+e(tr["native_notional"]["KRW"]["SELL"])+" KRW (매수 / 매도)</p>"
         p=r["performance"]
         if p:
             html+="<p>투자 손익(KRW): "+e(p["investment_pnl"])+"</p><p>TWR: "+e(round(float(p["twr_fraction"])*100,4))+"%</p><p>현재 낙폭: "+e(round(float(p["current_drawdown_fraction"])*100,4))+"% / 표본 최대 낙폭: "+e(round(float(p["sampled_max_drawdown_fraction"])*100,4))+"%</p>"

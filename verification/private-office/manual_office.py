@@ -23,8 +23,8 @@ def gate(handler):
     if not handler.auth.active(handler.session()):
         handler.send(303, location="/login")
         return False
-    if not handler.server.manual_db:
-        handler.send(503, page(None, "", "저장소 승인 및 설정 필요"))
+    if not handler.server.available_manual_db():
+        handler.send(503, page(None, "", "개인 저장소 잠김 또는 승인·설정 필요"))
         return False
     return True
 

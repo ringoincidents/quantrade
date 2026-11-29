@@ -22,7 +22,7 @@ def private(path,label):
     return detail(path,label)
 ui.private=private
 
-def home(space,manual_db=None,fx_db=None):
+def home(space,manual_db=None,fx_db=None,private_locked=False):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
     # Keep provenance adjacent to the relevant data; only relocate generic settings.
     if space=="field":
@@ -38,7 +38,8 @@ def home(space,manual_db=None,fx_db=None):
         start=h.index('<h2>자산 현황</h2>')+len('<h2>자산 현황</h2>')
         end=h.index('</section>',start)
         content='<p class="muted">개인 저장소 미설정 · 실제 자산 미확인</p>'
-        if manual_db:
+        if private_locked:content='<p class="notice">개인 암호화 저장소 잠김 또는 미검증 · 공개 업무 이용 가능</p>'
+        if manual_db and not private_locked:
             try:
                 _,s=manual_office.read_current(manual_db)
                 content='<p class="muted">수동 스냅샷 미입력</p>' if s is None else '<p class="muted">소유자 수동 입력 · '+ui.E(s["as_of"])+'</p><div class="metric">'+ui.E(s["nav_krw"] if s["nav_krw"] is not None else "미확정")+' KRW</div>'
@@ -108,7 +109,7 @@ class Handler(legacy.Handler):
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
-                return self.workspace_send(200,home(space,self.server.manual_db,self.server.fx_db),"text/html; charset=utf-8")
+                return self.workspace_send(200,home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked()),"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
             t,h=fragment(path)
@@ -118,8 +119,15 @@ class Handler(legacy.Handler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads=True
-    def __init__(self,address,auth,manual_db=None,fx_db=None):
+    def __init__(self,address,auth,manual_db=None,fx_db=None,*,private_gate=None,require_encrypted=False):
         super().__init__(address,Handler);self.auth=auth;self.manual_db=manual_db;self.fx_db=fx_db
+        self.private_gate=private_gate;self.require_encrypted=require_encrypted
+    def available_manual_db(self):
+        if not self.manual_db:return None
+        if not self.require_encrypted:return self.manual_db # in-process synthetic fixture only
+        if self.private_gate and self.private_gate.check(self.manual_db)["private_access"]:return self.manual_db
+        return None
+    def private_locked(self):return bool(self.manual_db and not self.available_manual_db())
 if __name__=="__main__":
     auth=legacy.Auth(os.environ.get("OFFICE_ACCESS_TOKEN",""),os.environ.get("OFFICE_ORIGIN",""))
     print(json.dumps({"mode":"AUTH_PILOT_UI","configuration":"READY" if auth.ready else "LOCKED","configuration_reason":auth.configuration_reason,"private_data":"DISCONNECTED"}),flush=True)
@@ -131,9 +139,12 @@ if __name__=="__main__":
     if archive_dir:legacy.TREASURY_CACHE=treasury_archive.ArchiveCache(archive_dir)
     manual_db=os.environ.get("QT_MANUAL_PORTFOLIO_DB") if os.environ.get("QT_MANUAL_PORTFOLIO_ENABLED")=="1" else None
     bls_db=os.environ.get("QT_BLS_REFERENCE_DB")
-    if manual_db or bls_db or archive_dir:
-        storage_layout.validate(manual_db,bls_db,archive_dir)
+    # Never create the private directory or fall back to root disk when locked.
+    private_gate=storage_layout.runtime_gate(os.environ,manual_db)
+    available=manual_db if private_gate and private_gate.check(manual_db)["private_access"] else None
+    if available or bls_db or archive_dir:
+        storage_layout.validate(available,bls_db,archive_dir)
     if bls_db:legacy.BLS_DATA_CACHE=bls_archive.Cache(bls_db)
     fx_db=os.environ.get("QT_FX_REFERENCE_DB")
-    if fx_db:storage_layout.validate(manual_db,fx_db,None)
-    Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db).serve_forever()
+    if fx_db:storage_layout.validate(available,fx_db,None)
+    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True).serve_forever()

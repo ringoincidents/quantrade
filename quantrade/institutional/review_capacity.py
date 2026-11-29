@@ -16,8 +16,9 @@ CREATE TABLE IF NOT EXISTS ic_review_reference_results(
 """
 def digest(v):req(isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v),"DIGEST");return v
 class ReviewCapacity:
-    def __init__(self,kernel):
-        self.k=kernel;self.db=kernel.conn;self.db.executescript(SCHEMA)
+    def __init__(self,kernel,*,initialize=True):
+        self.k=kernel;self.db=kernel.conn
+        if initialize:self.db.executescript(SCHEMA)
     def register(self,*,slot,reviewer,scope,level,month,expires,authority_ref,environment):
         req(environment=="SCENARIO","REAL_REVIEWER_AUTHORITY_NOT_CONNECTED")
         for x in (slot,reviewer,scope,authority_ref):token(x)
