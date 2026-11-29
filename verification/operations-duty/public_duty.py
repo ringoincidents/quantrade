@@ -146,7 +146,7 @@ def main():
     a=p.parse_args();os.umask(0o077)
     path=Path(a.db);path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     with core.locked(path):
-        db=core.open_db(path);init(db)
+        db=core.open_db(path,journal_mode='DELETE');init(db)
         try:
             now=int(time.time())
             if a.action=="probe":
