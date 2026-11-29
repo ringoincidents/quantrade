@@ -158,6 +158,8 @@ class InstitutionalKernel:
             current = CaseStatus(row["status"])
             if target not in TRANSITIONS[current]:
                 raise InvalidTransition(f"{current.value} -> {target.value}")
+            if target in {CaseStatus.COMMITTEE, CaseStatus.FOUNDER_PENDING}:
+                self._assert_release_preflight(case_id)
             if target == CaseStatus.FOUNDER_PENDING:
                 materiality = self.conn.execute(
                     "SELECT materiality FROM cases WHERE case_id=?", (case_id,)
@@ -421,6 +423,7 @@ class InstitutionalKernel:
 
     def enter_committee(self, case_id: str) -> dict:
         """Enter Committee only when the parallel artifact gate is satisfied."""
+        self._assert_release_preflight(case_id)
         readiness = self.committee_readiness(case_id)
         if not readiness["ready"]:
             raise InvalidTransition(
@@ -494,6 +497,22 @@ class InstitutionalKernel:
         package["package_id"] = pid
         return package
 
+    def _assert_release_preflight(self, case_id: str) -> None:
+        # A verification-only event cannot be promoted by a caller skipping the
+        # normal bridge. The original event is checked even after a crash
+        # before the separate audit marker was appended.
+        row = self.conn.execute(
+            "SELECT e.source,e.payload FROM cases c JOIN events e ON e.event_id=c.trigger_event_id WHERE c.case_id=?",
+            (case_id,),
+        ).fetchone()
+        if row and row["source"] == "RELEASE_VERIFICATION":
+            raise InvalidTransition("RELEASE_PREFLIGHT_BLOCKED")
+        if self.conn.execute(
+            "SELECT 1 FROM ledger_events WHERE aggregate_type='Case' AND aggregate_id=? AND event_type='RELEASE_PREFLIGHT_BLOCKED' LIMIT 1",
+            (case_id,),
+        ).fetchone():
+            raise InvalidTransition("RELEASE_PREFLIGHT_BLOCKED")
+
     def _assert_no_risk_veto(self, case_id: str) -> None:
         """Fail closed on explicit blockers. Legacy PAPER fixtures have no live authority.
 
@@ -501,11 +520,7 @@ class InstitutionalKernel:
         governed, version-bound Risk resolution exists, keep historical VETO
         sticky within the case. HOLD/REJECT/RESEARCH remain available.
         """
-        if self.conn.execute(
-            "SELECT 1 FROM ledger_events WHERE aggregate_type='Case' AND aggregate_id=? AND event_type='RELEASE_PREFLIGHT_BLOCKED' LIMIT 1",
-            (case_id,),
-        ).fetchone():
-            raise InvalidTransition("RELEASE_PREFLIGHT_BLOCKED")
+        self._assert_release_preflight(case_id)
         rows = self.conn.execute(
             "SELECT stance FROM institutional_positions WHERE case_id=? AND office='IPRO'",
             (case_id,),

@@ -22,12 +22,14 @@ class ReleaseE2E(unittest.TestCase):
                 self.assertIn("latest_close",[x["dependency_id"] for x in s["blocked"]])
                 self.assertEqual(k.conn.execute("SELECT count(*) FROM evidence").fetchone()[0],0)
                 with self.assertRaises(InvalidTransition):k.enter_committee(s["case_id"])
-                # Direct legacy state transitions cannot approve a blocked intake.
-                for target in ("RESEARCH","PORTFOLIO_REVIEW","RISK_REVIEW","ADVERSARIAL_REVIEW","COMMITTEE"):
+                # Direct legacy state transitions cannot promote this blocked intake.
+                for target in ("RESEARCH","PORTFOLIO_REVIEW","RISK_REVIEW","ADVERSARIAL_REVIEW"):
                     k.transition(s["case_id"],target)
-                k.assess_materiality(s["case_id"],"HIGH","adversarial test")
                 with self.assertRaisesRegex(InvalidTransition,"RELEASE_PREFLIGHT_BLOCKED"):
+                    k.transition(s["case_id"],"COMMITTEE")
+                with self.assertRaises(InvalidTransition):
                     k.decide(s["case_id"],"APPROVE","must fail")
+                self.assertNotIn(s["case_id"],k.founder_desk())
                 self.assertEqual(k.conn.execute("SELECT count(*) FROM decisions").fetchone()[0],0)
             finally:k.close()
             k=InstitutionalKernel(path)

@@ -66,6 +66,7 @@ def record_blocked(kernel, case, filing=None, *, checked_at=None):
     else:
         cid=kernel.ingest_event("MATERIAL_REVIEW_REQUIRED","RELEASE_VERIFICATION",asset,payload,
             event_id=event_id,title=case+" / blocked preflight")["case_id"]
+    if not any(row["event_type"]=="RELEASE_PREFLIGHT_BLOCKED" for row in kernel.ledger(cid)):
         kernel.record_activity("Case",cid,"RELEASE_PREFLIGHT_BLOCKED",payload)
     readiness=kernel.committee_readiness(cid)
     return {"case_id":cid,"e2e_id":case,"status":kernel.get_case(cid)["status"],
