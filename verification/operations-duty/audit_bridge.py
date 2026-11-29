@@ -147,7 +147,10 @@ def publish(db,api,expected_actor,now):
     elif row["state"]=="DELIVERY_UNKNOWN":return "DELIVERY_UNKNOWN"
     elif not 0<=now-row["at"]<=1800:return "STALE_PENDING"
     else:
-        with db:db.execute("UPDATE audit_hq_outbox SET state='DELIVERY_UNKNOWN' WHERE at=?",(row["at"],))
+        with db:
+            cur=db.execute("UPDATE audit_hq_outbox SET state='DELIVERY_UNKNOWN' WHERE at=? AND state='READY'",(row["at"],))
+            if cur.rowcount!=1:raise ValueError("OUTBOX_CHANGED")
+            db.execute("INSERT INTO audit_hq_attempts VALUES(?,?)",(row["at"],now))
         c=api.post(row["body"])
         if hq.actor_id(c)!=expected_actor or c.get("body")!=row["body"]:raise ValueError("RECEIPT_MISMATCH")
         cid=hq.bounded(c["id"],1)
