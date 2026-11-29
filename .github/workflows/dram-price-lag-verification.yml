@@ -1,0 +1,26 @@
+name: DRAM historical lag research
+on:
+  pull_request:
+    branches: [verification/memory-peer-evidence-20261129]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Descriptive vintage analysis and prior peer regression
+        run: |
+          export PYTHONPATH="$PWD"
+          python verification/valuation/test_memory_peer_evidence.py -v
+          python verification/valuation/test_dram_price_lag.py -v
+          PYTHONPATH="$PWD:$PWD/verification/valuation" python - <<'PY'
+          import json
+          from test_dram_price_lag import run
+          r=run();b=r["report"]
+          print("DRAM_LAG_RESEARCH "+json.dumps({k:b[k] for k in ("metrics","actual_direction_counts","target_range","monthly_count","state")}|{"sha256":r["sha256"]},sort_keys=True))
+          PY
