@@ -151,7 +151,7 @@ def candidate_reserve(db,*,request_id,department,case_id,event_id,max_micro_usd,
         used=db.execute("SELECT COALESCE(SUM(CASE WHEN state='REPORTED' THEN actual ELSE maximum END),0) FROM candidate_attempt WHERE month=?",(month,)).fetchone()[0]
         dept=db.execute("SELECT COALESCE(SUM(CASE WHEN state='REPORTED' THEN actual ELSE maximum END),0) FROM candidate_attempt WHERE month=? AND department=?",(month,department)).fetchone()[0]
         if used+max_micro_usd>accrual or dept+max_micro_usd>CANDIDATE_DEPARTMENTS[department]:raise ValueError("CANDIDATE_BUDGET_EXCEEDED")
-        db.execute("INSERT INTO candidate_attempt VALUES(?,?,?,?,?,?,?,'RESERVED',NULL,NULL)",(request_id,month,day,utc,department,case_id,event_id,max_micro_usd))
+        db.execute("INSERT INTO candidate_attempt VALUES(?,?,?,?,?,?,?,?,'RESERVED',NULL,NULL)",(request_id,month,day,utc,department,case_id,event_id,max_micro_usd))
         db.commit()
         return {"state":"RESERVED","reserved_micro_usd":max_micro_usd,"external_call_authorized":False,"mode":"SCENARIO","authorized_actual_micro_usd":0}
     except BaseException:
