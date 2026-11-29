@@ -1,0 +1,26 @@
+name: Memory peer evidence research
+on:
+  pull_request:
+    branches: [verification/ds-quarterly-cycle-20261129]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Actual dated source reference arithmetic
+        run: |
+          export PYTHONPATH="$PWD"
+          python verification/valuation/test_ds_quarterly_cycle.py -v
+          python verification/valuation/test_memory_peer_evidence.py -v
+          PYTHONPATH="$PWD:$PWD/verification/valuation" python - <<'PY'
+          import json
+          from test_memory_peer_evidence import run
+          r=run();b=r["report"]
+          print("MEMORY_PEER_EVIDENCE "+json.dumps({"sha256":r["sha256"],"margins":[x["margin_pct"] for x in b["quarterly_profitability"]],"capex_change_pct":[x["ppe_cash_change_pct"] for x in b["within_issuer_capex"]],"inventory":b["inventory"],"state":b["state"]},sort_keys=True))
+          PY
