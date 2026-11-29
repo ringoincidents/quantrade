@@ -112,6 +112,20 @@ def normalize(provider,series,data):
         raise ValueError("EMPTY_OR_DUPLICATE_ROWS")
     return rows
 
+def normalize_raw(provider,series,raw):
+    if provider=="FED_H10":
+        if series!="KRW_USD":raise ValueError("UNSUPPORTED_FX")
+        from official_reference import fx
+        rows=fx(raw)
+    elif provider=="SEC":
+        from official_reference import sec
+        rows=sec(json.loads(raw,parse_float=Decimal),series)
+    else:
+        rows=normalize(provider,series,json.loads(raw))
+    if not rows or len(rows)>10000 or len({(r[0],r[1]) for r in rows})!=len(rows):
+        raise ValueError("EMPTY_OR_DUPLICATE_ROWS")
+    return rows
+
 def ingest(db,provider,series,raw,*,captured_at,rights_ref=None,rights_confirmed=False):
     if rights_confirmed is not True or not isinstance(rights_ref,str) or not rights_ref.strip() or len(rights_ref)>200:
         raise ValueError("RIGHTS_UNCONFIRMED")
@@ -120,8 +134,7 @@ def ingest(db,provider,series,raw,*,captured_at,rights_ref=None,rights_confirmed
     captured=parse_utc(captured_at)
     if captured>datetime.now(timezone.utc).isoformat():
         raise ValueError("FUTURE_CAPTURE")
-    data=json.loads(raw)
-    rows=normalize(provider,series,data)
+    rows=normalize_raw(provider,series,raw)
     digest=hashlib.sha256(raw).hexdigest()
     key=(provider,series,captured,digest)
     with db:
@@ -149,6 +162,6 @@ def observed_snapshot(db,provider,series,asof):
     if hashlib.sha256(raw).hexdigest()!=digest:
         raise ValueError("RAW_HASH_MISMATCH")
     rows=db.execute("SELECT identity,period,value,unit,filing_ref FROM reference_rows WHERE provider=? AND series=? AND captured_at=? AND digest=? ORDER BY identity,period",(provider,series,captured,digest)).fetchall()
-    if set(rows)!=set(normalize(provider,series,json.loads(raw))):
+    if set(rows)!=set(normalize_raw(provider,series,raw)):
         raise ValueError("INDEX_MISMATCH")
     return {"state":"OBSERVED_ONLY","pit_verified":False,"captured_at":captured,"digest":digest,"rows":rows}

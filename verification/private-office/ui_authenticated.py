@@ -12,6 +12,7 @@ import treasury_archive
 import manual_accounting_office
 import bls_archive
 import storage_layout
+import official_archive
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED
@@ -21,10 +22,16 @@ def private(path,label):
     return detail(path,label)
 ui.private=private
 
-def home(space,manual_db=None):
+def home(space,manual_db=None,fx_db=None):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
     # Keep provenance adjacent to the relevant data; only relocate generic settings.
     if space=="field":
+        v="미확보"
+        if fx_db:
+            try:
+                fx=official_archive.read(fx_db,"FED_H10","KRW_USD");v=fx["latest_value"]+" · "+fx["latest_observation"]+" (주간 공개 참고값)"
+            except Exception:v="자료 검증 실패"
+        h=h.replace("<h2>거시경제</h2>","<h2>거시경제</h2><p>원/달러 "+ui.E(v)+"</p>")
         h=h.replace('<p class="muted">실시간 가격 및 위험 모델 미연결</p>', '<p class="muted">실시간 가격 및 위험 모델 미연결</p>'+detail("/market","시장 상황실 · 전체 지표"))
     if space=="office":
         # Do not lead with synthetic NAV in authenticated office.
@@ -101,7 +108,7 @@ class Handler(legacy.Handler):
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
-                return self.workspace_send(200,home(space,self.server.manual_db),"text/html; charset=utf-8")
+                return self.workspace_send(200,home(space,self.server.manual_db,self.server.fx_db),"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
             t,h=fragment(path)
@@ -111,8 +118,8 @@ class Handler(legacy.Handler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads=True
-    def __init__(self,address,auth,manual_db=None):
-        super().__init__(address,Handler);self.auth=auth;self.manual_db=manual_db
+    def __init__(self,address,auth,manual_db=None,fx_db=None):
+        super().__init__(address,Handler);self.auth=auth;self.manual_db=manual_db;self.fx_db=fx_db
 if __name__=="__main__":
     auth=legacy.Auth(os.environ.get("OFFICE_ACCESS_TOKEN",""),os.environ.get("OFFICE_ORIGIN",""))
     print(json.dumps({"mode":"AUTH_PILOT_UI","configuration":"READY" if auth.ready else "LOCKED","configuration_reason":auth.configuration_reason,"private_data":"DISCONNECTED"}),flush=True)
@@ -127,4 +134,6 @@ if __name__=="__main__":
     if manual_db or bls_db or archive_dir:
         storage_layout.validate(manual_db,bls_db,archive_dir)
     if bls_db:legacy.BLS_DATA_CACHE=bls_archive.Cache(bls_db)
-    Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth,manual_db).serve_forever()
+    fx_db=os.environ.get("QT_FX_REFERENCE_DB")
+    if fx_db:storage_layout.validate(manual_db,fx_db,None)
+    Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db).serve_forever()

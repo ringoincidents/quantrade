@@ -95,3 +95,23 @@ jobs:
           private=$(mktemp -d "$RUNNER_TEMP/qt-bls.XXXXXX")
           trap 'rm -rf "$private"' EXIT
           python verification/private-office/bls_archive.py prove --db "$private/reference.sqlite"
+
+  public-fx-roundtrip:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: One official H10 request, reference archive and restore
+        env:
+          PYTHONPATH: verification/private-office:research/market_data_vault
+        run: |
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/qt-fx.XXXXXX")
+          trap 'rm -rf "$private"' EXIT
+          python verification/private-office/official_archive.py --db "$private/reference.sqlite"
