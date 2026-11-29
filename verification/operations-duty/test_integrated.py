@@ -17,7 +17,7 @@ class Integrated(unittest.TestCase):
             # 5-min ticks, close/reopen each invocation (oneshot lifecycle).
             # Fixed observation fixture is explicitly not live data.
             for t in range(start,end+1,300):
-                db=core.open_db(path)
+                db=core.open_db(path,journal_mode='DELETE')
                 try:pub.init(db);pub.tick(db,t,fixture)
                 finally:db.close()
                 if (t-start)%900==0:
