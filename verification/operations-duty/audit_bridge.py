@@ -21,6 +21,11 @@ SCHEMA="""
 CREATE TABLE IF NOT EXISTS audit_hq_outbox(
  at INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, body TEXT NOT NULL,
  state TEXT NOT NULL, comment_id INTEGER);
+CREATE TABLE IF NOT EXISTS audit_hq_attempts(
+ at INTEGER PRIMARY KEY, attempted INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_hq_recovery(
+ at INTEGER PRIMARY KEY,digest TEXT NOT NULL,comment_id INTEGER NOT NULL UNIQUE,
+ actor_id INTEGER NOT NULL,remote_created INTEGER NOT NULL,checked_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_hq_checkpoint(id INTEGER PRIMARY KEY CHECK(id=1),
  at INTEGER NOT NULL,fingerprint TEXT NOT NULL);
 """
@@ -63,15 +68,82 @@ def prepare(db,p,now):
             db.execute("INSERT INTO audit_hq_outbox VALUES(?,?,?,'READY',NULL)",(at,fp,body))
             db.execute("INSERT OR REPLACE INTO audit_hq_checkpoint VALUES(1,?,?)",(at,fp))
     return db.execute("SELECT * FROM audit_hq_outbox WHERE state!='SENT' ORDER BY at LIMIT 1").fetchone()
+def validate_historical(row,source,now):
+    raw=source.execute("SELECT body,digest FROM audits WHERE at=?",(row["at"],)).fetchone()
+    if not raw:raise ValueError("SOURCE_AUDIT_MISSING")
+    payload=audit.verified(raw[0],raw[1])
+    if payload["checked_at"]!=row["at"] or row["at"]>now:raise ValueError("SOURCE_TIME")
+    view=project(payload,row["at"])
+    # Historical v1 projection lacked the detail field. Accept only the
+    # exact legacy projection of a source record that lacked this field.
+    variants=[view]
+    if "hq_delivery_unconfirmed" not in payload:
+        variants.append({k:v for k,v in view.items() if k!="hq_delivery_unconfirmed"})
+    for v in variants:
+        fp=core.digest({k:v[k] for k in ("state","findings","hq_delivery_unconfirmed") if k in v})
+        sha=core.digest(v)
+        if fp==row["fingerprint"] and row["body"]==PREFIX+core.canonical({"digest":sha,"status":v}):return sha
+    raise ValueError("AUDIT_OUTBOX_SOURCE_MISMATCH")
+
+def reconcile(db,source,api,now,expected_actor,at,*,apply=False,expected_comment_id=None,legacy_attempt=None):
+    """Historical audit outbox readback only; no POST. Old rows lack attempt time."""
+    if api.actor()!=expected_actor:raise ValueError("PUBLISHER_IDENTITY")
+    row=db.execute("SELECT * FROM audit_hq_outbox WHERE at=?",(at,)).fetchone()
+    if row is None or row["state"]!="DELIVERY_UNKNOWN" or row["comment_id"] is not None:raise ValueError("UNKNOWN_ROW_REQUIRED")
+    sha=validate_historical(row,source,now)
+    table=db.execute("SELECT 1 FROM sqlite_master WHERE name='audit_hq_attempts' AND type='table'").fetchone()
+    attempt=db.execute("SELECT attempted FROM audit_hq_attempts WHERE at=?",(at,)).fetchone() if table else None
+    # Legacy attempt evidence is never accepted from a bare caller timestamp.
+    lower=attempt[0] if attempt else None
+    result={"state":"ADDITIONAL_EVIDENCE_REQUIRED","digest":sha,"at":at,"attempted":lower,
+            "post_attempted":False,"holdings_acceptance_verified":False,"local_state":"DELIVERY_UNKNOWN"}
+    candidates=[]
+    for c in api.comments():
+        body=c.get("body")
+        if body==row["body"]:candidates.append(c)
+        elif isinstance(body,str) and body.startswith(PREFIX):
+            try:
+                if json.loads(body[len(PREFIX):]).get("digest")==sha:return {**result,"state":"REMOTE_DIGEST_CONFLICT"}
+            except (ValueError,TypeError,AttributeError):pass
+    if len(candidates)!=1:return {**result,"state":"DUPLICATE_REMOTE_AUDIT" if candidates else "NO_REMOTE_MATCH"}
+    c=candidates[0]
+    try:
+        cid=hq.bounded(c["id"],1);created=hq.epoch(c["created_at"])
+        if hq.actor_id(c)!=expected_actor:return {**result,"state":"REMOTE_ACTOR_MISMATCH"}
+        if c["created_at"]!=c["updated_at"] or not at<=created<=now:return {**result,"state":"REMOTE_TIME_OR_EDIT_MISMATCH"}
+    except (KeyError,ValueError,TypeError,OverflowError):return {**result,"state":"REMOTE_METADATA_UNVERIFIED"}
+    result.update(comment_id=cid,remote_created=created)
+    if lower is None:return result
+    if not at<=lower<=created:return {**result,"state":"REMOTE_TIME_OR_EDIT_MISMATCH"}
+    result["state"]="REMOTE_PUBLICATION_VERIFIED"
+    if not apply:return result
+    if type(expected_comment_id) is not int or expected_comment_id!=cid:raise ValueError("REVIEWED_COMMENT_ID_REQUIRED")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        current=db.execute("SELECT * FROM audit_hq_outbox WHERE at=?",(at,)).fetchone()
+        if current is None or tuple(current)!=tuple(row):raise ValueError("OUTBOX_CHANGED")
+        if db.execute("SELECT attempted FROM audit_hq_attempts WHERE at=?",(at,)).fetchone()[0]!=lower:raise ValueError("ATTEMPT_CHANGED")
+        db.execute("INSERT INTO audit_hq_recovery VALUES(?,?,?,?,?,?)",(at,sha,cid,expected_actor,created,now))
+        db.execute("UPDATE audit_hq_outbox SET state='SENT',comment_id=? WHERE at=?",(cid,at))
+        db.commit()
+    except BaseException:db.rollback();raise
+    return {**result,"local_state":"SENT"}
+
 def publish(db,api,expected_actor,now):
     if api.actor()!=expected_actor:raise ValueError("PUBLISHER_IDENTITY")
     row=db.execute("SELECT * FROM audit_hq_outbox WHERE state!='SENT' ORDER BY at LIMIT 1").fetchone()
     if not row:return "NO_CHANGE"
     # Reconcile uncertain delivery even if old. Do not post stale unsent records.
-    matches=[c for c in api.comments() if hq.actor_id(c)==expected_actor and c.get("body")==row["body"]]
+    matches=[c for c in api.comments() if c.get("body")==row["body"]]
     if len(matches)>1:raise ValueError("DUPLICATE_REMOTE_AUDIT")
     if matches:
-        cid=hq.bounded(matches[0]["id"],1)
+        c=matches[0]
+        if hq.actor_id(c)!=expected_actor:raise ValueError("REMOTE_ACTOR_MISMATCH")
+        attempt=db.execute("SELECT attempted FROM audit_hq_attempts WHERE at=?",(row["at"],)).fetchone()
+        if row["state"]=="DELIVERY_UNKNOWN" and not attempt:return "DELIVERY_UNKNOWN"
+        created=hq.epoch(c["created_at"])
+        if c["created_at"]!=c["updated_at"] or not max(row["at"],attempt[0] if attempt else 0)<=created<=now:raise ValueError("REMOTE_TIME_OR_EDIT_MISMATCH")
+        cid=hq.bounded(c["id"],1)
     elif row["state"]=="DELIVERY_UNKNOWN":return "DELIVERY_UNKNOWN"
     elif not 0<=now-row["at"]<=1800:return "STALE_PENDING"
     else:
@@ -83,10 +155,27 @@ def publish(db,api,expected_actor,now):
     return "SENT"
 def main():
     p=argparse.ArgumentParser();p.add_argument("--audit-db",required=True);p.add_argument("--outbox-db",required=True)
-    p.add_argument("action",choices=("prepare","exchange"));p.add_argument("--token-file");p.add_argument("--publisher-id",type=int)
+    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile"));p.add_argument("--token-file");p.add_argument("--publisher-id",type=int)
+    p.add_argument("--at",type=int);p.add_argument("--comment-id",type=int)
     args=p.parse_args();os.umask(0o077)
     src=Path(args.audit_db).resolve(strict=True);dst=Path(args.outbox_db).resolve()
     if src==dst or (dst.exists() and os.path.samefile(src,dst)):raise ValueError("SEPARATE_LEDGER_REQUIRED")
+    if args.action!="prepare" and (os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1" or not args.token_file or not args.publisher_id):raise ValueError("EXCHANGE_DISABLED")
+    if args.action in ("reconcile","apply-reconcile"):
+        if args.at is None:raise ValueError("AT_REQUIRED")
+        apply=args.action=="apply-reconcile"
+        if apply and (os.getenv("QT_HQ_RECOVERY_ENABLED")!="1" or not args.comment_id):raise ValueError("RECOVERY_DISABLED")
+        from contextlib import nullcontext
+        with core.locked(dst) if apply else nullcontext():
+            reader=audit.open_readonly(src);db=audit.open_readonly(dst) if not apply else sqlite3.connect(dst.as_uri()+"?mode=rw",uri=True)
+            db.row_factory=sqlite3.Row
+            try:
+                reader.execute("BEGIN")
+                if apply:init(db)
+                v=reconcile(db,reader,hq.GitHub(local.read_key(args.token_file).decode("ascii")),int(time.time()),args.publisher_id,args.at,apply=apply,expected_comment_id=args.comment_id)
+                print(core.canonical(v))
+            finally:reader.close();db.close()
+        return
     reader=audit.open_readonly(src)
     try:
         r=reader.execute("SELECT body,digest FROM audits ORDER BY at DESC LIMIT 1").fetchone()
