@@ -64,6 +64,8 @@ jobs:
         run: docker build --network none -t qt-office-verify -f verification/private-office/Dockerfile.ui-auth .
       - name: Exercise private storage and auth as the image non-root user
         run: docker run --rm --network none --entrypoint python qt-office-verify -m unittest -v test_manual_office test_manual_journal test_treasury_archive test_ips_diagnostic test_manual_accounting test_bls_archive
+      - name: Isolated synthetic holdout and evaluator permission probe
+        run: docker run --rm --network none --user 0:0 --mount "type=bind,source=$PWD/verification/operations-duty/holdout_isolation_probe.py,target=/probe.py,readonly" --entrypoint python qt-office-verify /probe.py
       - name: Separate private and market mount; recreate container and restore synthetic data
         run: |
           root=$(mktemp -d "$RUNNER_TEMP/qt-restart.XXXXXX")
