@@ -1,0 +1,33 @@
+name: QuanTrade 1.0 integration offline regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'quantrade/**'
+      - 'research/**'
+      - 'verification/**'
+      - 'tests/**'
+      - 'scripts/qt_release_offline.py'
+      - '.github/workflows/qt-release-integration.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [workbench, vault, reference, macro, duty, capabilities, institutional, valuation, counter, office, worker, office-register]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing test dependencies
+        run: python -m pip install requests urllib3
+      - name: Run guarded offline suite
+        run: python scripts/qt_release_offline.py ${{ matrix.suite }}
