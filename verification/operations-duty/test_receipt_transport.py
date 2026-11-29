@@ -1,0 +1,38 @@
+import sqlite3,tempfile,unittest
+from pathlib import Path
+import receipt_transport as r
+import hq_bridge as h
+import duty as core
+import public_duty as public
+from test_public_duty import fixture,at
+class Receipt(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.path=Path(self.tmp.name)/"receipt.sqlite"
+        self.now=at(8);self.k=b"a"*32;self.ack=b"b"*32
+        d=core.open_db(":memory:");public.init(d);h.init(d);public.tick(d,at(7,10),fixture);public.tick(d,self.now,fixture)
+        self.report=h.project(__import__("json").loads(d.execute("SELECT payload FROM public_reports ORDER BY hour DESC LIMIT 1").fetchone()[0]));d.close()
+        self.request=r.envelope(self.report,"a"*32,self.now,self.k)
+    def test_restart_retry_and_same_report_new_envelope(self):
+        db=r.open_store(self.path);v=r.receive(db,self.request,self.k,self.ack,self.now);db.close()
+        db=r.open_store(self.path)
+        try:
+            self.assertEqual(v,r.receive(db,self.request,self.k,self.ack,self.now+1))
+            self.assertFalse(r.verify_receipt(self.request,v,self.ack)["holdings_acceptance_verified"])
+            new=r.envelope(self.report,"b"*32,self.now+301,self.k)
+            r.receive(db,new,self.k,self.ack,self.now+301)
+            self.assertEqual(db.execute("SELECT count(*) FROM public_reports_received").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT count(*) FROM public_receipts").fetchone()[0],2)
+            with self.assertRaises(ValueError):r.receive(db,self.request,self.k,self.ack,self.now+300)
+        finally:db.close()
+    def test_wrong_key_scope_replay_and_receipt(self):
+        db=r.open_store(self.path)
+        try:
+            with self.assertRaises(ValueError):r.receive(db,self.request,b"c"*32,self.ack,self.now)
+            with self.assertRaises(ValueError):r.receive(db,self.request,self.k,self.k,self.now)
+            v=r.receive(db,self.request,self.k,self.ack,self.now)
+            other=r.envelope(self.report,"a"*32,self.now+1,self.k)
+            with self.assertRaisesRegex(ValueError,"REQUEST_ID_CONFLICT"):r.receive(db,other,self.k,self.ack,self.now+1)
+            with self.assertRaises(ValueError):r.verify_receipt(other,v,self.ack)
+            with self.assertRaises(ValueError):r.exchange("http://localhost"+r.PATH,self.request,self.ack)
+            with self.assertRaises(ValueError):r.envelope({**self.report,"private":"x"},"b"*32,self.now,self.k)
+        finally:db.close()
