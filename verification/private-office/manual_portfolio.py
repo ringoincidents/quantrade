@@ -76,9 +76,9 @@ def normalize(document):
 
 def private_path(path):
     require(os.name == "posix", "POSIX_PRIVATE_STORAGE_REQUIRED")
-    path = Path(path).expanduser()
-    require(not path.is_symlink(), "SYMLINK_REJECTED")
-    path = path.resolve()
+    path = Path(path).expanduser().absolute()
+    require(path == path.resolve(), "SYMLINK_REJECTED")
+    require(not any((a/".git").exists() for a in (path,*path.parents)), "REPOSITORY_STORAGE_PROHIBITED")
     require(not path.is_relative_to(ROOT), "REPOSITORY_STORAGE_PROHIBITED")
     parent = path.parent
     require(parent.is_dir() and parent.stat().st_uid == os.getuid() and

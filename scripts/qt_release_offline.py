@@ -63,6 +63,10 @@ def main():
         for p in ("verification/private-office", "research/market_data_vault", "research/qt_mri"):
             sys.path.insert(0, str(ROOT / p))
     restrict_network()
+    if suite in ("institutional", "capabilities"):
+        # These suites contain free-standing pytest functions as well as unittest cases.
+        import pytest
+        raise SystemExit(pytest.main(["-q", str(directory)]))
     tests = unittest.defaultTestLoader.discover(str(directory), pattern="test_*.py")
     result = unittest.TextTestRunner(verbosity=2).run(tests)
     if result.testsRun == 0 or not result.wasSuccessful():

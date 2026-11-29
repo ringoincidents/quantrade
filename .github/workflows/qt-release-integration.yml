@@ -28,6 +28,26 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install existing test dependencies
-        run: python -m pip install requests urllib3
+        run: python -m pip install requests urllib3 pytest
       - name: Run guarded offline suite
         run: python scripts/qt_release_offline.py ${{ matrix.suite }}
+
+  public-treasury-roundtrip:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: One public official Treasury request; private temporary archive and restore
+        env:
+          PYTHONPATH: verification/private-office:research/market_data_vault
+        run: |
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/qt-treasury.XXXXXX")
+          trap 'rm -rf "$private"' EXIT
+          python verification/private-office/treasury_archive.py prove --dir "$private"

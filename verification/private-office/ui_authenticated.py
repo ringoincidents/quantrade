@@ -7,6 +7,7 @@ from urllib.parse import urlsplit,parse_qs,quote
 import server as legacy
 import ui_functional_preview as ui
 import manual_office
+import treasury_archive
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED
@@ -98,5 +99,7 @@ if __name__=="__main__":
         result=legacy.check_link(os.environ.get("OFFICE_BROKER_LINK_KEY",""))
         print(json.dumps({"internal_link":result["state"],"real_data":False}),flush=True)
         print(json.dumps({"research_link":legacy.research_report()["state"]}),flush=True)
+    archive_dir=os.environ.get("QT_TREASURY_ARCHIVE_DIR")
+    if archive_dir:legacy.TREASURY_CACHE=treasury_archive.ArchiveCache(archive_dir)
     manual_db=os.environ.get("QT_MANUAL_PORTFOLIO_DB") if os.environ.get("QT_MANUAL_PORTFOLIO_ENABLED")=="1" else None
     Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth,manual_db).serve_forever()
