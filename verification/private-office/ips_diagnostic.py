@@ -110,3 +110,69 @@ def drawdown_from_marks(performance):
     require(current.is_finite() and -1<=current<=0,"DRAWDOWN_RANGE")
     result=drawdown_stage(int(-current*10000))
     return {**result,"basis":"FLOW_ADJUSTED_SAMPLED_WEALTH","independent_reconciliation":False}
+
+
+def aggregate_exposure(snapshot,orders,*,environment):
+    """Gross long-only reference exposure. Pending sells NEVER create capacity.
+    ETF wrappers count once in allocation; constituents count in look-through.
+    No guessed aggregate stress/correlation model or real risk clearance.
+    """
+    from portfolio_projection import number
+    out={"state":"BLOCKED","mode":"INACTIVE_REFERENCE","risk_clearance":False,"order_authorized":False}
+    if environment!="SCENARIO":return {**out,"reason":"SCENARIO_ONLY"}
+    p=load();limits=p["exposure_bps"]
+    try:
+        nav=number(snapshot["nav_krw"],nonnegative=True);cash=number(snapshot["cash_krw"],nonnegative=True)
+        require(nav>0 and isinstance(orders,list),"NAV_OR_ORDERS")
+        require(snapshot["pending_complete"] is True and snapshot["holdings_complete"] is True,"COVERAGE")
+        values={k:{} for k in ("issuer","sector","theme")}
+        totals={"broad_diversified_etf":Decimal(0),"speculative_total":Decimal(0)}
+        positions={};metadata={};pending_cost=Decimal(0);seen=set()
+        def apply(row,value):
+            asset=row["asset"];kind=row["kind"];cat=row["category"];parts=row["lookthrough"]
+            require(isinstance(asset,str) and asset and kind in ("DIRECT","ETF") and cat in ("core","normal","speculative"),"CLASSIFICATION")
+            require(row["leveraged_inverse"] is False,"LEVERAGED_OR_UNKNOWN")
+            require(isinstance(parts,list) and 0<len(parts)<=1000,"LOOKTHROUGH")
+            identity=tuple(sorted((part["issuer"],part["sector"],tuple(sorted(part["themes"])),part["weight_bps"]) for part in parts))
+            info=(kind,cat,identity)
+            require(asset not in metadata or metadata[asset]==info,"ASSET_MAPPING_CONFLICT")
+            metadata[asset]=info
+            require(sum(bps(q["weight_bps"]) for q in parts)==10000,"LOOKTHROUGH_COVERAGE")
+            require(len({q["issuer"] for q in parts})==len(parts),"LOOKTHROUGH_DUPLICATE")
+            if kind=="DIRECT":require(len(parts)==1,"DIRECT_MAPPING")
+            if kind=="ETF":
+                require(row.get("broad_diversified") is True,"ETF_CLASSIFICATION_UNVERIFIED")
+                totals["broad_diversified_etf"]+=value
+            if cat=="speculative":totals["speculative_total"]+=value
+            positions[asset]=positions.get(asset,Decimal(0))+value
+            for q in parts:
+                v=value*Decimal(q["weight_bps"])/10000
+                require(isinstance(q["themes"],list) and len(q["themes"])==len(set(q["themes"])),"THEMES")
+                for k,names in (("issuer",[q["issuer"]]),("sector",[q["sector"]]),("theme",q["themes"])):
+                    for name in names:
+                        require(isinstance(name,str) and bool(name),"EXPOSURE_ID")
+                        values[k][name]=values[k].get(name,Decimal(0))+v
+        with localcontext(Context(prec=80)):
+            holdings=snapshot["holdings"];require(isinstance(holdings,list),"HOLDINGS")
+            held=Decimal(0)
+            for row in holdings:
+                require(row["asset"] not in seen,"DUPLICATE_HOLDING");seen.add(row["asset"])
+                v=number(row["value_krw"],nonnegative=True);held+=v;apply(row,v)
+            require(cash+held==nav,"NAV_MISMATCH")
+            seen=set()
+            for row in orders:
+                require(isinstance(row["order_id"],str) and row["order_id"] and row["order_id"] not in seen,"DUPLICATE_ORDER");seen.add(row["order_id"])
+                require(row["state"]=="OPEN_VERIFIED" and row["side"] in ("BUY","SELL"),"ORDER_UNKNOWN")
+                if row["side"]=="SELL":continue
+                v=number(row["remaining_notional_krw"],nonnegative=True);cost=number(row["max_cost_krw"],nonnegative=True)
+                require(v>0,"ORDER_VALUE");pending_cost+=v+cost;apply(row,v)
+            require(pending_cost<=cash,"CASH_RESERVATION")
+            exposures={k:{n:str(v*10000/nav) for n,v in sorted(vs.items())} for k,vs in values.items()}
+            breach=[f"{k}:{n}" for k,vs in values.items() for n,v in vs.items() if v*10000>nav*limits[k]]
+            breach.extend(k for k,v in totals.items() if v*10000>nav*limits[k])
+            return {**out,"state":"SCENARIO_EXPOSURE_COMPUTED","reason":None,"breaches":sorted(breach),
+                    "exposures_bps":exposures,"asset_gross_bps":{k:str(v*10000/nav) for k,v in positions.items()},
+                    "cash_after_pending_krw":str(cash-pending_cost),"pending_reserved_krw":str(pending_cost),
+                    "bucket_bps":{k:str(v*10000/nav) for k,v in totals.items()},
+                    "aggregate_stress_verified":False}
+    except (KeyError,TypeError,ValueError,ArithmeticError):return {**out,"reason":"INCOMPLETE_OR_INVALID_EXPOSURE_INPUT"}

@@ -40,3 +40,24 @@ class IPSReferenceTests(unittest.TestCase):
         import performance_view as p
         v=p.evaluate(p.fixture(),currency="KRW",scope="FULL_NAV",flow_coverage_confirmed=True)
         self.assertEqual(ips.drawdown_from_marks(v)["stage"],"NORMAL")
+
+
+    def test_lookthrough_pending_buys_and_sell_no_credit(self):
+        part=lambda issuer,w:{"issuer":issuer,"sector":"TECH","themes":["AI"],"weight_bps":w}
+        direct={"asset":"A","kind":"DIRECT","category":"normal","leveraged_inverse":False,"lookthrough":[part("A",10000)]}
+        etf={"asset":"E","kind":"ETF","category":"normal","leveraged_inverse":False,"broad_diversified":True,"lookthrough":[part("A",5000),part("B",5000)]}
+        snap={"nav_krw":"1000000","cash_krw":"800000","holdings_complete":True,"pending_complete":True,
+              "holdings":[{**direct,"value_krw":"50000"},{**etf,"value_krw":"150000"}]}
+        orders=[{**direct,"order_id":"b1","state":"OPEN_VERIFIED","side":"BUY","remaining_notional_krw":"10000","max_cost_krw":"100"},
+                {**direct,"order_id":"b2","state":"OPEN_VERIFIED","side":"BUY","remaining_notional_krw":"10000","max_cost_krw":"100"},
+                {**direct,"order_id":"s1","state":"OPEN_VERIFIED","side":"SELL","remaining_notional_krw":"50000","max_cost_krw":"100"}]
+        v=ips.aggregate_exposure(snap,orders,environment="SCENARIO")
+        from decimal import Decimal
+        self.assertEqual(Decimal(v["exposures_bps"]["issuer"]["A"]),1450)
+        self.assertEqual(Decimal(v["asset_gross_bps"]["A"]),700)
+        self.assertEqual(Decimal(v["cash_after_pending_krw"]),779800)
+        self.assertIn("issuer:A",v["breaches"]);self.assertIn("theme:AI",v["breaches"])
+        self.assertFalse(v["risk_clearance"])
+        self.assertEqual(ips.aggregate_exposure(snap,orders+[orders[0]],environment="SCENARIO")["state"],"BLOCKED")
+        self.assertEqual(ips.aggregate_exposure({**snap,"pending_complete":False},orders,environment="SCENARIO")["state"],"BLOCKED")
+        self.assertEqual(ips.aggregate_exposure(snap,orders,environment="LIVE")["state"],"BLOCKED")

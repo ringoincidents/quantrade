@@ -79,3 +79,13 @@ class ProjectionTests(unittest.TestCase):
         cache.fail(c)
         self.assertEqual(cache.view(NOW)["state"],"REFRESH_FAILED")
         self.assertFalse(cache.view(NOW)["current_observation"])
+
+
+class AccountScope(unittest.TestCase):
+    def test_mixed_and_duplicate_rejected(self):
+        from portfolio_projection import check_account_scope
+        row={"environment":"MANUAL","account_identity_sha":"a"*64,"identity_reconciled":True}
+        self.assertEqual(check_account_scope([row])["account_count"],1)
+        with self.assertRaises(ValueError):check_account_scope([row,{**row,"environment":"LIVE"}])
+        with self.assertRaises(ValueError):check_account_scope([row,{**row,"account_identity_sha":"b"*64,"environment":"LIVE"}])
+        with self.assertRaises(ValueError):check_account_scope([{**row,"identity_reconciled":False}])

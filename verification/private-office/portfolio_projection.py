@@ -187,3 +187,20 @@ class SnapshotCache:
             return {"state":state,"last_observation":copy.deepcopy(self.last),
                     "current_observation":state=="OBSERVED",
                     "decision_authorized":False,"order_authorized":False}
+
+
+def check_account_scope(records):
+    """Do not combine MANUAL and LIVE or unidentified accounts. Identity
+    aliases must be reconciled outside this projection; no raw broker IDs.
+    """
+    require(isinstance(records,list) and bool(records),"ACCOUNT_SCOPE_MISSING")
+    scopes=set();seen=set()
+    for r in records:
+        env=r.get("environment");identity=r.get("account_identity_sha")
+        require(env in ("LIVE","MANUAL","PAPER","BACKTEST","SCENARIO"),"ENVIRONMENT_UNKNOWN")
+        require(isinstance(identity,str) and re.fullmatch(r"[a-f0-9]{64}",identity) and r.get("identity_reconciled") is True,"ACCOUNT_IDENTITY_UNVERIFIED")
+        require(identity not in seen,"DUPLICATE_ACCOUNT_IDENTITY")
+        seen.add(identity);scopes.add(env)
+    require(len(scopes)==1,"CROSS_ENVIRONMENT")
+    return {"state":"IDENTITY_INPUT_CHECKED","environment":next(iter(scopes)),"account_count":len(seen),
+            "identity_independently_verified":False,"order_authorized":False}
