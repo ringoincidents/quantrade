@@ -1,0 +1,21 @@
+name: DART valuation mapping verification
+on:
+  pull_request:
+    branches: [verification/real-valuation-input-20261129]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline provider and mapping regression
+        run: |
+          export PYTHONPATH="$PWD"
+          python -m unittest discover -s tests/capabilities -p 'test_dart_fundamental_provider.py' -v
+          python verification/valuation/test_public_input_audit.py -v
+          python verification/valuation/test_dart_valuation_mapping.py -v
