@@ -22,6 +22,10 @@ def cycle(root,now,environment,*,loader=None):
     require(environment in ("SCENARIO","PUBLIC_REFERENCE"),"ENVIRONMENT")
     require((environment=="SCENARIO" and loader is not None) or (environment=="PUBLIC_REFERENCE" and loader is None and os.environ.get("QT_STAGE_A_PUBLIC_ENABLED")=="1"),"SOURCE_AUTHORITY")
     # A root is permanently scoped; never mix a fixture with public observations.
+    for name in ("stage.lock","environment","public.sqlite","audit.sqlite","duty.json"):
+        f=root/name
+        if f.exists() or f.is_symlink():
+            st=f.lstat();require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1 and stat.S_IMODE(st.st_mode)==0o600,"STAGE_FILE")
     lockfd=os.open(root/"stage.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     try:
         fcntl.flock(lockfd,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -61,7 +65,13 @@ def main():
     root=root_path(a.root)
     if a.action=="status":
         v=projection.contract.read(root/"duty.json",os.getuid())
-        print(json.dumps({"environment":v["environment"],"freshness":v["freshness_state"],"trade_authorized":False}))
+        ro=audit.open_readonly(root/"audit.sqlite")
+        try:
+            row=ro.execute("SELECT at,body,digest FROM audits ORDER BY at DESC LIMIT 1").fetchone()
+            require(row is not None,"AUDIT_MISSING")
+            av=audit.verified(row[1],row[2]);require(av["checked_at"]==row[0],"AUDIT_TIME")
+        finally:ro.close()
+        print(json.dumps({"environment":v["environment"],"freshness":v["freshness_state"],"audit_state":av["state"],"audit_at":av["checked_at"],"trade_authorized":False}))
     else:
         print(json.dumps(cycle(root,int(time.time()),"PUBLIC_REFERENCE")))
 if __name__=="__main__":main()

@@ -81,3 +81,18 @@ def exchange(url,obj,key,*,context=None):
         require(resp.status==200 and resp.geturl()==url,"HTTP")
         raw=resp.read(MAX+1)
     require(len(raw)<=MAX,"SIZE");receipt=json.loads(raw);require(p.canonical(receipt)==raw,"CANONICAL");return verify_receipt(obj,receipt,key)
+
+HEALTH_PATH="/internal/v1/qt-stage-a-health"
+def health_request(now,nonce,key):
+    require(isinstance(nonce,str) and re.fullmatch(r"[a-f0-9]{32}",nonce),"NONCE")
+    return signed({"schema":"QT_STAGE_A_HEALTH_REQUEST_V1","nonce":nonce,"issued_at":now,"expires_at":now+60},key)
+def health_response(receiver,obj,now):
+    v=verify(obj,receiver.request_key)
+    require(set(v)=={"schema","nonce","issued_at","expires_at"} and v["schema"]=="QT_STAGE_A_HEALTH_REQUEST_V1" and re.fullmatch(r"[a-f0-9]{32}",v["nonce"]) and type(v["issued_at"]) is int and type(v["expires_at"]) is int and v["issued_at"]<=now<v["expires_at"]==v["issued_at"]+60,"HEALTH_REQUEST")
+    p0=receiver.view(now);state=p0["freshness_state"] if p0 else "NOT_RECEIVED"
+    return signed({"schema":"QT_STAGE_A_HEALTH_RECEIPT_V1","nonce":v["nonce"],"request_sha":p.digest(obj),"checked_at":now,"state":state,"generated_at":p0.get("generated_at"),"independent_monitor_verified":False,"trade_authorized":False},receiver.receipt_key)
+def verify_health(obj,receipt,key):
+    v=verify(receipt,key)
+    require(set(v)=={"schema","nonce","request_sha","checked_at","state","generated_at","independent_monitor_verified","trade_authorized"} and v["schema"]=="QT_STAGE_A_HEALTH_RECEIPT_V1" and v["nonce"]==obj["nonce"] and v["request_sha"]==p.digest(obj) and obj["issued_at"]<=v["checked_at"]<obj["expires_at"] and v["state"] in ("RECENT_PROJECTION","STALE","NOT_RECEIVED") and v["independent_monitor_verified"] is False and v["trade_authorized"] is False,"HEALTH_RECEIPT")
+    require((v["generated_at"] is None and v["state"]=="NOT_RECEIVED") or (type(v["generated_at"]) is int and 0<=v["generated_at"]<=v["checked_at"] and v["state"]==("STALE" if v["checked_at"]-v["generated_at"]>3600 else "RECENT_PROJECTION")),"HEALTH_FRESHNESS")
+    return v

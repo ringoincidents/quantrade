@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from runtime.db import Base
 from runtime.organization import ensure_organization,approve_proposal,run_initiative,organization_labs
 from runtime.quantrade_hq_bridge import ingest_quantrade_ceo_proposal,quantrade_ceo_proposal_outcomes,QuanTradeHQBridgeError
-from runtime.models import ExternalProposalReceipt,HoldingsInitiative,HoldingsWorkLedgerEntry,LabMission,LabWork,Artifact
+from runtime.models import ExternalProposalReceipt,HoldingsInitiative,HoldingsWorkLedgerEntry,LabMission,LabWork,Artifact,LabWorkAssignment,LabWorkResult
 from runtime.authority import authority_state,resolve_authority
 from runtime.delivery import ensure_delivery
 from runtime.lab_missions import run_mission,mission_state
@@ -46,7 +46,15 @@ def witness(db,initiative,receipt):
     for entry in db.scalars(select(HoldingsWorkLedgerEntry).where(HoldingsWorkLedgerEntry.initiative_id==initiative.id)).all():
         m=db.get(LabMission,entry.mission_id);s=mission_state(db,lab_id=m.lab_id,mission_id=m.id)
         works=[db.get(LabWork,x.work_id) for x in s["work_links"]]
-        artifacts=[m.final_artifact_id] if m.final_artifact_id else []
+        for w in works:
+            assert db.scalar(select(LabWorkAssignment).where(LabWorkAssignment.lab_id==m.lab_id,LabWorkAssignment.object_type=="work",LabWorkAssignment.object_id==w.id)) is not None
+        artifacts=[]
+        for w in works:
+            for link in db.scalars(select(LabWorkResult).where(LabWorkResult.work_id==w.id,LabWorkResult.result_type=="artifact")).all():
+                item=db.get(Artifact,link.result_id)
+                assert item and hashlib.sha256(item.content.encode()).hexdigest()==item.content_hash
+                artifacts.append(item.id)
+        assert not m.final_artifact_id or m.final_artifact_id in artifacts
         work.append({"mission_id":m.id,"owner":authority_state(db,m)["owner"],"work_ids":[x.id for x in works],"artifact_ids":artifacts,"reviewed":any(x.work_type=="review" and x.status=="completed" for x in works),"completed":m.status=="completed"})
     return {"receipt_id":receipt["receipt_id"],"lab_proposal_id":receipt["lab_proposal_id"],"initiative_id":initiative.id,"work":work}
 def main():

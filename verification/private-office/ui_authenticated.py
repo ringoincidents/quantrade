@@ -113,7 +113,7 @@ class Handler(legacy.Handler):
         self.end_headers()
         if raw:self.wfile.write(raw)
     def do_POST(self):
-        if self.path==stage_a_transport.PATH:
+        if self.path in (stage_a_transport.PATH,stage_a_transport.HEALTH_PATH):
             if not self.preflight():return
             if not self.server.stage_receiver:return self.send(503,b'{"state":"DISABLED"}',"application/json")
             try:
@@ -122,7 +122,8 @@ class Handler(legacy.Handler):
                 if not 0<size<=stage_a_transport.MAX:raise ValueError("SIZE")
                 self.connection.settimeout(8);raw=self.rfile.read(size);obj=json.loads(raw)
                 if len(raw)!=size or public_duty_projection.canonical(obj)!=raw:raise ValueError("BODY")
-                receipt=self.server.stage_receiver.receive(obj,int(__import__('time').time()))
+                now=int(__import__('time').time())
+                receipt=self.server.stage_receiver.receive(obj,now) if self.path==stage_a_transport.PATH else stage_a_transport.health_response(self.server.stage_receiver,obj,now)
                 return self.send(200,public_duty_projection.canonical(receipt),"application/json")
             except (ValueError,KeyError,TypeError,OSError,ArithmeticError,__import__('sqlite3').Error):return self.send(400,b'{"state":"REJECTED"}',"application/json")
         if self.path == "/assets/manual/transactions":
