@@ -54,3 +54,36 @@ Office -> manual portfolio -> input position quantity, average and manual mark w
  
 ## 5. Release gates
 D3 policy activation, lawful data and F08 10 trading sessions, independent security review, actual portfolio and analysis E2E, 24h/72h/7d operation and recoverability, verified spend controls, final Founder approval. Track in integration ledger. No release approval request until all mandatory criteria satisfied. No background development or current new deployment claimed.
+
+## Operational transition supplement — 2026-11-29 (tested f48a66fc2bf6bc1d36bb50292e0494e1bad2a3e1)
+Do not provision new infrastructure or install/activate without explicit scoped approval. Existing Vultr is preferred storage candidate, current Railway has no volumes. Need reliable host encryption-at-rest evidence (provider attestation or encrypted mapped filesystem; permissions alone insufficient). Inspect authorized terminal, no raw secrets or private records:
+```sh
+nproc
+free -m
+df -h / /opt /var/lib
+lsblk -o TYPE,FSTYPE,SIZE,MOUNTPOINTS
+findmnt -no FSTYPE,OPTIONS /var/lib
+git -C /opt/quantrade rev-parse HEAD
+systemctl list-timers --all --no-pager | grep -E 'quantrade|qt-'
+for u in qt-public-duty.timer qt-operations-audit.timer qt-audit-hq-prepare.timer squid.service; do
+  systemctl show "$u" -p ActiveState -p SubState -p UnitFileState --no-pager
+done
+```
+Return metadata only, redact identifying mount names if needed; do not paste keys, environment, account IDs or raw database. Existing units unchanged. Inspect billing via authorized console, CI usage as well. A TLS ingress and authenticated minimum-scope remote service transport must be verified; do not expose SQLite or weaken owner mode to share across hosts.
+
+### Candidate verified storage configuration (not applied)
+Isolated checkout of tested commit, use existing host only after resource, encryption, backup and security approval. Use distinct non-overlapping private directory paths, owner-specific 0700, files 0600. Office manual settings QT_MANUAL_PORTFOLIO_ENABLED=1 and QT_MANUAL_PORTFOLIO_DB only after authorization; QT_BLS_REFERENCE_DB and QT_TREASURY_ARCHIVE_DIR point to approved market directories. Application rejects overlapping directories; does not prove encryption. Existing market duty (qt-duty service) can set QT_PUBLIC_ARCHIVE_ENABLED=1 and QT_PUBLIC_ARCHIVE_ROOT to authorized market-only directory under its StateDirectory; pre-create treasury and bls subdirectories owned by service uid mode 0700. Use same existing UST/BLS schedule and raw payload, no second provider request. Do not give qt-duty access to personal portfolio. If office runs elsewhere or different UID, use reviewed authenticated projection/transport rather than permission relaxation. Market archive read-through transport not implemented across hosts. 
+Image verification commands in .github/workflows/qt-release-integration.yml reproduce no-network Docker and separate container restore. Existing CI proof is synthetic. Actual install needs explicit approved host, ingress, storage and cost, with old image/checkout/units captured before switching; preserve scheduler #148 and squid. Prefer separate verification checkout; no overwrite existing active /opt/quantrade. Disable or revert only the approved new pilot and restore exact previous config if failure, preserve all new data in private backup.
+ 
+### Continuous evidence
+After authorized install and timestamped activation, run existing public duty and independent audit timers; inspect actual source and audit SQLite ledgers. Read-only command:
+```sh
+python verification/operations-duty/elapsed_evidence.py \
+  --source-db /var/lib/qt-public-duty/public.sqlite \
+  --audit-db /var/lib/qt-operations-audit/audit.sqlite \
+  --approved-start-epoch APPROVED_START_UTC_EPOCH
+```
+CLI uses real clock. Start epoch must be separately recorded; no backdating. Requires completed scheduled source slots with archive evidence and handoffs, audit PASS records no gap >20 minutes, elapsed duration. This is limited public-reference pilot evidence, not full 1.0 acceptance. F08 10 trading sessions separate unchanged. User should not confuse previous 11:27 pilot activation with new archive-enabled start.
+ 
+### iPhone acceptance (not yet available)
+After scoped deployment return actual verified URL from authorized deployment. Confirm login, existing navigation, no synthetic NAV, enter disposable non-sensitive test data, verify save/reload, correction conflict, performance blocked when incomplete, no account/order permission, logout and expiry, restart+restore of synthetic data; only after separate private-storage acceptance use personal data. No old URL claimed as new version.
