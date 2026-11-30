@@ -1,7 +1,6 @@
 [Unit]
 Description=QuanTrade Stage A bounded scheduler and HTTPS source (isolated)
 After=network-online.target
-Conflicts=qt-stage-a-cycle.service qt-stage-a-send.service qt-verify-office.service qt-verification-fixture.service
 [Service]
 Type=simple
 User=qt-verify
@@ -10,6 +9,7 @@ WorkingDirectory=/opt/quantrade-verify/current/verification/operations-duty
 EnvironmentFile=/etc/quantrade-verify/stage-a.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStartPre=/usr/bin/python3 -I -B -c "import sys; sys.exit(0 if sys.version_info[:3] == (3,14,4) else 1)"
+ExecStartPre=/bin/sh -c 'for u in qt-stage-a-cycle.service qt-stage-a-send.service qt-verify-office.service qt-verification-fixture.service; do case "$(systemctl is-active "$u")" in inactive|failed|unknown) ;; *) exit 1 ;; esac; done'
 ExecStart=/usr/bin/python3 -B /opt/quantrade-verify/current/verification/operations-duty/stage_a_runtime.py --root /srv/qt-stage-a-verification
 NoNewPrivileges=yes
 ProtectSystem=strict

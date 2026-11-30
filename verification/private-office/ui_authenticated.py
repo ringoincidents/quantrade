@@ -34,6 +34,7 @@ def render_duty(v,space):
     def row(k,x):return '<div class="row"><span>'+e(k)+'</span><strong>'+e(x)+'</strong></div>'
     if "cycle_state" in v:out+=row("검증 수집기",v["cycle_state"])
     if "audit" in v:out+=row("운영 감사",str(v["audit"]["state"])+" / "+str(v["audit"]["at"]))
+    if "hourly" in v:out+=row("시간대 운영 보고",v["hourly"]["state"]+" / "+str(v["hourly"]["hour"]))
     if space=="field":
         names={"UST_PAR_2Y":"미국 2년 국채 (%)","UST_PAR_10Y":"미국 10년 국채 (%)","CUSR0000SA0":"미 CPI 지수","CUSR0000SA0L1E":"미 근원 CPI 지수","CES0000000001":"미 비농업 고용 (천 명)","LNS14000000":"미 실업률 (%)"}
         for sop,x in v["jobs"].items():
@@ -69,7 +70,15 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         h=h.replace("<h2>거시경제</h2>","<h2>거시경제</h2><p>원/달러 "+ui.E(v)+"</p>")
         h=h.replace('<p class="muted">실시간 가격 및 위험 모델 미연결</p>', '<p class="muted">실시간 가격 및 위험 모델 미연결</p>'+detail("/market","시장 상황실 · 전체 지표"))
     if stage_pull and space=="office":
-        h=h.replace("<h2>자산 현황</h2>","<h2>자산 현황 · 합성 전용</h2><p>검증 기준자본 5,000,000원 · 실계좌 미연결</p>")
+        import performance_view as perf
+        from decimal import Decimal
+        marks=perf.fixture()
+        for m in marks:
+            for k in ("nav_before_flow","external_flow","nav_after_flow"):m[k]=str(Decimal(m[k])*5)
+        v=perf.evaluate(marks,currency="KRW",scope="FULL_NAV",flow_coverage_confirmed=True)
+        start=h.index("<h2>자산 현황</h2>");end=h.index("</section>",start)
+        content='<h2>자산 현황 · 합성 전용</h2><p class="notice">기초 5,000,000원 · 기존 합성 표본을 5배 환산 · 실제 계좌 아님</p><div class="metric">'+ui.E(ui.amount(v["closing_nav"]))+'</div><p>투자 손익 '+ui.E(ui.amount(v["investment_pnl"]))+'</p>'+ui.asset_chart(v)+'<p>TWR '+ui.E(ui.pct(v["twr_fraction"]))+' · 표본 MDD '+ui.E(ui.pct(v["sampled_max_drawdown_fraction"]))+'</p>'+detail("/performance","기존 별도 합성 성과 표본")
+        h=h[:start]+content+h[end:]
     if space=="office" and not stage_pull:
         # Do not lead with synthetic NAV in authenticated office.
         start=h.index('<h2>자산 현황</h2>')+len('<h2>자산 현황</h2>')
@@ -89,6 +98,9 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
     if duty_view is not None and space=="lab":
         rows=duty_view.get("research")
         content='<p class="notice">실제 연구 원장 미연결 · 운영 승격 미승인</p>' if rows is None else '<p class="muted">합성 연구 원장 · '+ui.E(duty_view["freshness_state"])+'</p>'
+        if stage_pull and duty_view.get("research_status"):
+            rs=duty_view["research_status"];content+='<p class="notice">공개 연구 PR 상태 · '+ui.E(rs["state"])+' · 전략 실증률 또는 승격 아님</p>'
+            for x in rs["prs"]:content+='<div class="row"><span>PR #'+ui.E(x["number"])+'<small>'+ui.E(x["updated_at"])+'</small></span><strong>'+ui.E(x["state"])+'</strong></div>'
         if rows is not None:
             for x in rows:
                 content+='<div class="row"><span>'+ui.E(x["id"])+'<small>'+ui.E(x["deadline"])+'</small></span><strong>'+ui.E(x["state"])+'</strong></div><p>실험 '+ui.E(str(x["trials"]))+' · 파생 '+ui.E(x["derivative_count"])+' · 승격 미승인</p>'
@@ -130,6 +142,7 @@ class Handler(legacy.Handler):
         self.end_headers()
         if raw:self.wfile.write(raw)
     def do_POST(self):
+        if self.server.stage_source and self.path not in ("/login","/logout"):return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
         if self.path in (stage_a_transport.PATH,stage_a_transport.HEALTH_PATH):
             if not self.preflight():return
             if not self.server.stage_receiver:return self.send(503,b'{"state":"DISABLED"}',"application/json")
@@ -150,7 +163,7 @@ class Handler(legacy.Handler):
         return super().do_POST()
     def do_GET(self):
         u=urlsplit(self.path)
-        if self.server.stage_source and (u.path.startswith("/api/") or u.path=="/legacy" or u.path.startswith("/assets/manual")):
+        if self.server.stage_source and u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/login","/health"):
             return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
         if u.path == "/assets/manual/performance" and not u.query:
             return manual_accounting_office.get(self)
@@ -237,5 +250,7 @@ if __name__=="__main__":
         receiver=stage_a_transport.Receiver(os.environ["QT_STAGE_A_RECEIPT_DB"],stage_a_transport.read_key(os.environ["QT_STAGE_A_REQUEST_KEY_FILE"]),stage_a_transport.read_key(os.environ["QT_STAGE_A_RECEIPT_KEY_FILE"]),os.environ["QT_STAGE_A_ENV"])
     source=None
     if pull_enabled:
-        source=stage_a_pull.Client(os.environ["QT_STAGE_A_SOURCE_URL"],os.environ["QT_STAGE_A_SOURCE_CA"],os.environ["QT_STAGE_A_PULL_REQUEST_KEY"].encode("ascii"),os.environ["QT_STAGE_A_PULL_RECEIPT_KEY"].encode("ascii"),os.environ["QT_STAGE_A_ENV"])
+        from functools import partial
+        call=partial(stage_a_pull.https_call,client_cert=os.environ["QT_STAGE_A_CLIENT_CERT"],client_key=os.environ["QT_STAGE_A_CLIENT_KEY"])
+        source=stage_a_pull.Client(os.environ["QT_STAGE_A_SOURCE_URL"],os.environ["QT_STAGE_A_SOURCE_CA"],os.environ["QT_STAGE_A_PULL_REQUEST_KEY"].encode("ascii"),os.environ["QT_STAGE_A_PULL_RECEIPT_KEY"].encode("ascii"),os.environ["QT_STAGE_A_ENV"],call=call)
     Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid,stage_receiver=receiver,stage_source=source).serve_forever()
