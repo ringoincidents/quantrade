@@ -8,7 +8,8 @@ Group=qt-verify
 WorkingDirectory=/opt/quantrade-verify/current/verification/operations-duty
 EnvironmentFile=/etc/quantrade-verify/stage-a.env
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3.12 -B /opt/quantrade-verify/current/verification/operations-duty/stage_a_send.py --projection /srv/qt-stage-a-verification/duty.json --uid ${QT_STAGE_A_UID} --url ${QT_STAGE_A_RECEIVER_URL} --request-key-file /srv/qt-stage-a-verification/request.key --receipt-key-file /srv/qt-stage-a-verification/receipt.key --receipt-path ${QT_STAGE_A_INTENT_PATH}
+ExecStartPre=/usr/bin/python3 -I -B -c "import sys; sys.exit(0 if sys.version_info[:3] == (3,14,4) else 1)"
+ExecStart=/usr/bin/python3 -B /opt/quantrade-verify/current/verification/operations-duty/stage_a_send.py --projection /srv/qt-stage-a-verification/duty.json --uid ${QT_STAGE_A_UID} --url ${QT_STAGE_A_RECEIVER_URL} --request-key-file /srv/qt-stage-a-verification/request.key --receipt-key-file /srv/qt-stage-a-verification/receipt.key --receipt-path ${QT_STAGE_A_INTENT_PATH}
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

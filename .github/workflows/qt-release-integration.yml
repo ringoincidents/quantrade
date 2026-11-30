@@ -32,6 +32,27 @@ jobs:
       - name: Run guarded offline suite
         run: python scripts/qt_release_offline.py ${{ matrix.suite }}
 
+  stage-a-python314:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [duty, office]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.4'
+      - name: Verify exact runtime and stdlib dependencies
+        run: |
+          python -I -B -c 'import sys,ssl,sqlite3,fcntl,zoneinfo,xml.etree.ElementTree; assert sys.version_info[:3]==(3,14,4); zoneinfo.ZoneInfo("Asia/Seoul"); zoneinfo.ZoneInfo("America/New_York"); print(sys.version,ssl.OPENSSL_VERSION,sqlite3.sqlite_version)'
+      - name: Test Stage A without third-party installation
+        run: python -B scripts/qt_release_offline.py ${{ matrix.suite }}
+
   public-treasury-roundtrip:
     if: github.head_ref == 'integration/quantrade-1.0-20261129'
     runs-on: ubuntu-latest

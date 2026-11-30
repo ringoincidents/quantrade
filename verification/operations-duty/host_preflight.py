@@ -13,7 +13,7 @@ def evaluate(*,available_mib,free_mib,cpu_count,python_version,existing_active,v
     if available_mib<EXISTING_CAP_MIB+VERIFY_CAP_MIB+RESERVE_MIB:reasons.append("MEMORY_CONCURRENCY")
     if free_mib<(MIN_FREE_GIB+1)*1024:reasons.append("DISK_RESERVE")
     if cpu_count<1:reasons.append("CPU_UNKNOWN")
-    if tuple(python_version)!=(3,12):reasons.append("PYTHON_BASELINE_MISMATCH")
+    if not (tuple(python_version[:2])==(3,12) or tuple(python_version)==(3,14,4)):reasons.append("PYTHON_BASELINE_MISMATCH")
     if existing_active is not True:reasons.append("EXISTING_SERVICE_HEALTH_UNKNOWN")
     if verify_active is not False:reasons.append("VERIFY_ALREADY_ACTIVE_OR_UNKNOWN")
     return {"state":"BLOCKED" if reasons else "RESOURCE_PREFLIGHT_ONLY","reasons":reasons,
@@ -27,7 +27,7 @@ def observed(path):
         k,_,v=line.partition(":")
         if k=="MemAvailable":fields[k]=int(v.split()[0])//1024
     return {"available_mib":fields["MemAvailable"],"free_mib":shutil.disk_usage(path).free//MIB,"cpu_count":os.cpu_count() or 0,
-            "python_version":list(sys.version_info[:2])}
+            "python_version":list(sys.version_info[:3])}
 def main():
     p=argparse.ArgumentParser();p.add_argument("--path",default="/")
     a=p.parse_args()

@@ -8,7 +8,8 @@ Group=qt-verify
 WorkingDirectory=/opt/quantrade-verify/current/verification/operations-duty
 EnvironmentFile=/etc/quantrade-verify/stage-a.env
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3.12 -B /opt/quantrade-verify/current/verification/operations-duty/stage_a_cycle.py --root /srv/qt-stage-a-verification tick
+ExecStartPre=/usr/bin/python3 -I -B -c "import sys; sys.exit(0 if sys.version_info[:3] == (3,14,4) else 1)"
+ExecStart=/usr/bin/python3 -B /opt/quantrade-verify/current/verification/operations-duty/stage_a_cycle.py --root /srv/qt-stage-a-verification tick
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

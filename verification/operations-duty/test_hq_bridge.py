@@ -43,6 +43,14 @@ class Bridge(unittest.TestCase):
         self.api.rows=[]
         self.assertEqual(h.publish(self.db,self.api,self.now,77),"DELIVERY_UNKNOWN")
         self.assertEqual(self.api.calls,1)
+    def test_historical_unknown_blocks_newer_post(self):
+        self.api.fail=True
+        with self.assertRaises(TimeoutError):h.publish(self.db,self.api,self.now,77)
+        self.api.rows=[]
+        self.api.fail=False
+        public.tick(self.db,self.now+3600,fixture)
+        self.assertEqual(h.publish(self.db,self.api,self.now+3600,77),"DELIVERY_UNKNOWN")
+        self.assertEqual(self.api.calls,1)
     def test_wrong_identity(self):
         with self.assertRaisesRegex(ValueError,"PUBLISHER_IDENTITY"):h.publish(self.db,self.api,self.now,88)
     def test_valid_proposal_never_executes(self):

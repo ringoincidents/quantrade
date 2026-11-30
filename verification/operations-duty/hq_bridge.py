@@ -188,6 +188,8 @@ def publish(db,api,now,expected_actor):
     row=prepare(db)
     if now<row["hour"] or now-row["hour"]>=7200:raise ValueError("STALE_REPORT")
     if api.actor()!=expected_actor:raise ValueError("PUBLISHER_IDENTITY")
+    if db.execute("SELECT 1 FROM hq_outbox WHERE state='DELIVERY_UNKNOWN' AND digest<>? LIMIT 1",(row["digest"],)).fetchone():
+        return "DELIVERY_UNKNOWN"  # A historical uncertainty blocks a newer POST.
     if row["state"]=="SENT":return "SENT"
     if row["state"]=="DELIVERY_UNKNOWN":
         ev=reconcile(db,row["digest"],api,now,expected_actor)
