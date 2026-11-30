@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUITES = {
     "workbench": "tests/workbench",
     "vault": "research/market_data_vault",
+    "sec": "research/market_data_vault",
     "reference": "research/decision_review",
     "macro": "research/qt_mri",
     "duty": "verification/operations-duty",
@@ -68,7 +69,9 @@ def main():
         # These suites contain free-standing pytest functions as well as unittest cases.
         import pytest
         raise SystemExit(pytest.main(["-q", str(directory)]))
-    if suite == "office-public":
+    if suite == "sec":
+        tests = unittest.defaultTestLoader.discover(str(directory), pattern="test_sec_edgar.py")
+    elif suite == "office-public":
         # Explicit boundary: broker test remains in full office suite with pinned dependency.
         tests = unittest.TestSuite()
         for path in sorted(directory.glob("test_*.py")):

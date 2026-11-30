@@ -123,3 +123,15 @@ class SecTests(unittest.TestCase):
         with patch.dict(os.environ, {"QT_SEC_CONTACT_EMAIL":""}), patch("sec_edgar.Transport") as t:
             with self.assertRaises(Blocked):collect(CIK,ACC,"fixture-only")
             t.assert_not_called()
+
+    def test_approval_is_consumed_even_on_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.dict(os.environ, {"QT_SEC_CONTACT_EMAIL":"fixture@example.invalid"}), \
+                 patch("sec_edgar.ROOT",Path(d)), patch("sec_edgar.Transport") as factory:
+                factory.return_value.get.side_effect=Blocked("SEC_HTTP_STOP")
+                with self.assertRaisesRegex(Blocked,"SEC_HTTP_STOP"):
+                    collect(CIK,ACC,"fixture-once")
+                with self.assertRaisesRegex(Blocked,"SEC_APPROVAL_ALREADY_ATTEMPTED"):
+                    collect(CIK,ACC,"fixture-once")
+                self.assertEqual(factory.call_count,1)
+                self.assertEqual(factory.return_value.get.call_count,1)

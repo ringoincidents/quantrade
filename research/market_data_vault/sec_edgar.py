@@ -14,7 +14,7 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 
 from official_reference import SEC_RIGHTS, sec
 from reference_store import open_private, ingest, observed_snapshot, MAX_BODY
-from private_backup import private_dir, write_new
+from private_backup import private_dir, write_new, sync_dir
 from quantrade.capabilities.sec_valuation_inputs import build_handoff
 
 ROOT = Path("/srv/qt-stage-a-verification/sec-edgar")
@@ -116,6 +116,16 @@ def collect(cik, acc, approval_ref):
     require(re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", approval_ref), "SEC_APPROVAL_REF_REQUIRED")
     fd = locked(ROOT)
     try:
+        # Consume the approval once, before the first request. Failure/crash remains
+        # an attempt; no automatic repeat. All references share the same host lock.
+        attempt = ROOT / ("attempt-" + hashlib.sha256(approval_ref.encode()).hexdigest() + ".json")
+        try:
+            write_new(attempt, json.dumps({"cik":cik,"accession":acc,
+                "state":"ATTEMPT_RESERVED","reserved_at":datetime.now(timezone.utc).isoformat()},
+                sort_keys=True, separators=(",", ":")).encode())
+            sync_dir(ROOT)
+        except FileExistsError:
+            raise Blocked("SEC_APPROVAL_ALREADY_ATTEMPTED") from None
         transport = Transport()
         su = transport.get("https://data.sec.gov/submissions/CIK" + cik + ".json")
         st = datetime.now(timezone.utc).isoformat()
@@ -151,6 +161,7 @@ def collect(cik, acc, approval_ref):
         raw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
         m = hashlib.sha256(raw).hexdigest()
         write_new(ROOT / (m + ".json"), raw)
+        sync_dir(ROOT)
         return m
     finally:
         os.close(fd)
