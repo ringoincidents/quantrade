@@ -34,7 +34,7 @@ jobs:
 
   stage-a-python314:
     if: github.head_ref == 'integration/quantrade-1.0-20261129'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false
