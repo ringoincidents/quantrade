@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS hq_delivery_events(
 CREATE TABLE IF NOT EXISTS hq_recovery_receipts(
  digest TEXT PRIMARY KEY,comment_id INTEGER NOT NULL UNIQUE,actor_id INTEGER NOT NULL,
  remote_created INTEGER NOT NULL,checked_at INTEGER NOT NULL,previous_attempt INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS hq_continuation(
+ digest TEXT PRIMARY KEY, hour INTEGER NOT NULL, attempted INTEGER NOT NULL,
+ approval_ref TEXT NOT NULL UNIQUE, approved_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS hq_proposals(
  comment_id INTEGER PRIMARY KEY, actor_id INTEGER NOT NULL, report_digest TEXT NOT NULL,
  sop TEXT NOT NULL, created INTEGER NOT NULL, state TEXT NOT NULL);
@@ -173,6 +176,28 @@ def reconcile(db,sha,api,now,expected_actor,*,apply=False,expected_comment_id=No
         db.rollback();raise
     return {**result,"local_state":"SENT","recovery_recorded":True}
 
+def approve_continuation(db,sha,approval_ref,now):
+    """Preserve original uncertainty; permit only subsequent hours after explicit approval."""
+    if not re.fullmatch(r"[a-f0-9]{64}",sha or "") or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}",approval_ref or ""):
+        raise ValueError("CONTINUATION_APPROVAL")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        row=db.execute("SELECT * FROM hq_outbox WHERE digest=?",(sha,)).fetchone()
+        if not row or row["state"]!="DELIVERY_UNKNOWN" or row["comment_id"] is not None:
+            raise ValueError("UNKNOWN_ROW_REQUIRED")
+        validate_outbox(db,row,now)
+        attempt=bounded(row["attempted"],row["hour"],now)
+        if now<row["hour"]+7200:raise ValueError("REPORT_NOT_EXPIRED")
+        old=db.execute("SELECT hour,attempted,approval_ref FROM hq_continuation WHERE digest=?",(sha,)).fetchone()
+        if old:
+            if tuple(old)!=(row["hour"],attempt,approval_ref):raise ValueError("APPROVAL_CONFLICT")
+        else:
+            db.execute("INSERT INTO hq_continuation VALUES(?,?,?,?,?)",(sha,row["hour"],attempt,approval_ref,now))
+            record_delivery(db,sha,now,"FUTURE_CONTINUATION_APPROVED")
+        db.commit()
+    except BaseException:
+        db.rollback();raise
+    return {"state":"FUTURE_CONTINUATION_APPROVED","digest":sha,"original_state":"DELIVERY_UNKNOWN","post_attempted":False,"defect_closed":False}
 def failure_code(exc):
     from urllib.error import HTTPError,URLError
     if isinstance(exc,HTTPError):
@@ -188,8 +213,11 @@ def publish(db,api,now,expected_actor):
     row=prepare(db)
     if now<row["hour"] or now-row["hour"]>=7200:raise ValueError("STALE_REPORT")
     if api.actor()!=expected_actor:raise ValueError("PUBLISHER_IDENTITY")
-    if db.execute("SELECT 1 FROM hq_outbox WHERE state='DELIVERY_UNKNOWN' AND digest<>? LIMIT 1",(row["digest"],)).fetchone():
-        return "DELIVERY_UNKNOWN"  # A historical uncertainty blocks a newer POST.
+    if db.execute("""SELECT 1 FROM hq_outbox o WHERE o.state='DELIVERY_UNKNOWN' AND o.digest<>?
+       AND NOT EXISTS (SELECT 1 FROM hq_continuation c WHERE c.digest=o.digest
+       AND c.hour=o.hour AND c.attempted=o.attempted AND c.hour<? AND c.approved_at<=?) LIMIT 1""",
+       (row["digest"],row["hour"],now)).fetchone():
+        return "DELIVERY_UNKNOWN"
     if row["state"]=="SENT":return "SENT"
     if row["state"]=="DELIVERY_UNKNOWN":
         ev=reconcile(db,row["digest"],api,now,expected_actor)
@@ -248,9 +276,9 @@ def ingest(db,comments,now,authorized_actor):
     return counts
 def main():
     p=argparse.ArgumentParser();p.add_argument("--db",required=True)
-    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile"))
+    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile","approve-continuation"))
     p.add_argument("--token-file");p.add_argument("--publisher-id",type=int);p.add_argument("--commander-id",type=int)
-    p.add_argument("--digest");p.add_argument("--comment-id",type=int)
+    p.add_argument("--digest");p.add_argument("--comment-id",type=int);p.add_argument("--approval-ref")
     a=p.parse_args();os.umask(0o077);path=Path(a.db)
     if not path.is_file():raise ValueError("EXISTING_PUBLIC_DB_REQUIRED")
     if a.action=="reconcile":
@@ -266,11 +294,14 @@ def main():
     if a.action=="apply-reconcile":
         if os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1" or os.getenv("QT_HQ_RECOVERY_ENABLED")!="1":raise ValueError("RECOVERY_DISABLED")
         if not a.digest or not a.comment_id or not a.token_file or not a.publisher_id:p.error("reviewed digest, comment, identity and key required")
+    if a.action=="approve-continuation" and (os.getenv("QT_HQ_CONTINUATION_ENABLED")!="1" or not a.digest or not a.approval_ref):raise ValueError("CONTINUATION_DISABLED")
     if a.action=="exchange" and os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1":raise ValueError("EXCHANGE_DISABLED")
     with core.locked(path):
         db=core.open_db(path,journal_mode='DELETE');public.init(db);init(db)
         try:
             if a.action=="prepare":print(prepare(db)["body"]);return
+            if a.action=="approve-continuation":
+                print(core.canonical(approve_continuation(db,a.digest,a.approval_ref,int(time.time()))));return
             if a.action=="apply-reconcile":
                 if os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1" or os.getenv("QT_HQ_RECOVERY_ENABLED")!="1":raise ValueError("RECOVERY_DISABLED")
                 if not a.digest or not a.comment_id or not a.token_file or not a.publisher_id:p.error("reviewed digest, comment, identity and key required")

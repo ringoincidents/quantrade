@@ -17,6 +17,7 @@ SUITES = {
     "valuation": "verification/valuation",
     "counter": "verification/counter-review",
     "office": "verification/private-office",
+    "office-public": "verification/private-office",
     "worker": "verification/fundamental-case",
     "office-register": "verification/office-preview",
 }
@@ -59,7 +60,7 @@ def main():
     suite = sys.argv[1]
     directory = ROOT / SUITES[suite]
     sys.path.insert(0, str(ROOT))
-    if suite in ("office", "worker"):
+    if suite in ("office", "office-public", "worker"):
         for p in ("verification/private-office", "verification/operations-duty", "research/market_data_vault", "research/qt_mri"):
             sys.path.insert(0, str(ROOT / p))
     restrict_network()
@@ -67,7 +68,14 @@ def main():
         # These suites contain free-standing pytest functions as well as unittest cases.
         import pytest
         raise SystemExit(pytest.main(["-q", str(directory)]))
-    tests = unittest.defaultTestLoader.discover(str(directory), pattern="test_*.py")
+    if suite == "office-public":
+        # Explicit boundary: broker test remains in full office suite with pinned dependency.
+        tests = unittest.TestSuite()
+        for path in sorted(directory.glob("test_*.py")):
+            if path.name != "test_broker_reader.py":
+                tests.addTests(unittest.defaultTestLoader.discover(str(directory), pattern=path.name))
+    else:
+        tests = unittest.defaultTestLoader.discover(str(directory), pattern="test_*.py")
     result = unittest.TextTestRunner(verbosity=2).run(tests)
     if result.testsRun == 0 or not result.wasSuccessful():
         raise SystemExit(1)

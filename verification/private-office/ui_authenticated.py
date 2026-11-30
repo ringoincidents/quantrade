@@ -15,6 +15,7 @@ import storage_layout
 import official_archive
 import public_duty_projection
 import stage_a_transport
+import stage_a_pull
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED
@@ -31,12 +32,24 @@ def render_duty(v,space):
     at=__import__("datetime").datetime.fromtimestamp(v["generated_at"],__import__("datetime").timezone.utc).isoformat()
     out='<p class="muted">'+e(mode+" · "+at+" · "+v["freshness_state"])+'</p>'
     def row(k,x):return '<div class="row"><span>'+e(k)+'</span><strong>'+e(x)+'</strong></div>'
+    if "cycle_state" in v:out+=row("검증 수집기",v["cycle_state"])
+    if "audit" in v:out+=row("운영 감사",str(v["audit"]["state"])+" / "+str(v["audit"]["at"]))
     if space=="field":
         names={"UST_PAR_2Y":"미국 2년 국채 (%)","UST_PAR_10Y":"미국 10년 국채 (%)","CUSR0000SA0":"미 CPI 지수","CUSR0000SA0L1E":"미 근원 CPI 지수","CES0000000001":"미 비농업 고용 (천 명)","LNS14000000":"미 실업률 (%)"}
         for sop,x in v["jobs"].items():
             out+=row("국채" if sop=="UST_PAR" else "미국 물가·고용",x["state"]+" / "+x["archive"])
             if v["freshness_state"]=="STALE":out+='<p class="notice">오래된 업무 원장 · 최신 시장 판단 불가</p>'
             for k,value in x["values"].items():out+=row(names[k]+" · "+value["date"],value["value"])
+        rates=v["jobs"]["UST_PAR"]["values"]
+        if len(rates)==2:
+            from decimal import Decimal
+            spread=(Decimal(rates["UST_PAR_10Y"]["value"])-Decimal(rates["UST_PAR_2Y"]["value"]))*100
+            out+=row("10년-2년 국채 스프레드 (bp)",str(spread))
+        if "calendar" in v:
+            c=v["calendar"];out+=row("BLS 공식 일정",c["state"]+" / "+str(c["checked_at"]))
+            if c["checked_at"] is not None and v["generated_at"]-c["checked_at"]>86400:out+='<p class="notice">일정 갱신 지연</p>'
+            for event in c["events"]:out+=row(event["at_kst"],event["summary"])
+            if c["truncated"]:out+='<p class="notice">일부 일정만 표시</p>'
     else:
         out+=row("HQ 전달 불확실 (공개 원장)",v["hq_unknown"] if v["hq_unknown"] is not None else "미확인")
         for k,p in v["periods"].items():
@@ -44,7 +57,7 @@ def render_duty(v,space):
         out+='<p class="notice">Holdings 실제 인수 및 독립 감사와 별도입니다.</p>'
     return out
 
-def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None):
+def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,stage_pull=False):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
     # Keep provenance adjacent to the relevant data; only relocate generic settings.
     if space=="field":
@@ -55,7 +68,9 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None):
             except Exception:v="자료 검증 실패"
         h=h.replace("<h2>거시경제</h2>","<h2>거시경제</h2><p>원/달러 "+ui.E(v)+"</p>")
         h=h.replace('<p class="muted">실시간 가격 및 위험 모델 미연결</p>', '<p class="muted">실시간 가격 및 위험 모델 미연결</p>'+detail("/market","시장 상황실 · 전체 지표"))
-    if space=="office":
+    if stage_pull and space=="office":
+        h=h.replace("<h2>자산 현황</h2>","<h2>자산 현황 · 합성 전용</h2><p>검증 기준자본 5,000,000원 · 실계좌 미연결</p>")
+    if space=="office" and not stage_pull:
         # Do not lead with synthetic NAV in authenticated office.
         start=h.index('<h2>자산 현황</h2>')+len('<h2>자산 현황</h2>')
         end=h.index('</section>',start)
@@ -69,6 +84,8 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None):
         content+='<a class="item" href="/assets/manual">수동 포트폴리오 ›</a><a class="item" href="/assets/manual/transactions">거래 원장 ›</a><a class="item" href="/assets/manual/performance">성과 대조 ›</a>'+detail("/performance","성과 실험","합성 검증")
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
+    if stage_pull and space=="field":
+        h=h.replace("<h2>경제 일정</h2>","<h2>경제 일정 (기존 참고 스냅샷)</h2><p class=\"notice\">실제 갱신 상태는 아래 공개 업무 원장 참조</p>")
     if duty_view is not None and space=="lab":
         rows=duty_view.get("research")
         content='<p class="notice">실제 연구 원장 미연결 · 운영 승격 미승인</p>' if rows is None else '<p class="muted">합성 연구 원장 · '+ui.E(duty_view["freshness_state"])+'</p>'
@@ -133,6 +150,8 @@ class Handler(legacy.Handler):
         return super().do_POST()
     def do_GET(self):
         u=urlsplit(self.path)
+        if self.server.stage_source and (u.path.startswith("/api/") or u.path=="/legacy" or u.path.startswith("/assets/manual")):
+            return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
         if u.path == "/assets/manual/performance" and not u.query:
             return manual_accounting_office.get(self)
         if u.path == "/assets/manual/transactions" and not u.query:
@@ -153,22 +172,29 @@ class Handler(legacy.Handler):
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
-                return self.workspace_send(200,home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked(),self.server.duty_view()),"text/html; charset=utf-8")
+                return self.workspace_send(200,home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked(),self.server.duty_view(),bool(self.server.stage_source)),"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
-            t,h=fragment(path)
+            if self.server.stage_source and path in PROTECTED:
+                t,h="공개 업무 원장",render_duty(self.server.duty_view(),"field" if path.startswith("/market") else "office")
+            else:t,h=fragment(path)
             return self.workspace_send(200,json.dumps({"title":t,"html":h},ensure_ascii=False),"application/json")
         except (ValueError,KeyError):self.send(404,b"Not found","text/plain")
         except Exception:self.send(503,b"Preview unavailable","text/plain")
 
 class Server(ThreadingHTTPServer):
     daemon_threads=True
-    def __init__(self,address,auth,manual_db=None,fx_db=None,*,private_gate=None,require_encrypted=False,projection_file=None,projection_uid=None,stage_receiver=None):
+    def __init__(self,address,auth,manual_db=None,fx_db=None,*,private_gate=None,require_encrypted=False,projection_file=None,projection_uid=None,stage_receiver=None,stage_source=None):
         super().__init__(address,Handler);self.auth=auth;self.manual_db=manual_db;self.fx_db=fx_db
         self.private_gate=private_gate;self.require_encrypted=require_encrypted
         self.projection_file=projection_file;self.projection_uid=projection_uid;self.stage_receiver=stage_receiver
+        self.stage_source=stage_source
+        if stage_source and (stage_receiver or manual_db or fx_db or projection_file):raise ValueError("STAGE_A_SOURCE_SCOPE")
         if stage_receiver and manual_db:raise ValueError('STAGE_A_PRIVATE_DATA_PROHIBITED')
     def duty_view(self):
+        if self.stage_source:
+            try:return self.stage_source.view(int(__import__("time").time()))
+            except (ValueError,OSError,KeyError,TypeError,ArithmeticError,__import__("sqlite3").Error):return {}
         if self.stage_receiver:
             try:return self.stage_receiver.view(int(__import__('time').time()))
             except (ValueError,OSError,KeyError,TypeError,ArithmeticError,__import__('sqlite3').Error):return {}
@@ -184,7 +210,9 @@ class Server(ThreadingHTTPServer):
 if __name__=="__main__":
     auth=legacy.Auth(os.environ.get("OFFICE_ACCESS_TOKEN",""),os.environ.get("OFFICE_ORIGIN",""))
     print(json.dumps({"mode":"AUTH_PILOT_UI","configuration":"READY" if auth.ready else "LOCKED","configuration_reason":auth.configuration_reason,"private_data":"DISCONNECTED"}),flush=True)
-    if auth.ready:
+    pull_enabled=os.environ.get("QT_STAGE_A_PULL_ENABLED")=="1"
+    if pull_enabled and (not auth.ready or os.environ.get("QT_MANUAL_PORTFOLIO_ENABLED")!="0" or any(os.environ.get(k) for k in ("OFFICE_BROKER_LINK_KEY","QT_MANUAL_PORTFOLIO_DB","QT_PRIVATE_STORAGE_ACCEPTED","QT_STAGE_A_RECEIVER_ENABLED","QT_TREASURY_ARCHIVE_DIR","QT_BLS_REFERENCE_DB","QT_FX_REFERENCE_DB","QT_PUBLIC_OFFICE_PROJECTION_FILE"))):raise ValueError("STAGE_A_CONFIGURATION")
+    if auth.ready and not pull_enabled:
         result=legacy.check_link(os.environ.get("OFFICE_BROKER_LINK_KEY",""))
         print(json.dumps({"internal_link":result["state"],"real_data":False}),flush=True)
         print(json.dumps({"research_link":legacy.research_report()["state"]}),flush=True)
@@ -207,4 +235,7 @@ if __name__=="__main__":
     if os.environ.get("QT_STAGE_A_RECEIVER_ENABLED")=="1":
         if manual_db or not auth.ready:raise ValueError("STAGE_A_CONFIGURATION")
         receiver=stage_a_transport.Receiver(os.environ["QT_STAGE_A_RECEIPT_DB"],stage_a_transport.read_key(os.environ["QT_STAGE_A_REQUEST_KEY_FILE"]),stage_a_transport.read_key(os.environ["QT_STAGE_A_RECEIPT_KEY_FILE"]),os.environ["QT_STAGE_A_ENV"])
-    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid,stage_receiver=receiver).serve_forever()
+    source=None
+    if pull_enabled:
+        source=stage_a_pull.Client(os.environ["QT_STAGE_A_SOURCE_URL"],os.environ["QT_STAGE_A_SOURCE_CA"],os.environ["QT_STAGE_A_PULL_REQUEST_KEY"].encode("ascii"),os.environ["QT_STAGE_A_PULL_RECEIPT_KEY"].encode("ascii"),os.environ["QT_STAGE_A_ENV"])
+    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid,stage_receiver=receiver,stage_source=source).serve_forever()

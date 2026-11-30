@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [duty, office]
+        suite: [duty, office-public, office]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,7 +50,10 @@ jobs:
       - name: Verify exact runtime and stdlib dependencies
         run: |
           python -I -B -c 'import sys,ssl,sqlite3,fcntl,zoneinfo,xml.etree.ElementTree; assert sys.version_info[:3]==(3,14,4); zoneinfo.ZoneInfo("Asia/Seoul"); zoneinfo.ZoneInfo("America/New_York"); print(sys.version,ssl.OPENSSL_VERSION,sqlite3.sqlite_version)'
-      - name: Test Stage A without third-party installation
+      - name: Install pinned broker regression dependency in isolated CI only
+        if: matrix.suite == 'office'
+        run: python -m pip install --no-deps urllib3==2.8.0
+      - name: Run offline suite (public lane has no third-party install)
         run: python -B scripts/qt_release_offline.py ${{ matrix.suite }}
 
   public-treasury-roundtrip:

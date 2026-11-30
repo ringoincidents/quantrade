@@ -51,6 +51,21 @@ class Bridge(unittest.TestCase):
         public.tick(self.db,self.now+3600,fixture)
         self.assertEqual(h.publish(self.db,self.api,self.now+3600,77),"DELIVERY_UNKNOWN")
         self.assertEqual(self.api.calls,1)
+    def test_explicit_continuation_keeps_unknown_and_allows_later_only(self):
+        self.api.fail=True
+        with self.assertRaises(TimeoutError):h.publish(self.db,self.api,self.now,77)
+        sha=h.prepare(self.db)["digest"]
+        self.api.rows=[];self.api.fail=False
+        with self.assertRaises(ValueError):h.approve_continuation(self.db,sha,"approval-1",self.now)
+        later=self.now+7200
+        h.approve_continuation(self.db,sha,"approval-1",later)
+        h.approve_continuation(self.db,sha,"approval-1",later)
+        self.assertEqual(self.db.execute("SELECT state FROM hq_outbox WHERE digest=?",(sha,)).fetchone()[0],"DELIVERY_UNKNOWN")
+        with self.assertRaises(ValueError):h.approve_continuation(self.db,sha,"different",later)
+        public.tick(self.db,later,fixture);self.api.now=later
+        self.assertEqual(h.publish(self.db,self.api,later,77),"SENT")
+        self.assertEqual(self.api.calls,2)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM hq_continuation").fetchone()[0],1)
     def test_wrong_identity(self):
         with self.assertRaisesRegex(ValueError,"PUBLISHER_IDENTITY"):h.publish(self.db,self.api,self.now,88)
     def test_valid_proposal_never_executes(self):
