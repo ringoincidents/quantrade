@@ -113,8 +113,8 @@ def https_call(base,path,obj,ca,*,client_cert=None,client_key=None):
         require(isinstance(client_cert,str) and isinstance(client_key,str),"MTLS_MATERIAL")
         with tempfile.TemporaryDirectory(prefix="qt-stage-a-tls-") as d:
             cert=Path(d)/"cert.pem";key=Path(d)/"key.pem"
-            for path,data in ((cert,client_cert),(key,client_key)):
-                fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+            for material_path,data in ((cert,client_cert),(key,client_key)):
+                fd=os.open(material_path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
                 with os.fdopen(fd,"w") as out:out.write(data)
             ctx.load_cert_chain(cert,key)
     url=base+path

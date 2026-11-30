@@ -59,3 +59,30 @@ class Pull(unittest.TestCase):
                     self.assertEqual(s.t.verify(__import__("json").loads(row[0][1]),b"b"*48)["projection_sha"],row[0][0])
                 finally:db.close()
             finally:server.shutdown();server.server_close();thread.join(5)
+
+    def test_public_office_isolated_route_and_scaled_portfolio(self):
+        import ui_authenticated as ui
+        import server as legacy
+        from http.client import HTTPConnection
+        from urllib.parse import urlencode
+        class Dummy:
+            def view(self,now):return {}
+        srv=ui.Server(("127.0.0.1",0),legacy.Auth("a"*48,"https://fixture.up.railway.app"),stage_source=Dummy())
+        thread=threading.Thread(target=srv.serve_forever,daemon=True);thread.start()
+        try:
+            def http(path,method="GET",body=None,headers=None):
+                con=HTTPConnection("127.0.0.1",srv.server_port,timeout=5)
+                try:
+                    con.request(method,path,body,{"Host":"fixture.up.railway.app",**(headers or {})})
+                    res=con.getresponse();return res.status,dict(res.getheaders()),res.read()
+                finally:con.close()
+            self.assertEqual(http("/workspace?space=office")[0],303)
+            status,headers,_=http("/login","POST",urlencode({"token":"a"*48}),{"Origin":"https://fixture.up.railway.app","Content-Type":"application/x-www-form-urlencoded"})
+            self.assertEqual(status,303);cookie={"Cookie":headers["Set-Cookie"].split(";")[0]}
+            for space in ("field","lab","office"):self.assertEqual(http("/workspace?space="+space,headers=cookie)[0],200)
+            data=http("/workspace?space=office",headers=cookie)[2].decode()
+            self.assertIn("5,000,000",data);self.assertIn("7,260,000",data)
+            for path in ("/assets/manual","/api/portfolio","/api/link-check","/market","/legacy"):
+                self.assertEqual(http(path,headers=cookie)[0],503)
+            self.assertEqual(http("/assets/manual","POST",headers=cookie)[0],503)
+        finally:srv.shutdown();srv.server_close();thread.join(5)
