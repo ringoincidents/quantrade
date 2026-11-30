@@ -117,6 +117,9 @@ def normalize_raw(provider,series,raw):
         if series!="KRW_USD":raise ValueError("UNSUPPORTED_FX")
         from official_reference import fx
         rows=fx(raw)
+    elif provider=="SEC_SUBMISSIONS":
+        from sec_edgar import normalize_submissions
+        rows=normalize_submissions(json.loads(raw),series)
     elif provider=="SEC":
         from official_reference import sec
         rows=sec(json.loads(raw,parse_float=Decimal),series)
