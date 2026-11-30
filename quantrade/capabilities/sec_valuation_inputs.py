@@ -2,6 +2,7 @@
 
 Not a live valuation adapter: keep the synthetic dossier/FCFF gate intact.
 """
+from dataclasses import asdict
 import hashlib
 import json
 from datetime import date, datetime
@@ -9,6 +10,10 @@ from decimal import Decimal
 from quantrade.capabilities.fundamental_evidence import (
     FundamentalObservation, FundamentalProviderMetadata, FundamentalQuery,
     StaticFundamentalObservationProvider,
+)
+
+from quantrade.capabilities.valuation_method_applicability import (
+    DomainCheck, ValuationMethodApplicabilityInput, evaluate_method_applicability,
 )
 
 MAP = {
@@ -64,7 +69,17 @@ def build_handoff(cik, acc, filing, rows, captured_at, facts_digest, filing_dige
     missing = sorted(set(MAP)-set(found))
     balance_ok = (BALANCE <= set(found) and
                   found["Assets"] == found["Liabilities"] + found["StockholdersEquity"])
-    return {"schema":"qt_sec_valuation_handoff_v1", "state":"BLOCKED_LIVE_VALUATION",
+    # Real-source methods remain explicitly blocked by the EXISTING applicability gate.
+    refs = ("vault:SEC:" + facts_digest, "vault:SEC_FILING:" + filing_digest)
+    gates = [asdict(evaluate_method_applicability(ValuationMethodApplicabilityInput(
+        case_id="SEC:" + cik + ":" + acc, method_id=method,
+        semantic_status="MISSING", semantic_artifact_ref=refs[0],
+        domain_checks=(
+            DomainCheck("primary_document_review", False, "INDEPENDENT_REVIEW_PENDING", refs),
+            DomainCheck("live_source_authority", False, "LIVE_VALUATION_SCOPE_BLOCKED", refs),
+        ),
+    ))) for method in ("FCFE_DCF", "FCFF_DCF", "PE", "EV_EBITDA")]
+    return {"schema":"qt_sec_valuation_handoff_v1", "method_applicability":gates, "state":"BLOCKED_LIVE_VALUATION",
             "asset_id":"SEC:CIK:" + cik, "accession":acc, "as_of":captured_at,
             "fiscal_period_end":filing["period"], "observations":output,
             "exact_usd":{k:str(v) for k,v in found.items()},

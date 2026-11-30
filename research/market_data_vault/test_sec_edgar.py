@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
-from sec_edgar import contact, Transport, Blocked, submissions, locked
+from sec_edgar import contact, Transport, Blocked, submissions, locked, collect
+from reference_store import open_private, observed_snapshot
 from quantrade.capabilities.sec_valuation_inputs import build_handoff, MAP
 
 CIK="0000000001"
@@ -73,6 +74,8 @@ class SecTests(unittest.TestCase):
         self.assertFalse(r["pit_verified"])
         self.assertFalse(r["valuation_authorized"])
         self.assertEqual(r["state"],"BLOCKED_LIVE_VALUATION")
+        self.assertEqual(len(r["method_applicability"]),4)
+        self.assertTrue(all(g["status"]=="NOT_APPLICABLE" for g in r["method_applicability"]))
 
     def test_wrong_filing_and_ambiguity(self):
         rows=self.rows()
@@ -85,3 +88,38 @@ class SecTests(unittest.TestCase):
         r=build_handoff(CIK,ACC,F,self.rows()[:-1],CAPTURE,"a"*64,"b"*64)
         self.assertEqual(r["missing_facts"],["NetCashProvidedByUsedInOperatingActivities"])
         self.assertFalse(r["trade_authorized"])
+
+    def test_full_vault_capture_fixture(self):
+        recent=dict(accessionNumber=[ACC],form=["10-K"],filingDate=[F["filed"]],
+                    reportDate=[F["period"]],acceptanceDateTime=[F["accepted"]],primaryDocument=["a.htm"])
+        su=json.dumps({"cik":1,"filings":{"recent":recent}}).encode()
+        tags={}
+        for identity,end,value,unit,filed in self.rows():
+            tag,start,acc,form=json.loads(identity)
+            row=dict(end=end,val=int(value),accn=acc,form=form,filed=filed)
+            if start:row["start"]=start
+            tags[tag]={"units":{"USD":[row]}}
+        cf=json.dumps({"cik":1,"facts":{"us-gaap":tags}}).encode()
+        doc=b"<html><body>synthetic test only</body></html>"
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            with patch.dict(os.environ, {"QT_SEC_CONTACT_EMAIL":"fixture@example.invalid"}), \
+                 patch("sec_edgar.ROOT",root), patch("sec_edgar.Transport") as factory:
+                t=factory.return_value
+                t.get.side_effect=[su,cf,doc]
+                t.calls=3
+                digest=collect(CIK,ACC,"fixture-only")
+            manifest=json.loads((root/(digest+".json")).read_bytes())
+            self.assertEqual(manifest["state"],"BLOCKED_LIVE_VALUATION")
+            self.assertEqual(len(manifest["observations"]),6)
+            self.assertEqual((root/(manifest["filing_sha256"]+".filing")).read_bytes(),doc)
+            db=open_private(root/"reference.sqlite")
+            try:
+                self.assertEqual(observed_snapshot(db,"SEC",CIK,manifest["as_of"])["digest"],manifest["companyfacts_sha256"])
+                self.assertEqual(observed_snapshot(db,"SEC_SUBMISSIONS",CIK,manifest["as_of"])["digest"],manifest["submissions_sha256"])
+            finally:db.close()
+
+    def test_missing_contact_never_opens_transport(self):
+        with patch.dict(os.environ, {"QT_SEC_CONTACT_EMAIL":""}), patch("sec_edgar.Transport") as t:
+            with self.assertRaises(Blocked):collect(CIK,ACC,"fixture-only")
+            t.assert_not_called()
