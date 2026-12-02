@@ -39,8 +39,8 @@ def project(snapshot, now, environment, *, max_age_s=300):
             role=row['role']; ws=work[role]
             if role not in covered:continue
             row['works']=ws
-            active=[w for w in ws if w['state'] not in ('CLOSED','CANCELLED','REJECTED','COMPLETED')]
-            row['state']='STALE' if age>max_age_s else next((s for s in ('FAILED','BLOCKED','WAITING_DEPENDENCY','RUNNING','SUBMITTED','VERIFIED','ACCEPTED','ASSIGNED','REQUESTED','OPEN') if any(w['state']==s for w in active)),'NO_OPEN_WORK')
+            active=[w for w in ws if w['state'] not in ('CLOSED','CANCELLED','REJECTED') and not (w['state']=='COMPLETED' and w['acceptance']=='ACCEPTED')]
+            row['state']='STALE' if age>max_age_s else next((s for s in ('FAILED','BLOCKED','WAITING_DEPENDENCY','RUNNING','SUBMITTED','VERIFIED','ACCEPTED','COMPLETED','ASSIGNED','REQUESTED','OPEN') if any(w['state']==s for w in active)),'NO_OPEN_WORK')
     except (ValueError,TypeError,KeyError,AttributeError):
         out['source_state']='INVALID';out['as_of']=None
         for row in out['rows']:row.update(state='UNKNOWN',works=[])
