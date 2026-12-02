@@ -51,6 +51,21 @@ class AuthUI(unittest.TestCase):
         self.assertEqual(self.request("/workspace/detail?path=https%3A%2F%2Fexample.com")[0],404)
         self.assertEqual(self.request("/logout","POST","",{"Origin":self.origin})[0],303)
         self.assertEqual(self.request("/workspace/detail?path=%2Fperformance")[0],401)
+    def test_operations_org_board(self):
+        self.assertEqual(self.request("/workspace/detail?path=%2Foperations")[0],401)
+        self.login()
+        body=self.request("/workspace?space=office")[2]
+        self.assertIn("모든 부서 미확인",body)
+        self.assertIn("연구본부",body)
+        self.assertIn("독립 거부권",body)
+        for p in ("/operations","/operations/scenario","/operations/scenario/DATA","/operations/live/RISK"):
+            status,h,b=self.request("/workspace/detail?"+urlencode({"path":p}))
+            self.assertEqual(status,200,p)
+            self.assertIn("no-store",h["Cache-Control"])
+            html=json.loads(b)["html"]
+            self.assertIn("SCENARIO" if "/scenario" in p else "미확인",html)
+            if p.endswith("/DATA"):self.assertIn("후속 영향",html)
+        self.assertEqual(self.request("/workspace/detail?path=%2Foperations%2Ffake")[0],404)
     def test_host_origin_checks(self):
         self.assertEqual(self.request("/workspace",extra={"Host":"wrong.example"})[0],403)
         self.assertEqual(self.request("/login","POST",urlencode({"token":self.token}),{"Origin":"https://wrong.example","Content-Type":"application/x-www-form-urlencoded"})[0],403)
