@@ -1,0 +1,65 @@
+"""Authenticated office UI read-only organization view; no live adapter connected."""
+from html import escape
+from urllib.parse import quote
+from operations_graph_candidate import graph, GROUPS
+from operations_board_candidate import ROLES, LABELS
+
+NOW='2026-12-02T11:34:00Z'
+CHAIN=('DATA','TECH','PORT','IC','DEC','EXEC')
+TASKS={'DATA':'필수 가격 자료 검증','TECH':'기술 분석','PORT':'자산배분 검토','IC':'투자 심의','DEC':'계획 확정','EXEC':'집행 검토'}
+PATH='/operations'
+PATHS={PATH,PATH+'/scenario'}|{PATH+'/'+m+'/'+r for m in ('live','scenario') for r in ROLES}
+E=lambda x:escape(str(x),quote=True)
+def view(mode):
+    if mode=='live':return graph(None,NOW,'LIVE')
+    works=[{'id':'EX-'+r,'role':r,'state':'BLOCKED' if r=='DATA' else 'WAITING_DEPENDENCY' if r in CHAIN else 'RUNNING','title':TASKS.get(r,'독립 또는 별도 업무'),'updated_at':NOW,'environment':'SCENARIO','acceptance':'PENDING'} for r in ROLES]
+    s={'environment':'SCENARIO','as_of':NOW,'covered_roles':list(ROLES),'works':works}
+    d={'environment':'SCENARIO','as_of':NOW,'edges':[{'from':'EX-'+a,'to':'EX-'+b} for a,b in zip(CHAIN,CHAIN[1:])]}
+    return graph(s,NOW,'SCENARIO',d)
+def link(path,label,style=''):
+    return '<a href="/workspace/detail?path='+quote(path,safe='')+'" style="'+E(style)+'">'+E(label)+'</a>'
+def render(mode='live',role=None):
+    v=view(mode); rows={r['role']:r for r in v['rows']}
+    def status(r):
+        if mode=='live':return '미확인','#777'
+        if r=='DATA':return '직접 차단','#a43737'
+        if 'EX-'+r in v['impacts']:return '후속 영향','#92641d'
+        return '수행 예시','#3c7657'
+    def node(r):
+        s,c=status(r)
+        return '<a href="/workspace/detail?path='+quote(PATH+'/'+mode+'/'+r,safe='')+'" style="display:block;text-decoration:none;border:1px solid #c9c9c9;padding:7px 5px;margin:3px 0;min-width:0;overflow-wrap:anywhere;font-size:12px"><span style="color:'+c+'">●</span> '+E(ROLES[r])+'<small style="color:'+c+'">'+E(s)+'</small></a>'
+    header='<p class="notice">'+('실제 운영 · 인증 업무 원장 미연결 · 모든 부서 미확인' if mode=='live' else '훈련 예시 · SCENARIO · 실제 사건/실제 업무 아님')+'</p><p>'+link(PATH,'실제 운영')+'　'+link(PATH+'/scenario','장애 훈련 예시')+'</p>'
+    if role:
+        s,c=status(role); row=rows[role]
+        body=header+'<h2>'+E(ROLES[role])+'</h2><p style="color:'+c+'">'+E(s)+'</p>'
+        if mode=='live':return body+'<p>업무 ID·수신 시각·처리시간·인수·비용·의존 관계: 미확인</p>'
+        for w in row['works']:body+='<p>'+E(w['id'])+' · '+E(w['title'])+'<small>인수 '+E(w['acceptance'])+'</small></p>'
+        imp=v['impacts'].get('EX-'+role,{})
+        if imp:body+='<p>최초 장애 업무: '+E(', '.join(imp['blocked_by']))+'</p><p>선행 인수 대기: '+E(', '.join(imp['waiting_for']))+'</p>'
+        downstream=[x['role'] for x in v['impacts'].values() if 'EX-'+role in x['blocked_by'] or 'EX-'+role in x['waiting_for']]
+        if downstream:body+='<p>후속 영향: '+E(' · '.join(ROLES[r] for r in downstream))+'</p>'
+        return body
+    body=header
+    if mode=='scenario':body+='<p style="color:#a43737;font-weight:600">정보수집부 자료 검증 실패 · 후속 영향 '+str(len(v['impacts']))+'개 업무</p>'
+    body+='<div style="text-align:center"><div style="border:1px solid #888;padding:8px;max-width:180px;margin:auto">Founder<small>최고 의사결정권자</small></div><div aria-hidden="true" style="height:18px;border-left:1px solid #999;width:1px;margin:auto"></div></div>'
+    body+='<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;text-align:center;border-top:1px solid #aaa">'+node('AUD')+node('HQ')+node('IC')+'</div><p class="muted" style="text-align:center">감사 독립 직보 · HQ 업무 조율 · IC 투자 심의</p>'
+    body+='<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;border-top:1px solid #aaa;padding-top:7px">'
+    for name,rs in GROUPS.items():
+        body+='<section style="border:1px solid #aaa;padding:6px;min-width:0"><strong style="font-size:12px">'+E(name)+'</strong>'+''.join(node(r) for r in rs)
+        if 'RISK' in rs:body+='<small>RISK 독립 거부권 · Founder 직보</small>'
+        body+='</section>'
+    body+='</div><p class="muted">회색 미확인 · 빨강 직접 차단 · 황색 후속 영향 · 녹색 수행 예시</p>'
+    if mode=='scenario':
+        body+='<h2>업무 의존 경로</h2><p class="muted">특정 합성 투자안건 · 다른 독립 업무는 계속 가능</p>'
+        for i,r in enumerate(CHAIN):
+            body+=node(r)
+            if i<len(CHAIN)-1:body+='<div aria-hidden="true" style="text-align:center;color:#92641d">↓</div>'
+        body+='<p>독립감사부 및 위험관리부의 별도 업무는 이 예시의 차단 경로에 포함되지 않음.</p>'
+    else:body+='<p class="muted">실제 업무 의존 관계·사건 타임라인은 검증된 원장 연결 후에만 표시.</p>'
+    return body
+def fragment(path):
+    if path not in PATHS:raise ValueError('PATH')
+    parts=path.split('/')
+    if path==PATH:return '지휘통제 상황판',render()
+    if path==PATH+'/scenario':return '지휘통제 상황판 · 훈련',render('scenario')
+    return '부서 상세',render(parts[2],parts[3])
