@@ -6,9 +6,10 @@ from http.server import ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs,quote
 import server as legacy
 import ui_functional_preview as ui
+import operations_org_view as ops
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
-PATHS=ui.ALLOWED|PROTECTED
+PATHS=ui.ALLOWED|PROTECTED|ops.PATHS
 def detail(path,label,small=""):
     return '<a class="item" href="/workspace/detail?path='+quote(path,safe="")+'"><span>'+ui.E(label)+('<small>'+ui.E(small)+'</small>' if small else '')+'</span><span aria-hidden="true">›</span></a>'
 def private(path,label):
@@ -21,11 +22,12 @@ def home(space):
     if space=="field":
         h=h.replace('<p class="muted">실시간 가격 및 위험 모델 미연결</p>', '<p class="muted">실시간 가격 및 위험 모델 미연결</p>'+detail("/market","시장 상황실 · 전체 지표"))
     if space=="office":
-        h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장"))
+        h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+ops.render())
     h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
     return h
 
 def fragment(path):
+    if path in ops.PATHS:return ops.fragment(path)
     if path in PROTECTED:
         page=legacy.page(path).decode()
         title=re.search(r'<h1 class="title">(.*?)</h1>',page)
