@@ -66,7 +66,7 @@ def request_one(market,day,*,approval_ref,rights_ref,storage_ref,method,private_
     check(all(isinstance(x,str) and x.strip() for x in (approval_ref,rights_ref,storage_ref)),"MISSING_APPROVAL")
     check(market in SERVICES and method in ("GET","POST"),"INVALID_SERVICE")
     key=os.environ.get("QT_KRX_AUTH_KEY","")
-    check(bool(key.strip()) and "\\r" not in key and "\\n" not in key,"KEY_NOT_CONFIGURED")
+    check(bool(key.strip()) and "\r" not in key and "\n" not in key,"KEY_NOT_CONFIGURED")
     p=Path(private_dir)
     check(p.is_absolute() and p.exists() and p.is_dir() and not p.is_symlink(),"PRIVATE_DIRECTORY_REQUIRED")
     p=p.resolve()
