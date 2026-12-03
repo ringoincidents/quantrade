@@ -1,0 +1,24 @@
+name: Technical Lab balance sheet quality
+on:
+  pull_request:
+    paths:
+      - 'research/technical-lab/*balance_quality*'
+      - '.github/workflows/technical-lab-balance-quality.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python research/technical-lab/test_balance_quality.py
+      - name: Historical filing calculation
+        run: |
+          a=research/technical-lab/annual_filing_pilot_nvda_amd.json
+          b=research/technical-lab/balance_quality_pilot.json
+          python research/technical-lab/balance_quality.py "$a" "$(sha256sum "$a" | cut -d' ' -f1)" "$b" "$(sha256sum "$b" | cut -d' ' -f1)" "$RUNNER_TEMP/balance.json"

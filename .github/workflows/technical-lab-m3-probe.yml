@@ -1,0 +1,21 @@
+name: Technical Lab electronic components M3 feasibility
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'technical-lab-m3-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check offline fixtures
+        run: node research/technical-lab/test_electronic_components_m3.mjs
+      - name: Run bounded source probe
+        run: node research/technical-lab/probe_electronic_components_m3.mjs

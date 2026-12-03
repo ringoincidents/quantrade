@@ -1,0 +1,606 @@
+{
+  "schema": "qt-research-evidence-index-v1",
+  "date_kst": "2026-11-29",
+  "pr": 146,
+  "branch": "lab/mar-replay-v1",
+  "audited_head": "a7e31821f26c05ea33656f5540d4d1569f12e7d1",
+  "pr_base": "f4fdcad1554b0ee462d8b124b9cf6102f1622567",
+  "g0": "BLOCKED",
+  "operational_acceptance": "NOT_GRANTED",
+  "runs": {
+    "46139748744": {
+      "conclusion": "success",
+      "head_sha": "2bf2793083ebffeca639d70735c66dc75925d855",
+      "workflow": "Technical Lab offline verification",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46139748744"
+    },
+    "46139748823": {
+      "conclusion": "success",
+      "head_sha": "2bf2793083ebffeca639d70735c66dc75925d855",
+      "workflow": "Technical Lab full universe research",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46139748823"
+    },
+    "46140090087": {
+      "conclusion": "success",
+      "head_sha": "25f82a4f7c02ab5390953dfeaf9cd70522af7bbd",
+      "workflow": "Technical Lab completed-run audit",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46140090087"
+    },
+    "46140486794": {
+      "conclusion": "success",
+      "head_sha": "f3268f43450a8f9d1e8624850a1133304637c90a",
+      "workflow": "Technical Lab calendar alignment audit",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46140486794"
+    },
+    "46141292119": {
+      "conclusion": "success",
+      "head_sha": "232ece404b1f355b7b774dcdd25a7bda9f48feae",
+      "workflow": "Technical Lab offline verification",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46141292119"
+    },
+    "46141519265": {
+      "conclusion": "success",
+      "head_sha": "854dda719ca83cc77074e63bd1eb17055eb25779",
+      "workflow": "Technical Lab offline verification",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46141519265"
+    },
+    "46141885349": {
+      "conclusion": "success",
+      "head_sha": "bc250e4a401e917e2e835e93ad16359f989a9196",
+      "workflow": "Technical Lab ALFRED source feasibility",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46141885349"
+    },
+    "46142381437": {
+      "conclusion": "success",
+      "head_sha": "89f01778eff14c6762fcf63c6a657c030b20b1fe",
+      "workflow": "Technical Lab semiconductor monthly vintage replay",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46142381437"
+    },
+    "46142642117": {
+      "conclusion": "success",
+      "head_sha": "d3252b66ea30c1d85f486e478406ea8828bd385e",
+      "workflow": "Technical Lab offline verification",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46142642117"
+    },
+    "46203483335": {
+      "conclusion": "success",
+      "head_sha": "bdd1e449649fd6350ce8691598463b1deb625b67",
+      "workflow": "Technical Lab electronic components M3 feasibility",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46203483335"
+    },
+    "46204478336": {
+      "conclusion": "success",
+      "head_sha": "29b7c29d0c90dcd5a40bd5e035d1458e48b9c2e0",
+      "workflow": "Technical Lab WSTS workbook feasibility",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46204478336"
+    },
+    "46204848604": {
+      "conclusion": "failure",
+      "head_sha": "b854dacd61d74eb7deb1c9236843840b87637e56",
+      "workflow": "Technical Lab semiconductor lead-lag descriptive study",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46204848604"
+    },
+    "46206052093": {
+      "conclusion": "success",
+      "head_sha": "667be5adac3c39288307d7dba78586d539003d5a",
+      "workflow": "Technical Lab industrial Vault export offline verification",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46206052093"
+    },
+    "46207618654": {
+      "conclusion": "success",
+      "head_sha": "76b78ace8f1185753e9cda861a90bfe8f3c00337",
+      "workflow": "Technical Lab annual filing comparison",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46207618654"
+    },
+    "46208236349": {
+      "conclusion": "success",
+      "head_sha": "94692779f87c9430020b38c0cfde44c402c12f1b",
+      "workflow": "Technical Lab balance sheet quality",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46208236349"
+    },
+    "46211327693": {
+      "conclusion": "success",
+      "head_sha": "a401f1e259e612d698e3e89bba00377edab8546c",
+      "workflow": "Technical Lab earnings bridge",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46211327693"
+    },
+    "46211767712": {
+      "conclusion": "success",
+      "head_sha": "6d1ab752e36e002aa909a265f375330ab43ec25d",
+      "workflow": "Technical Lab multicycle earnings",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46211767712"
+    },
+    "46213089179": {
+      "conclusion": "success",
+      "head_sha": "a2ea8e38e7b83a2eeca845335783a3a8474c7a6e",
+      "workflow": "Technical Lab segment bridge",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46213089179"
+    },
+    "46215646510": {
+      "conclusion": "success",
+      "head_sha": "a7e31821f26c05ea33656f5540d4d1569f12e7d1",
+      "workflow": "Technical Lab industrial Vault export offline verification",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46215646510"
+    },
+    "46215646513": {
+      "conclusion": "success",
+      "head_sha": "a7e31821f26c05ea33656f5540d4d1569f12e7d1",
+      "workflow": "Technical Lab balance sheet quality",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46215646513"
+    },
+    "46215646519": {
+      "conclusion": "success",
+      "head_sha": "a7e31821f26c05ea33656f5540d4d1569f12e7d1",
+      "workflow": "Technical Lab earnings bridge",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46215646519"
+    },
+    "46215646521": {
+      "conclusion": "success",
+      "head_sha": "a7e31821f26c05ea33656f5540d4d1569f12e7d1",
+      "workflow": "Technical Lab segment bridge",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46215646521"
+    },
+    "46215646558": {
+      "conclusion": "success",
+      "head_sha": "a7e31821f26c05ea33656f5540d4d1569f12e7d1",
+      "workflow": "Technical Lab annual filing comparison",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46215646558"
+    },
+    "46215646642": {
+      "conclusion": "success",
+      "head_sha": "a7e31821f26c05ea33656f5540d4d1569f12e7d1",
+      "workflow": "Technical Lab offline verification",
+      "url": "https://github.com/ringoincidents/quantrade/actions/runs/46215646642"
+    }
+  },
+  "latest_baseline_ci": [
+    46215646513,
+    46215646642,
+    46215646510,
+    46215646519,
+    46215646558,
+    46215646521
+  ],
+  "local_verification": {
+    "command": "bash research/technical-lab/verify_offline.sh",
+    "exit_code": 0,
+    "node": "24.22.3",
+    "python": "3.12.14",
+    "openpyxl": "3.1.5",
+    "python_tests": 94,
+    "network_source_calls": 0,
+    "archive_comparisons": 7,
+    "javascript_test_scripts": 7,
+    "javascript_cli_self_tests": 5,
+    "quarter_spacing_corruption_exit_code": 1
+  },
+  "technical_disposition": {
+    "Y_RECLAIM3": "ACCEPT_FOR_FURTHER_REVIEW",
+    "M_COMP_BREAK": "ACCEPT_FOR_FURTHER_REVIEW",
+    "M_SUPPORT100": "REJECT"
+  },
+  "exact_universe_reproduction": {
+    "status": "BLOCKED",
+    "artifacts_run_ids": [
+      46139748823,
+      46140090087
+    ],
+    "download_status": "HTTP_403",
+    "resumption_condition": "Obtain lawful access to the original verified archives under approved retention."
+  },
+  "sections": [
+    {
+      "id": "replay",
+      "question": "Can the frozen replay mechanics execute offline?",
+      "protocol": "QT-MAR-REPLAY-1.0.0; rules.json; event_rules.json",
+      "data_basis": "SYNTHETIC_AND_SAVED_EXPLORATORY",
+      "coverage": "Saved regression and transfer pilots",
+      "evidence": [
+        "research/technical-lab/README.md",
+        "research/technical-lab/rules.json",
+        "research/technical-lab/event_rules.json",
+        "research/technical-lab/regression_report.json",
+        "research/technical-lab/multi_regression.json",
+        "research/technical-lab/batch_reference.json",
+        "research/technical-lab/event_pilot.json",
+        "research/technical-lab/transfer_pilot.json",
+        "research/technical-lab/transfer_batch1.json",
+        "research/technical-lab/transfer_batch2.json",
+        "research/technical-lab/transfer_batch3.json",
+        "research/technical-lab/transfer_diagnostics_report.json"
+      ],
+      "ci_runs": [
+        46139748744,
+        46215646642
+      ],
+      "result": "CLI tests and transfer aggregate reconciliation pass",
+      "disposition": "COMPLETE",
+      "limitations": "Price histories from the original regression were not reloaded.",
+      "resumption_condition": null
+    },
+    {
+      "id": "events",
+      "question": "Does frozen event evidence demonstrate incremental return?",
+      "protocol": "event_rules.json; STAGE_CLOSEOUT_2026-11-28.md",
+      "data_basis": "EXPLORATORY_HISTORICAL",
+      "coverage": "1299 audited; 693 usable; 154 viewed holdout; 79644 horizon rows",
+      "evidence": [
+        "research/technical-lab/source_inventory.json",
+        "research/technical-lab/universe_run_46139748823.json",
+        "research/technical-lab/universe_diagnostics_run_46140090087.json",
+        "research/technical-lab/calendar_audit_run_46140486794.json",
+        "research/technical-lab/STAGE_CLOSEOUT_2026-11-28.md",
+        "research/technical-lab/CORPORATE_ACTION_GATE.md"
+      ],
+      "ci_runs": [
+        46139748823,
+        46140090087,
+        46140486794
+      ],
+      "result": "All three 60-session holdout bounds cross zero; 27 endpoint horizon mismatches; 907 censored",
+      "disposition": "REJECTED",
+      "limitations": "Not a prospective evaluation; prior artifacts refused on download; calendar audit tests endpoints, not completeness of intermediate bars.",
+      "resumption_condition": null
+    },
+    {
+      "id": "events_g0",
+      "question": "Can an independent technical confirmation be executed?",
+      "protocol": "RESEARCH_COMPLETION_CHARTER.md WP2",
+      "data_basis": "PIT_REQUIRED",
+      "coverage": "Independent chronological sample",
+      "evidence": [
+        "research/technical-lab/CORPORATE_ACTION_GATE.md",
+        "research/technical-lab/SECTOR_ATTRIBUTION.md"
+      ],
+      "ci_runs": [
+        46141292119
+      ],
+      "result": "Required historical identities, membership, actions, terminal outcomes and lawful holdout are unavailable",
+      "disposition": "BLOCKED",
+      "limitations": "Sector attribution logic only tested on fixtures.",
+      "resumption_condition": "#137/#138 deliver a vetted, licensed PIT universe with actions, delistings, session/benchmark coverage and an untouched time block."
+    },
+    {
+      "id": "industry_contract",
+      "question": "Can release-aware industrial data be represented?",
+      "protocol": "INDUSTRY_ACTIVITY.md",
+      "data_basis": "SYNTHETIC",
+      "coverage": "Monthly and quarterly contract tests",
+      "evidence": [
+        "research/technical-lab/INDUSTRY_ACTIVITY.md",
+        "research/technical-lab/industry_activity.mjs"
+      ],
+      "ci_runs": [
+        46141519265
+      ],
+      "result": "Fixture validation passes",
+      "disposition": "COMPLETE",
+      "limitations": "Evidence declarations cannot authenticate independent source or rights review.",
+      "resumption_condition": null
+    },
+    {
+      "id": "alfred",
+      "question": "What did the fixed US activity replay add?",
+      "protocol": "SEMI_MONTHLY_REPLAY_PROTOCOL.md",
+      "data_basis": "VINTAGE_SOURCE_PREVIEW",
+      "coverage": "51 month-end vintages, Aug 2022–Oct 2026",
+      "evidence": [
+        "research/technical-lab/ALFRED_SEMICONDUCTOR.md",
+        "research/technical-lab/alfred_probe_run_46141885349.json",
+        "research/technical-lab/semi_monthly_run_46142381437.json",
+        "research/technical-lab/semi_monthly_audit_46142642117.json",
+        "research/technical-lab/SEMI_MONTHLY_CLOSEOUT.md"
+      ],
+      "ci_runs": [
+        46141885349,
+        46142381437,
+        46142642117
+      ],
+      "result": "6/13 correct; identical baseline; 5/12 earliest-only; 2/4 quarter-spaced",
+      "disposition": "REJECTED",
+      "limitations": "Dependent outcomes; archived vintage headers do not authenticate exact original release timestamps.",
+      "resumption_condition": null
+    },
+    {
+      "id": "wsts_m3",
+      "question": "What descriptive industry evidence exists?",
+      "protocol": "SEMI_INDEPENDENT_SOURCES.md",
+      "data_basis": "LATEST_REVISED_AND_SOURCE_PREVIEW",
+      "coverage": "WSTS Jan 1986–Sep 2026, 489 months; 3 M3 vintages; 49 matched reference months for phase overlap",
+      "evidence": [
+        "research/technical-lab/SEMI_INDEPENDENT_SOURCES.md",
+        "research/technical-lab/wsts_history_run_46204478336.json",
+        "research/technical-lab/electronic_m3_probe_46203483335.json",
+        "research/technical-lab/semi_phase_overlap_audit.json"
+      ],
+      "ci_runs": [
+        46203483335,
+        46204478336
+      ],
+      "result": "No regional/3MMA exceptions in prior WSTS run; 13 matches among 15 US-classified overlap months",
+      "disposition": "COMPLETE",
+      "limitations": "Post hoc same-reference-month overlap. M3 covers adjacent US electronic components, WSTS global nominal billings.",
+      "resumption_condition": null
+    },
+    {
+      "id": "lead_lag",
+      "question": "What are the predeclared reference-month associations?",
+      "protocol": "SEMI_LEAD_LAG_PROTOCOL.md v0.1",
+      "data_basis": "REVISED_INPUTS_REQUIRED",
+      "coverage": "Targets Jan 2003–Dec 2025, lags −6, −3, 0, +3, +6",
+      "evidence": [
+        "research/technical-lab/SEMI_LEAD_LAG_PROTOCOL.md",
+        "research/technical-lab/INDUSTRIAL_VAULT_HANDOFF.md",
+        "research/technical-lab/INDUSTRIAL_VAULT_RECOVERY.md"
+      ],
+      "ci_runs": [
+        46204848604,
+        46206052093
+      ],
+      "result": "Source run failed after arithmetic tests passed; synthetic 276-month/seven-feature restoration passed",
+      "disposition": "BLOCKED",
+      "limitations": "No lawful exact export supplied; timeout recorded by prior session, failure step verified via CI metadata.",
+      "resumption_condition": "#137/#138 deliver the six-file approved private export with separately pinned manifest."
+    },
+    {
+      "id": "industrial_pit",
+      "question": "Can industrial phase predict independent outcomes?",
+      "protocol": "SEMI_MONTHLY_CLOSEOUT.md; SEMI_LEAD_LAG_PROTOCOL.md",
+      "data_basis": "PIT_REQUIRED",
+      "coverage": "New untouched sample",
+      "evidence": [
+        "research/technical-lab/SEMI_MONTHLY_CLOSEOUT.md",
+        "research/technical-lab/SEMI_LEAD_LAG_PROTOCOL.md",
+        "research/technical-lab/semi_market_outcomes.mjs"
+      ],
+      "ci_runs": [
+        46215646642
+      ],
+      "result": "Actual confirmatory evaluation blocked",
+      "disposition": "BLOCKED",
+      "limitations": "Revised WSTS has no dated release history here.",
+      "resumption_condition": "Deliver original dated WSTS/SIA release versions suitable for preregistered evaluation."
+    },
+    {
+      "id": "industrial_etf",
+      "question": "Can phase outcomes be measured against sector ETF and SPY?",
+      "protocol": "SEMI_MONTHLY_CLOSEOUT.md; SEMI_LEAD_LAG_PROTOCOL.md",
+      "data_basis": "PIT_REQUIRED",
+      "coverage": "New untouched sample",
+      "evidence": [
+        "research/technical-lab/SEMI_MONTHLY_CLOSEOUT.md",
+        "research/technical-lab/SEMI_LEAD_LAG_PROTOCOL.md",
+        "research/technical-lab/semi_market_outcomes.mjs"
+      ],
+      "ci_runs": [
+        46215646642
+      ],
+      "result": "ETF comparator passes fixtures",
+      "disposition": "BLOCKED",
+      "limitations": "ETF total return price rights and session coverage absent.",
+      "resumption_condition": "Deliver lawful session-aligned dividend/split-adjusted SOXX or SMH plus SPY."
+    },
+    {
+      "id": "annual",
+      "question": "Are two-year annual filing pilot inputs and cash arithmetic reproducible?",
+      "protocol": "qt-annual-filing-comparison-v1",
+      "data_basis": "MANUAL_TRANSCRIPTION_WITH_DIRECT_SOURCE_SPOT_CHECK",
+      "coverage": "4 issuer-years, latest anchor as of 2026-03-01",
+      "evidence": [
+        "research/technical-lab/ANNUAL_FILING_COMPARISON.md",
+        "research/technical-lab/annual_filing_pilot_nvda_amd.json",
+        "research/technical-lab/annual_filing_run_46207618654.json"
+      ],
+      "ci_runs": [
+        46207618654
+      ],
+      "result": "20/20 SEC inline XBRL amount/context matches; saved calculation reproduced",
+      "disposition": "COMPLETE",
+      "limitations": "This session performed the cross-check. Complete amendment/availability history and independent review pending.",
+      "resumption_condition": null
+    },
+    {
+      "id": "financial_bridges",
+      "question": "Can balance, event, multicycle and segment boundaries be preserved?",
+      "protocol": "BALANCE_QUALITY.md; EARNINGS_BRIDGE.md; MULTICYCLE_EARNINGS_PROTOCOL.md; SEGMENT_BRIDGE.md",
+      "data_basis": "MANUAL_TRANSCRIPTION_AND_SAVED_REVISED_AGGREGATE",
+      "coverage": "2 latest issuer-years, 21 original annual observations, 6 same-anchor segment columns",
+      "evidence": [
+        "research/technical-lab/BALANCE_QUALITY.md",
+        "research/technical-lab/EARNINGS_BRIDGE.md",
+        "research/technical-lab/MULTICYCLE_EARNINGS_PROTOCOL.md",
+        "research/technical-lab/SEGMENT_BRIDGE.md",
+        "research/technical-lab/balance_quality_pilot.json",
+        "research/technical-lab/balance_quality_run_46208236349.json",
+        "research/technical-lab/earnings_bridge_pilot.json",
+        "research/technical-lab/earnings_bridge_run_46211327693.json",
+        "research/technical-lab/multicycle_filing_facts.json",
+        "research/technical-lab/multicycle_run_46211767712.json",
+        "research/technical-lab/segment_bridge_pilot.json",
+        "research/technical-lab/segment_bridge_run_46213089179.json"
+      ],
+      "ci_runs": [
+        46208236349,
+        46211327693,
+        46211767712,
+        46213089179
+      ],
+      "result": "All archived computations matched; multicycle starts from saved annual WSTS aggregate",
+      "disposition": "COMPLETE",
+      "limitations": "Individual transcriptions beyond the annual pilot were not exhaustively audited; segment layouts differ, and AMD comparatives are recast.",
+      "resumption_condition": null
+    },
+    {
+      "id": "valuation",
+      "question": "Are normalized issuer earnings and historical SOTP ready?",
+      "protocol": "#140 automation specification at 05805adba44cf49addbd33955211239c3e32575a",
+      "data_basis": "REVIEWED_INPUTS_REQUIRED",
+      "coverage": "NVIDIA and AMD only",
+      "evidence": [
+        "research/technical-lab/EARNINGS_BRIDGE.md",
+        "research/technical-lab/MULTICYCLE_EARNINGS_PROTOCOL.md",
+        "research/technical-lab/SEGMENT_BRIDGE.md"
+      ],
+      "ci_runs": [
+        46211767712,
+        46213089179
+      ],
+      "result": "Normalized EBIT, normalized FCF and SOTP remain null for both",
+      "disposition": "BLOCKED",
+      "limitations": "Maintenance capex, sustainable costs, matched data and separate approved assumptions are absent.",
+      "resumption_condition": "Supply and independently review the complete issuer-specific valuation checklist in the final report."
+    }
+  ],
+  "sec_pilot": [
+    {
+      "cik": "0001045810",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "accession": "0001045810-26-000021",
+      "contexts": {
+        "2026-01-25": "c-1",
+        "2025-01-26": "c-9"
+      },
+      "matches": 10,
+      "payload_sha256": "45d152459f0f3f064ddb3ad85d69264f3365876b344037582115cd77875137cf",
+      "review": "SESSION_SOURCE_CROSS_CHECK"
+    },
+    {
+      "cik": "0000002488",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "accession": "0000002488-26-000018",
+      "contexts": {
+        "2025-12-27": "c-1",
+        "2024-12-28": "c-4"
+      },
+      "matches": 10,
+      "payload_sha256": "c7b1a5bf64c380f7c838e0ca1d7326c49629aaa09b13ebac020e8357b3d12474",
+      "review": "SESSION_SOURCE_CROSS_CHECK"
+    }
+  ],
+  "file_inventory_sha256": {
+    ".github/workflows/technical-lab-alfred-probe.yml": "be77e3eebd9460e1aa795cf43d5465d3b79310f7272d317e619c29b07757d969",
+    ".github/workflows/technical-lab-annual-filing.yml": "9c3c6ec53082566a79e66c0c4ece76db40cb7c37c3fe7176a6adb26c1f54b0d7",
+    ".github/workflows/technical-lab-balance-quality.yml": "0e664c209aad71d2bf524b4423b223fa7e0e38692075d45815869aa9ad249add",
+    ".github/workflows/technical-lab-calendar-audit.yml": "214d9c0e7b5b7ae04be710a5ed0da9e6094896a0fe46d880b11b25ade180e705",
+    ".github/workflows/technical-lab-earnings-bridge.yml": "d9a2df9ea513dcfffb6c76a10d0fd9ebb6ccbde17d9ddc00668d6be5ff1e163a",
+    ".github/workflows/technical-lab-industrial-vault.yml": "f637b863006aa12112943edfc807f2faaec51754481d503c555a16edbf6c553a",
+    ".github/workflows/technical-lab-m3-probe.yml": "5b41b35ba88277159712323b25a01b74d396a21b5ffe02c15ee5cf1bffb87e86",
+    ".github/workflows/technical-lab-multicycle.yml": "1f35935bec5013ced571610e330061c92073e81ca2fe4e86fa5b3addb104befa",
+    ".github/workflows/technical-lab-offline.yml": "82b4a0ea2842c90fae4dec917fd570f1273f4914182951c7370946280eaed967",
+    ".github/workflows/technical-lab-result-audit.yml": "10b2bb2089acb687395d9dc66f0fbc143efdbca7fc9b7574562d64cadf3eea7f",
+    ".github/workflows/technical-lab-segment-bridge.yml": "54fe7311cf3552b490163a40421601cf3577529c9c5cfed0a04c0e82aeade5ec",
+    ".github/workflows/technical-lab-semi-lead-lag.yml": "8dd736fa753a33537adacd41b4e20a98527d925932afe228e10ec9b6e0d6f786",
+    ".github/workflows/technical-lab-semi-monthly.yml": "57bb022e75878b5329a83844b22c3eef2c01d1137916a6c34da4a41f118d421e",
+    ".github/workflows/technical-lab-universe.yml": "43db090a910c23b132a6ac63a9432552ec0ce71c7c72747018b59f6bf4d0f8dc",
+    ".github/workflows/technical-lab-wsts.yml": "d36045c72e2cc4f684aeeded72401967bc69a4f24227e800fb340b8f555db078",
+    "research/technical-lab/ALFRED_SEMICONDUCTOR.md": "4dcdfba4e5409e894447588258d2d002645017d59ec95e8961e2c493df91f65f",
+    "research/technical-lab/ANNUAL_FILING_COMPARISON.md": "20e328d3872f7026a3713319e34096fbc2d7cc4c29d162cf400f8ca46721c0da",
+    "research/technical-lab/BALANCE_QUALITY.md": "dbf3744b3722779efc5ee74b33456292e689b1ee7a22ec59f49f2c8263488898",
+    "research/technical-lab/CORPORATE_ACTION_GATE.md": "fdc4daf881169e960d9d45c55bb5b3b573f83d653717772b8afa0793127993a6",
+    "research/technical-lab/EARNINGS_BRIDGE.md": "f20ba228b342aee0a30982627ba79d0d1c7d67bee83a1ce866f8f79b99be1383",
+    "research/technical-lab/INDUSTRIAL_VAULT_HANDOFF.md": "d90016819d98ed343fb290a51e894f46b48c277635a4d1c52113bc48264c9141",
+    "research/technical-lab/INDUSTRIAL_VAULT_RECOVERY.md": "9a36889e2f0113f35edb2a1c6adec5421118a7247857d8558f028da9fdad2a10",
+    "research/technical-lab/INDUSTRY_ACTIVITY.md": "50b6fa2caa206ac28db6008ca611480e63d78f906561842032581f93328b8c52",
+    "research/technical-lab/MULTICYCLE_EARNINGS_PROTOCOL.md": "30f221f87b804c4aac93f3d95f765d3fd717e6539e42e3a925682386c8591cbe",
+    "research/technical-lab/README.md": "afa7d3a5a86926a345933995f59011ee47b6a32b4d2ca96fea0b77ee41b80073",
+    "research/technical-lab/RESEARCH_COMPLETION_CHARTER.md": "d5213a1bb9c65f464995d64aa9de5faa918745d62cc95ffbd19189c4b1a9ffe2",
+    "research/technical-lab/SECTOR_ATTRIBUTION.md": "b73c9423336958020d4df41a24464b19153a28854e23564d45967c708e38690a",
+    "research/technical-lab/SEGMENT_BRIDGE.md": "de2866062cdf06fd98a242d16ba9807007c11e506492841da826559047f252c5",
+    "research/technical-lab/SEMI_INDEPENDENT_SOURCES.md": "b12ec3d61f6afce10bb7da75db511641e3b2597efbc9b06ef8d1459dbc6774b7",
+    "research/technical-lab/SEMI_LEAD_LAG_PROTOCOL.md": "0c1526f8cd1b3f8891634c3795d16b4f7c4629881884619aa4d42b63a4754962",
+    "research/technical-lab/SEMI_MONTHLY_CLOSEOUT.md": "8d4af3e9937a992097805d20c40f946397b85b2f879acca651e0fb8f080f7c05",
+    "research/technical-lab/SEMI_MONTHLY_REPLAY_PROTOCOL.md": "fc1e7eb9f11d452f41c39f5fcfb98eb09e5a3a43fe30c40c78d1d53fd2bea07c",
+    "research/technical-lab/STAGE_CLOSEOUT_2026-11-28.md": "03074701adef35f8c8120eea56956c0baeef389061fe6c4e40319fcf77de1dfc",
+    "research/technical-lab/alfred_probe_run_46141885349.json": "6ecd305c812e18af9acf2c50727ba81aee8e8dcef1180a030c26aaaeb57e4bbb",
+    "research/technical-lab/alfred_semiconductor.mjs": "5655552512a657d32b760318eb36318ba0ef78fa58af328930979f4f50738a18",
+    "research/technical-lab/annual_filing_compare.py": "1d5299cb3b423562711486fbd269fd1fc62ce032da89b56d0a685f5ea831d8f6",
+    "research/technical-lab/annual_filing_pilot_nvda_amd.json": "06d69f54f09694a185d982dd2193fb6f50f6c11e28ab3d4d6debea4c387ebab8",
+    "research/technical-lab/annual_filing_run_46207618654.json": "a6ed28586c65375d95fdd5aaeb25966d758c6397e79a3e3da8dd1368d62e63c1",
+    "research/technical-lab/audit_semi_monthly.mjs": "45b48ab5bb98113d9b5711824098982688166500e7a5c67e2b081984b6bb60d8",
+    "research/technical-lab/audit_universe.mjs": "8e64b6ccd2f6795c1e6c4bd8f08b330500ecab97d177fe97480a8da0d21c0474",
+    "research/technical-lab/balance_quality.py": "3d5b5bde9a5078a1e287979ab468dc83c1e489fcf25d717bcd4e79e7b3a0ddfc",
+    "research/technical-lab/balance_quality_pilot.json": "defddb6957f409263637009ccc094382e222fa08cb0b6abfb92f1664561a47c9",
+    "research/technical-lab/balance_quality_run_46208236349.json": "44a1cb88dd19955fce21533049a02b022c15ec762d0f90a535f55ae1b348c7f4",
+    "research/technical-lab/batch.example.json": "4290aa99b5f89b6f4ccd41a8edc32f6f2cf2d129a20b5763bc7e7c9f2862edea",
+    "research/technical-lab/batch.mjs": "03f71ed1e9da5ce9972ecc636ffa3e942cd9e9f1d9af2addf6813ccb537b99c7",
+    "research/technical-lab/batch_reference.json": "5426ba8bddda8b0c75d344391ac864520e67d6a6b09e3af8ef39c35215185f6f",
+    "research/technical-lab/batch_validation.mjs": "d483a71e97c269c29dc80a9ea164b946f2e62681696b9008946fad3dfe948b96",
+    "research/technical-lab/calendar_audit_run_46140486794.json": "2b588e4d380ef92e92b9fd009581ef7a7ee6e5135d975e71356d0b39b531955c",
+    "research/technical-lab/calendar_event_audit.mjs": "2954195f5b56cb0acb0962afe3d34bebb1223c9fbef7e4fe3011035f7ad9dbb7",
+    "research/technical-lab/earnings_bridge.py": "dcc7849f0880f22c6d67d53f0efb3848f11fa679af5f4e675b1e578de3207249",
+    "research/technical-lab/earnings_bridge_pilot.json": "595848d0694e89ac907bef61ed5e2a137a653d750c51c600f40190b773477329",
+    "research/technical-lab/earnings_bridge_run_46211327693.json": "ad7f10ac665fbe46c01c628aaf693fba8b4743ae14462b4ba1cc4b5926ee4ac2",
+    "research/technical-lab/electronic_components_m3.mjs": "0dc7852fc0f1c43ddab5ffccc455f3d5b9c72fd9487c52457d8496d0c4eae1b0",
+    "research/technical-lab/electronic_m3_probe_46203483335.json": "1be6ca24331fbe7ba1141359b4315e8fb5cdde5c36b568b1d5f39cd8588fd53d",
+    "research/technical-lab/engine.mjs": "41136173e15e7afa8e2a610fd7723103836a0fa424cba4ad00c9e1ada3329ee7",
+    "research/technical-lab/event.example.json": "8af0057df8a7c4a7236e44f715acbf9e4065ac356be0722dd2817495f4ec0374",
+    "research/technical-lab/event_pilot.json": "8631526159f35aa8533e022861a7f29cc81d259e81c7b67d5bdaa95e0686e84a",
+    "research/technical-lab/event_rules.json": "8f70bf67988d77f4242aeaa9b94f99b75d8c36a2000de653f6caa5339cb74855",
+    "research/technical-lab/events.mjs": "6fd3fdd23bbd44ab9e3550f1606f056f51f7e50a27203ddf4f283e631b549330",
+    "research/technical-lab/industrial_vault_export.py": "0259b65ce341bacba6d2edef1a7627f95edcaf8b05b0774ffb1f4b6b84a0187c",
+    "research/technical-lab/industrial_vault_pack.py": "00a8dd38aafbb15b4deecc85acd1525feefdb4e3269500b0a0f1b5cafa65c21d",
+    "research/technical-lab/industry_activity.mjs": "c48f27a3db785f4105a7a16f39d76ff2bdbee2124006464a1051c3077f983181",
+    "research/technical-lab/manifest.example.json": "d9506c73809a379b2774775e726f929be1156812c8802f458452afefa9c537a6",
+    "research/technical-lab/multi.mjs": "f4b2b73f619695f72ac4bef56ed205f95a03ca27d6cc56a24184750768fc5494",
+    "research/technical-lab/multi_regression.json": "96f4f52bb8bb9d29edeaf590cc0d10d7a0bdc901dec48aa9e5fad3c656b6e9f4",
+    "research/technical-lab/multicycle_earnings.py": "b9237e696a1e986f8e262918801239634a8e68a9e5a5d4e9c7eae97646afdf6d",
+    "research/technical-lab/multicycle_filing_facts.json": "726ea2fa9534e1cc61af96f7ea94911929e224592392b757536a32b7f3f2214c",
+    "research/technical-lab/multicycle_run_46211767712.json": "33056bf11e3c4b76f8a9a4dfb3c4069f517b278a76ae954a5a3abbf5c751e859",
+    "research/technical-lab/probe_alfred_semiconductor.mjs": "f6bead8c8091bc2d5a297c81190b93442e617aa9bf1582cc204230bfdff2444b",
+    "research/technical-lab/probe_electronic_components_m3.mjs": "374b0fec8bd9d59e21c3a1c4121cb11ac9ddc7707d5fe23cbce7c4f5a78e38c7",
+    "research/technical-lab/regression_report.json": "bf4b7ab738a191d3936fec97b9ee2a73937cdf37d55c38614a98da16007aa377",
+    "research/technical-lab/rules.json": "4fd6280b8a8d0b3c94e01df58381ca04cb811b19b84204f141aef675d984986b",
+    "research/technical-lab/run.mjs": "4aed893ccb9527fc6d9bd355bc080dae28bcb26185bdb9c3d860040606e5f3e0",
+    "research/technical-lab/run_events.mjs": "8295a8b3cfeca8260ab9fd421b80da1cb3ca38cab95839de2b445769e8751fd7",
+    "research/technical-lab/run_industry_activity.mjs": "f82ad60d4b7a4a6fe618d584ba4b64bd14ec23e9455db66f5ef7659ed93c29a3",
+    "research/technical-lab/run_sector_attribution.mjs": "8aeed188f6e16daf2b59a2079ebec6d124285705d496066e550a02585dd3d03f",
+    "research/technical-lab/run_semi_market_outcomes.mjs": "b5a36584f9aca5c731e8bfca39e999f480020ae9205fb344dad9a9184020eb37",
+    "research/technical-lab/run_semi_monthly_replay.mjs": "8100270499e7ff6466045415ba2fc2a2c3b4d39f53cb3415cd338bd30189ca30",
+    "research/technical-lab/run_universe.mjs": "665ee858e8997a9b70ff5789950abd30a0f072a89b695d44f5e648715c916490",
+    "research/technical-lab/sector_attribution.mjs": "f60004afeed36124ec110b4b806f4d7fe434914ddfb77c8fb891933da1fe5a11",
+    "research/technical-lab/segment_bridge.py": "9c17c478d2c1cf2e41495df2a8754623afed15c4bbd4ea9ab86562d8be4beac5",
+    "research/technical-lab/segment_bridge_pilot.json": "7e4e088659ee5ef072f32b95a9b30c20218496297e807db8477e9bb9cade0737",
+    "research/technical-lab/segment_bridge_run_46213089179.json": "7a0aeb9f03803483c1150ae0380722e823df115962d4426ee3c5498eae24977e",
+    "research/technical-lab/semi_lead_lag.py": "a64d144b87a8f9fc99766b5ba339c68d601703da5da22c2c04bfc855bd4da31c",
+    "research/technical-lab/semi_market_outcomes.mjs": "9825140889a97be8b5eaa63f50cb50dba4aadd05c6e678753816dd7647489b2a",
+    "research/technical-lab/semi_monthly_audit_46142642117.json": "182eeed34f2d14d125db02fd5726040c1c1fa124f38171508aa2874bf5db0544",
+    "research/technical-lab/semi_monthly_replay.mjs": "1e6abc17477fadfca11989ef68cda2a04be57ed7595763263a123b0560906fa2",
+    "research/technical-lab/semi_monthly_run_46142381437.json": "0fba3bccd65c4f007e6841473ae3a631d163428cb691dd67a3b057409900f6f0",
+    "research/technical-lab/semi_phase_overlap_audit.json": "b0967570fd7676ad01ea79fb3c56b5ea7a30de74ef1cafe0ac46e215d5f4957e",
+    "research/technical-lab/source_inventory.json": "6d635079cf117f4e09bde8c07e7141d97aafe6b150b948a2a243dfd1bbfc57f6",
+    "research/technical-lab/test_alfred_semiconductor.mjs": "38a509383761d84581a6d4f1b2a5db78720768fbe7902a4ed6d917fcb1a042cd",
+    "research/technical-lab/test_annual_filing_compare.py": "9dc1f9653c583162eed745e8bfd17a0fa04b7b0f733dd266e553f27262a55baf",
+    "research/technical-lab/test_balance_quality.py": "ee4b511606fcd19763f1a1532eb357f154f7503bf030b2ec96f4ab116949bf05",
+    "research/technical-lab/test_batch.mjs": "f2764171a3b863ce90b41267d470c9208e19edd46dd07fabde299dd182763ca4",
+    "research/technical-lab/test_earnings_bridge.py": "8394aafeff41d3d558934ba688de54ea7cc5a807effd2352d7294e78af391f35",
+    "research/technical-lab/test_electronic_components_m3.mjs": "aa4ca69220c8d603a4c523275750c540348b4dc46614ae08aa0007551b7ec941",
+    "research/technical-lab/test_industrial_vault_export.py": "54bae9f69fbcd5679f8b7ad1327b8297a5544ace6bab16dc799e1677dde88a2b",
+    "research/technical-lab/test_industrial_vault_pack.py": "3aa0d018585a111a9a2847cc5be188a7e6e933054cb933a17a752b31918bbb6f",
+    "research/technical-lab/test_industry_activity.mjs": "504600dda56280f9cf30a729f4d8f3afdd1be05a43059de463bc7a22856b24f5",
+    "research/technical-lab/test_multicycle_earnings.py": "51649fc740c1cf1a97fdd975f3ca2649b6775b993c6e5d567d4b50c393c7a7ff",
+    "research/technical-lab/test_sector_attribution.mjs": "0d0c930a7e8f4b5b911d4b68ba0abc4293564ad7cc2a54df32511427d1ff6f83",
+    "research/technical-lab/test_segment_bridge.py": "074bd78dfec57b42cb9b249de315db05006506037acc22b5553b157d09d6a8ac",
+    "research/technical-lab/test_semi_lead_lag.py": "d23a4a2fc6912e1648430b7963e7cfe9b6dc9b3d19fabdfcc6cbe6372dc92228",
+    "research/technical-lab/test_semi_market_outcomes.mjs": "c4ab1fa68f8a9d0bb386c61c0025dd655dbc1e8da6d79e6414b6c2d49fc90448",
+    "research/technical-lab/test_semi_monthly_replay.mjs": "6b7e1fba61757f2d4015f1f1476d06c235360a2ede75909e23b39defcc06c2d0",
+    "research/technical-lab/test_wsts_history.py": "7910633fce7ee11309ba326a8edea359670bc71c58344422069ba56f1924b4ac",
+    "research/technical-lab/transfer_batch1.json": "fdf6622fcc7efc8002a68915f9a940e46d421a1c2892bc45bde42f5e91be1e9d",
+    "research/technical-lab/transfer_batch2.json": "b4ac7ddc2590404731e8a5fe6d4cc77130dc1181d0dbb8b6b14620847dcc80a8",
+    "research/technical-lab/transfer_batch3.json": "3d92858522ca7de89c7b41396883a888e3cf416b2eb6f44daf91424eba51d12a",
+    "research/technical-lab/transfer_diagnostics.mjs": "ee4ed634515fd9cf8d2a0b16c2c6ae62343d744487e9e8a77845da7d83d65a77",
+    "research/technical-lab/transfer_diagnostics_report.json": "a2efe50d5101b7df6c76bda28ff73ce2855b52336237f4918925057d3e2fef79",
+    "research/technical-lab/transfer_pilot.json": "73d312fc8e844025c7c113b88725bbc515a620e7290636bda931bd985efa7a88",
+    "research/technical-lab/universe_diagnostics.mjs": "62f406d265cb26b977b844e1e770627f33458123c1c2329b4d9a86a070285ca1",
+    "research/technical-lab/universe_diagnostics_run_46140090087.json": "78f88d59bdbbe98067bdd715e869ca5bf15ad9316942bf53c4faa797a0d54a3f",
+    "research/technical-lab/universe_run_46139748823.json": "382816f7c381904afcbf2dff3286e917de13df35bf9e3fdd44cdc2187c673bea",
+    "research/technical-lab/verify_offline.sh": "4494c1a925d72404dad235350127512796f88e1fcba89f5d3e7955110cccf6bf",
+    "research/technical-lab/wsts_history.py": "7cab42fb492e5e4fc0322f7a4d22c0c55438bd441f6581fae1373078d351753c",
+    "research/technical-lab/wsts_history_run_46204478336.json": "dd9778bab8ab9729e444a8e7f5ca306b4feb7fbc5324e46e98f52e88140ac052",
+    "research/technical-lab/wsts_probe.py": "c6f3758e528efcfd3d219f7b196ea04b0f362429eb4f5749130e252816f6dece"
+  },
+  "deliverables": [
+    "research/technical-lab/RESEARCH_FINAL_REPORT.md",
+    "research/technical-lab/RESEARCH_EVIDENCE_INDEX.json"
+  ],
+  "independent_release_review": "REQUESTED_ON_PR_PENDING"
+}

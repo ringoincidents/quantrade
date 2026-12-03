@@ -1,0 +1,19 @@
+# Industrial Vault private export producer / backup drill — 2026-11-29
+Research-only reference implementation on #146; #137/#138 retain ownership of actual storage. #137 records the user's explicit choice to defer persistent private storage until PC access (2026-11-23); no cloud purchase, server change, or actual storage provisioning. No raw external data in Git. This is a fixed six-source offline bundle, not a generic economic database or independent rights validation.
+
+## Workflow
+- Prepare owner-only POSIX intake directory outside any Git tree. Six lawful original files named by exact source IDs and extensions in industrial_vault_export.DEFS, plus review.json. No credentials in files. Keep rights evidence and its independent review separately in private records.
+- review.json schema qt-industrial-intake-review-v1, rights_attested true, independent_rights_verified false, nonblank review_ref, entries exactly six. Each entry includes id, provider, format, vintage, unit, availability_basis REVISED_SNAPSHOT_NOT_PIT, captured_at UTC, sha256 and bytes of exact source payload, rights_evidence_sha256, retention_allowed true, backup_allowed true. Pin review file hash separately. Do not invent permission or publication times. All dates/units/provider IDs checked against fixed study definition. WSTS exact original pin and ALFRED vintage CSV header, workbook reconciliation and schema verified via existing consumer before publication.
+- Commands (paths are illustrative; all directories outside repo, owner only, destinations must not exist):
+
+      python research/technical-lab/industrial_vault_pack.py pack /private/intake REVIEW_SHA /private/archive
+      python research/technical-lab/industrial_vault_pack.py verify /private/archive MANIFEST_SHA
+      python research/technical-lab/industrial_vault_pack.py backup /private/archive MANIFEST_SHA /private/backup --rights-confirmed
+      python research/technical-lab/industrial_vault_pack.py restore /private/backup MANIFEST_SHA /private/restored --rights-confirmed
+      python research/technical-lab/industrial_vault_export.py /private/restored MANIFEST_SHA /private/results/study.json
+
+- Archive is exactly six content-addressed raw payloads and manifest. Manifest stores original capture/identity/rights attestations and review hash. Review document/evidence itself must be preserved separately, with its own backup. File fsync, directory fsync, exclusive destinations, manifest written last; incomplete copies must not be used unless full verify passes. No silent overwrite or repair. Backup and restore require explicit rights affirmation and verify both source and destination. Source authenticity/rights are not proven by hash or flags.
+- Synthetic drill creates private intake, packs, backs up, deletes only temporary fixture intake/archive, restores, then compares all source bytes and complete derived outputs including 276 target months and seven features, zero network. Negative tests include corruption, missing file, wrong source review, wrong vintage, denied retention/backup, Git destination and overwrite.
+ 
+## Limits and next gate
+POSIX trusted exclusive filesystem, not adversarial concurrency or Windows-native support; no encryption, remote replication, off-site backup, authenticated evidence, or automatic scheduler. Multiple folders on one disk are not disaster recovery. Exact source sets and manifest version only; no generic PIT selector, incremental macro revision store, or live connector. No real raw data recovered from earlier CI, no actual long-window correlations. #137 still needs approved durable private location, separately backed-up rights evidence and actual authorized inputs; verify restore on a separate physical/storage failure domain before operational acceptance. Existing PC-access checklist remains the resumption priority. No #138/#142 changes. G0 remains blocked.

@@ -1,0 +1,199 @@
+{
+  "runId": 46203483335,
+  "head": "bdd1e449649fd6350ce8691598463b1deb625b67",
+  "status": "SOURCE_FEASIBILITY_ONLY",
+  "results": [
+    {
+      "vintage": "2023-12-29",
+      "sources": [
+        {
+          "id": "A34HNO",
+          "status": "PASS_SCHEMA",
+          "rows": 23,
+          "missing": 0,
+          "first": "2021-12",
+          "last": "2023-10",
+          "sha256": "8844129d495c7f764cf3920cbd7eaebfabebc4d578003aeafe037c1f84f1db46"
+        },
+        {
+          "id": "A34HTI",
+          "status": "PASS_SCHEMA",
+          "rows": 23,
+          "missing": 0,
+          "first": "2021-12",
+          "last": "2023-10",
+          "sha256": "80f4d17e7661c33fde13f223923ef1699e6927088e252e803b1cb00b65f7e471"
+        },
+        {
+          "id": "A34HVS",
+          "status": "PASS_SCHEMA",
+          "rows": 23,
+          "missing": 0,
+          "first": "2021-12",
+          "last": "2023-10",
+          "sha256": "fa46ea47071fbe1ed56535d0a16736ef29c684f9b667b9d62d8570711c2bffb0"
+        }
+      ],
+      "context": {
+        "status": "SOURCE_PREVIEW_NOT_VERIFIED",
+        "scope": "US_OTHER_ELECTRONIC_COMPONENTS_NOT_SEMICONDUCTOR_ONLY",
+        "period": "2023-10",
+        "asOf": "2023-12-31T00:00:00.000Z",
+        "metrics": [
+          {
+            "id": "A34HNO",
+            "growth": 6.32359354557348,
+            "acceleration": 11.90371567654842
+          },
+          {
+            "id": "A34HTI",
+            "growth": -7.221119834354239,
+            "acceleration": -0.7712077078164565
+          },
+          {
+            "id": "A34HVS",
+            "growth": 4.557015684612131,
+            "acceleration": 6.337053828286643
+          }
+        ],
+        "inventoryToShipments": 2.1800121629839855,
+        "inventoryToShipmentsYoYDelta": -0.27674917656667164,
+        "ordersToShipments": 0.9884451652138658,
+        "ordersToShipmentsYoYDelta": 0.016423121975205346,
+        "limitations": [
+          "Nominal dollars, seasonally adjusted; inventory/shipments is a stock-flow ratio, not company inventory turnover or days inventory.",
+          "Orders/shipments is not semiconductor book-to-bill, not necessarily matched orders or a forecast.",
+          "No combined cycle label, score, or trading authority."
+        ]
+      }
+    },
+    {
+      "vintage": "2025-12-31",
+      "sources": [
+        {
+          "id": "A34HNO",
+          "status": "PASS_SCHEMA",
+          "rows": 22,
+          "missing": 0,
+          "first": "2023-12",
+          "last": "2025-09",
+          "sha256": "4b5325ae8d615e224a24673aae11ea6670cc52413d8cd1dfe097118c88640b59"
+        },
+        {
+          "id": "A34HTI",
+          "status": "PASS_SCHEMA",
+          "rows": 22,
+          "missing": 0,
+          "first": "2023-12",
+          "last": "2025-09",
+          "sha256": "60b0926148bd687b4945c4c11038b4ed082d5cc8da1a0f33f71fe8e19d22d6af"
+        },
+        {
+          "id": "A34HVS",
+          "status": "PASS_SCHEMA",
+          "rows": 22,
+          "missing": 0,
+          "first": "2023-12",
+          "last": "2025-09",
+          "sha256": "7dcd0477957a53ab8b0e90e96717ff410d55cb99100db5ba1fe57e6da038e623"
+        }
+      ],
+      "context": {
+        "status": "SOURCE_PREVIEW_NOT_VERIFIED",
+        "scope": "US_OTHER_ELECTRONIC_COMPONENTS_NOT_SEMICONDUCTOR_ONLY",
+        "period": "2025-09",
+        "asOf": "2026-01-02T00:00:00.000Z",
+        "metrics": [
+          {
+            "id": "A34HNO",
+            "growth": 5.7720358408001715,
+            "acceleration": -1.3015875867106619
+          },
+          {
+            "id": "A34HTI",
+            "growth": 0.5540592535590694,
+            "acceleration": 2.297011663380222
+          },
+          {
+            "id": "A34HVS",
+            "growth": 4.59069672963639,
+            "acceleration": -3.6558672020587277
+          }
+        ],
+        "inventoryToShipments": 2.537774325111672,
+        "inventoryToShipmentsYoYDelta": -0.10187629442925816,
+        "ordersToShipments": 0.9858224898038455,
+        "ordersToShipmentsYoYDelta": 0.011010383364682297,
+        "limitations": [
+          "Nominal dollars, seasonally adjusted; inventory/shipments is a stock-flow ratio, not company inventory turnover or days inventory.",
+          "Orders/shipments is not semiconductor book-to-bill, not necessarily matched orders or a forecast.",
+          "No combined cycle label, score, or trading authority."
+        ]
+      }
+    },
+    {
+      "vintage": "2026-11-24",
+      "sources": [
+        {
+          "id": "A34HNO",
+          "status": "PASS_SCHEMA",
+          "rows": 23,
+          "missing": 0,
+          "first": "2024-11",
+          "last": "2026-09",
+          "sha256": "06351e8fd66f080db94b907b16eec3291b75b483a944e8550c38784a1c2ddce7"
+        },
+        {
+          "id": "A34HTI",
+          "status": "PASS_SCHEMA",
+          "rows": 23,
+          "missing": 0,
+          "first": "2024-11",
+          "last": "2026-09",
+          "sha256": "ec707941cfcd23ef0219f8611b42c9ce27d5cba640e44eb2a2d9d554feff05bc"
+        },
+        {
+          "id": "A34HVS",
+          "status": "PASS_SCHEMA",
+          "rows": 23,
+          "missing": 0,
+          "first": "2024-11",
+          "last": "2026-09",
+          "sha256": "abd9d8bd4637d7bafbf45dc80baed36719ae218d22f0c28149f9378035050270"
+        }
+      ],
+      "context": {
+        "status": "SOURCE_PREVIEW_NOT_VERIFIED",
+        "scope": "US_OTHER_ELECTRONIC_COMPONENTS_NOT_SEMICONDUCTOR_ONLY",
+        "period": "2026-09",
+        "asOf": "2026-11-26T00:00:00.000Z",
+        "metrics": [
+          {
+            "id": "A34HNO",
+            "growth": 19.71940763834763,
+            "acceleration": 10.551456944973214
+          },
+          {
+            "id": "A34HTI",
+            "growth": 8.288012255840682,
+            "acceleration": 0.3981464529716483
+          },
+          {
+            "id": "A34HVS",
+            "growth": 12.736760726710482,
+            "acceleration": 5.63787654048502
+          }
+        ],
+        "inventoryToShipments": 2.4236242070975482,
+        "inventoryToShipmentsYoYDelta": -0.09956868041694733,
+        "ordersToShipments": 1.0533173324189953,
+        "ordersToShipmentsYoYDelta": 0.061434843049068766,
+        "limitations": [
+          "Nominal dollars, seasonally adjusted; inventory/shipments is a stock-flow ratio, not company inventory turnover or days inventory.",
+          "Orders/shipments is not semiconductor book-to-bill, not necessarily matched orders or a forecast.",
+          "No combined cycle label, score, or trading authority."
+        ]
+      }
+    }
+  ]
+}
