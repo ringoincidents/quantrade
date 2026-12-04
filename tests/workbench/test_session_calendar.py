@@ -41,8 +41,9 @@ class CalendarTests(unittest.TestCase):
 
     def test_fail_closed_missing_coverage_and_krx(self):
         for market,instant,reason in [
-            ("KRX","2026-11-28T16:00:00+09:00","CALENDAR_MARKET_UNVERIFIED"),
-            ("XNYS","2026-12-05T16:00:00+09:00","CALENDAR_OUTSIDE_COVERAGE"),
+            ("KRX","2026-11-28T16:00:00+09:00","CALENDAR_OUTSIDE_COVERAGE"),
+            ("UNKNOWN","2026-12-04T16:00:00+09:00","CALENDAR_MARKET_UNVERIFIED"),
+            ("XNYS","2027-01-01T16:00:00+09:00","CALENDAR_OUTSIDE_COVERAGE"),
             ("XNYS","2026-11-23T10:00:00-05:00","NO_COMPLETED_SESSION_IN_COVERAGE"),
             ("XNYS","2026-11-28T16:00:00","INVALID_AS_OF")]:
             result=c.assess(market,at(instant))
@@ -57,3 +58,31 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(winter.astimezone(timezone.utc).hour,18)
         with self.assertRaisesRegex(ValueError,"CALENDAR_OUTSIDE_COVERAGE"):
             c.us_scheduled_session("XNYS",summer.date())
+
+    def test_december_us_holiday_early_close(self):
+        for market in ("XNYS","XNAS"):
+            self.assertIsNone(c.us_scheduled_session(market,date(2026,12,25)))
+            before=c.latest_scheduled_close(market,at("2026-12-24T17:59:59+00:00"))
+            after=c.latest_scheduled_close(market,at("2026-12-24T18:00:00+00:00"))
+            self.assertEqual(before.session_date,date(2026,12,23))
+            self.assertEqual(after.session_date,date(2026,12,24))
+            self.assertEqual(c.latest_scheduled_close(market,at("2026-12-25T21:00:00+00:00")),after)
+
+    def test_krx_close_and_no_publication_assumption(self):
+        before=c.assess("KRX",at("2026-12-04T15:29:59+09:00"))
+        after=c.assess("KRX",at("2026-12-04T15:30:00+09:00"))
+        self.assertEqual(before["session_date"],"2026-12-03")
+        self.assertEqual(after["session_date"],"2026-12-04")
+        self.assertEqual(after["state"],"PROVIDER_PUBLICATION_UNVERIFIED")
+        self.assertIsNone(after["plan_eligible_at"])
+        self.assertIsNone(after["provider_source"])
+        self.assertFalse(after["actual_finality_verified"])
+        self.assertFalse(after["decision_authorized"])
+        self.assertEqual(c.assess("KRX",at("2026-12-04T16:00:00+09:00"),declared_session="2026-12-03")["state"],"SESSION_MISMATCH")
+
+    def test_krx_year_end_and_coverage(self):
+        for day,prior in [(25,24),(31,30)]:
+            self.assertIsNone(c.kr_scheduled_session(date(2026,12,day)))
+            self.assertEqual(c.latest_scheduled_close("KRX",at(f"2026-12-{day}T16:00:00+09:00")).session_date,date(2026,12,prior))
+        self.assertEqual(c.assess("KRX",at("2027-01-01T16:00:00+09:00"))["reason"],"CALENDAR_OUTSIDE_COVERAGE")
+        self.assertEqual(c.assess("KRX",at("2026-12-01T09:00:00+09:00"))["reason"],"NO_COMPLETED_SESSION_IN_COVERAGE")

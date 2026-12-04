@@ -42,6 +42,20 @@ def price(value):
         raise ValueError("INVALID_PRICE")
     return value
 
+def provider_contract(provider, instrument, kind, session, source_ref):
+    """Validate parser metadata, not authenticity or upstream independence."""
+    venue=market(instrument)
+    if not isinstance(source_ref,str):
+        return False
+    day=session.isoformat()
+    if provider=="KRX" and venue=="KRX" and kind==REGULAR:
+        return source_ref in ("KRX/stk_bydd_trd/"+day,"KRX/ksq_bydd_trd/"+day)
+    if provider=="TOSS" and venue=="KRX" and kind==DAILY:
+        return source_ref=="TOSS/candles/1d/"+instrument+"/"+day
+    if provider=="MASSIVE" and venue in ("XNYS","XNAS") and kind==REGULAR:
+        return source_ref=="MASSIVE/open-close/"+instrument.split(":")[1]+"/"+day
+    return False
+
 def observation(provider, instrument, currency, session, value, kind, retrieved_at, source_ref):
     if not isinstance(session, date) or isinstance(session, datetime):
         raise ValueError("INVALID_SESSION")
@@ -51,6 +65,8 @@ def observation(provider, instrument, currency, session, value, kind, retrieved_
         raise ValueError("INVALID_RETRIEVAL_TIME")
     if not isinstance(source_ref,str) or not source_ref.strip():
         raise ValueError("MISSING_SOURCE_REFERENCE")
+    if not provider_contract(provider,instrument,kind,session,source_ref):
+        raise ValueError("INVALID_PROVIDER_CONTRACT")
     return Observation(provider,instrument,currency,session,price(value),RAW,kind,retrieved_at,source_ref)
 
 def parse_krx_daily(payload, *, instrument, session, retrieved_at, endpoint):
@@ -133,9 +149,11 @@ def compare(primary, reference, *, expected_instrument, expected_session, schedu
                 return result("CURRENCY_OR_BASIS_MISMATCH")
             if not isinstance(q.retrieved_at,datetime) or q.retrieved_at.utcoffset() is None or not scheduled_close<=q.retrieved_at<=as_of:
                 return result("INVALID_RETRIEVAL_TIME")
-            price(q.price)
-            if not q.source_ref or q.kind not in (REGULAR,DAILY):
+            if not isinstance(q.price,Decimal):
                 return result("INVALID_OBSERVATION")
+            price(q.price)
+            if not provider_contract(q.provider,q.instrument,q.kind,q.session,q.source_ref):
+                return result("INVALID_PROVIDER_CONTRACT")
     except (KeyError,TypeError,ValueError,ArithmeticError):
         return result("INVALID_OBSERVATION")
     if primary.provider==reference.provider:

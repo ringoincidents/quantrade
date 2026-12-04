@@ -20,9 +20,9 @@ class CloseParityTests(unittest.TestCase):
     def cmp(self,a,b):
         return p.compare(a,b,expected_instrument=self.i,expected_session=self.day,scheduled_close=self.close,as_of=self.now)
     def test_exact_match_is_not_authority(self):
-        a=self.primary(); b=replace(self.reference(),kind=p.REGULAR)
+        a=self.primary(); b=self.reference()
         r=self.cmp(a,b)
-        self.assertEqual(r["state"],"EXACT_MATCH_UNVERIFIED")
+        self.assertEqual(r["state"],"SESSION_DEFINITION_UNVERIFIED_MATCH")
         self.assertFalse(r["decision_authorized"])
         self.assertFalse(r["actual_finality_verified"])
         self.assertFalse(r["independent_upstream_verified"])
@@ -32,8 +32,8 @@ class CloseParityTests(unittest.TestCase):
         self.assertEqual(self.cmp(self.primary(),self.reference())["state"],"SESSION_DEFINITION_UNVERIFIED_MATCH")
         self.assertEqual(self.cmp(self.primary(),replace(self.reference(),price=Decimal("12346")))["state"],"SESSION_DEFINITION_UNVERIFIED_MISMATCH")
     def test_exact_mismatch_no_tolerance(self):
-        b=replace(self.reference(),kind=p.REGULAR,price=Decimal("12345.000000000001"))
-        self.assertEqual(self.cmp(self.primary(),b)["state"],"PRICE_MISMATCH")
+        b=replace(self.reference(),price=Decimal("12345.000000000001"))
+        self.assertEqual(self.cmp(self.primary(),b)["state"],"SESSION_DEFINITION_UNVERIFIED_MISMATCH")
     def test_missing_same_provider_and_basis(self):
         a=self.primary()
         self.assertEqual(self.cmp(a,None)["state"],"MISSING_SOURCE")
@@ -71,3 +71,13 @@ class CloseParityTests(unittest.TestCase):
         for value in (True,1.0,"NaN","0","-1",Decimal("Infinity"),"1.0000000000001"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 p.price(value)
+
+    def test_untrusted_provider_metadata_and_direct_value(self):
+        a=self.primary(); b=self.reference()
+        for bad in (replace(b,provider=""),replace(b,provider="FAKE"),
+                    replace(b,provider="toss"),replace(b,kind=p.REGULAR),
+                    replace(b,source_ref=" "),replace(b,source_ref=a.source_ref)):
+            r=self.cmp(a,bad)
+            self.assertEqual(r["state"],"INVALID_PROVIDER_CONTRACT")
+            self.assertFalse(r["decision_authorized"])
+        self.assertEqual(self.cmp(a,replace(b,price="12345"))["state"],"INVALID_OBSERVATION")
