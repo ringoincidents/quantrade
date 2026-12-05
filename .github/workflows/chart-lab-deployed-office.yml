@@ -1,0 +1,22 @@
+name: Chart Lab existing Railway Office frontend
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-deployed-office.yml']
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 23e815f5fe845e9ebe5019be03c197450592d5c6
+          persist-credentials: false
+      - name: Build exact existing-office additive image
+        run: |
+          test "$(git rev-parse HEAD)" = "23e815f5fe845e9ebe5019be03c197450592d5c6"
+          docker build -t qt-chart-existing-office -f verification/private-office/Dockerfile.ui-auth-chart-frontend .
+      - name: Nonroot offline regression
+        run: docker run --rm --network none --entrypoint python qt-chart-existing-office -m unittest -v test_chart_lab_frontend test_ui_authenticated test_operations_board_candidate
