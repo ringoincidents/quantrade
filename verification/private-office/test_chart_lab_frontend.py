@@ -14,13 +14,13 @@ class FrontendTests(unittest.TestCase):
     def setUp(self):
         self.office=AuthUI();self.office.setUp();self.addCleanup(self.office.tearDown)
     def test_auth_routes_and_existing_board(self):
-        self.assertEqual(self.office.request("/chart-lab")[0],401)
+        self.assertEqual(self.office.request("/chart-lab")[0],303)
         self.office.login()
         self.assertEqual(self.office.request("/chart-lab")[0],503)
         self.office.server.chart_lab=Fixture()
         status,h,b=self.office.request("/chart-lab")
         self.assertEqual(status,200);self.assertIn("script-src 'self'",h["Content-Security-Policy"])
-        self.assertNotIn("__TOKEN__",b);self.assertIn("/chart-lab/workspace.js",b)
+        self.assertNotIn("__TOKEN__",b);self.assertIn("/chart-lab/workspace.js",b);self.assertIn('id="rail"',b);self.assertIn('id="close"',b)
         self.assertIn("/chart-lab",self.office.request("/workspace?space=lab")[2])
         self.assertIn("연구본부",self.office.request("/workspace?space=office")[2])
         self.assertIn("투자 업무 대장",self.office.request("/legacy")[2])

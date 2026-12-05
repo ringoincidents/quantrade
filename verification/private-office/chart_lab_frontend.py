@@ -117,7 +117,7 @@ def document(assets):
     code=code.replace("fetch(path,","fetch('/chart-lab'+path,",1).replace("qt_session_v03","qt_office_chart_session_v03")
     if "__TOKEN__" in code or "X-Local-Token" in code or "fetch('/chart-lab'+path," not in code:
         raise ValueError("UI_CONTRACT")
-    return (head+'<p><a href="/workspace?space=lab">기존 업무실로 돌아가기</a></p>'
+    return (head
             '<script src="/chart-lab/renderer.bundle.js"></script><script src="/chart-lab/workspace.js"></script>'+end,code)
 
 def configure(encoded):
@@ -136,6 +136,7 @@ def configure(encoded):
 def handle(h,method):
     if not h.preflight():return
     if not h.auth.active(h.session()):
+        if method=="GET" and urlsplit(h.path).path==PREFIX:return h.send(303,location="/login")
         return h.send(401,b'{"error":"UNAUTHORIZED"}',"application/json")
     lab=getattr(h.server,"chart_lab",None)
     if lab is None or not lab.ready():return h.send(503,b'{"state":"CHART_LAB_LOCKED"}',"application/json")
