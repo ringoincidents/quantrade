@@ -98,6 +98,18 @@ def launch():
         report,env,results=collect(root)
         # Ephemeral reference inventory is not a durable operating ledger.
         (root/"daily-input.json").write_text(json.dumps(report,ensure_ascii=False,allow_nan=False))
+        from daily_engine_chain import preflight_inventory
+        readiness=preflight_inventory(report,checked_at=datetime.now(timezone.utc).isoformat())
+        (root/"daily-readiness.json").write_text(json.dumps(readiness,ensure_ascii=False,allow_nan=False))
+        print(json.dumps({"event":"QT_DAILY_ENGINE_PREFLIGHT",
+            "status":readiness["status"],"slot_types":readiness["slot_types"],
+            "market_slots":30,"issuer_slot_templates":26,"portfolio_slots":17,
+            "reference_slots":readiness["reference_slots"],"verified_daily_slots":0,
+            "issuer_scope_verified":False,
+            "departments":{k:{"status":v["status"],"blockers":[x["dependency_id"] for x in v["blockers"]]}
+                           for k,v in readiness["departments"].items()},
+            "report_sha256":readiness["report_sha256"],
+            "order_authorized":False},allow_nan=False),flush=True)
         os.environ.update(env)
         print(json.dumps({"event":"QT_DAILY_PUBLIC_REFERENCE_BRIDGE",
             "status":report["status"],"environment":report["environment"],
