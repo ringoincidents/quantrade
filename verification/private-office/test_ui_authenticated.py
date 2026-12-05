@@ -1,0 +1,99 @@
+import unittest,threading,http.client,json
+from urllib.parse import urlencode
+import ui_authenticated as u
+import server as legacy
+class AuthUI(unittest.TestCase):
+    def setUp(self):
+        self.host="test.up.railway.app";self.origin="https://"+self.host;self.token="a"*48
+        self.server=u.Server(("127.0.0.1",0),legacy.Auth(self.token,self.origin))
+        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
+        self.cookie=None
+    def tearDown(self):
+        self.server.shutdown();self.server.server_close();self.thread.join()
+    def request(self,path,method="GET",body=None,extra=None):
+        h={"Host":self.host}
+        if self.cookie:h["Cookie"]=self.cookie
+        h.update(extra or {})
+        c=http.client.HTTPConnection("127.0.0.1",self.server.server_address[1],timeout=10)
+        try:
+            c.request(method,path,body=body,headers=h);r=c.getresponse();return r.status,dict(r.getheaders()),r.read().decode()
+        finally:c.close()
+    def login(self):
+        status,h,_=self.request("/login","POST",urlencode({"token":self.token}),{"Origin":self.origin,"Content-Type":"application/x-www-form-urlencoded"})
+        self.assertEqual(status,303)
+        self.assertIn("HttpOnly",h["Set-Cookie"])
+        self.cookie=h["Set-Cookie"].split(";")[0]
+    def test_unauthenticated(self):
+        for path in ("/","/workspace?space=office","/legacy"):
+            self.assertEqual(self.request(path)[0],303)
+        for path in ("/workspace.js","/workspace/detail?path=%2Fassets","/workspace/detail?path=%2Finbox%2Flive","/api/portfolio"):
+            self.assertEqual(self.request(path)[0],401)
+    def test_authenticated_shell_and_preserved_legacy(self):
+        self.login()
+        for path in ("/","/workspace?space=lab","/workspace?space=office"):
+            status,h,b=self.request(path)
+            self.assertEqual(status,200);self.assertIn("인증 업무실",b)
+            self.assertIn("script-src 'self'",h["Content-Security-Policy"])
+            self.assertIn("no-store",h["Cache-Control"])
+            self.assertIn("/workspace/detail",b)
+            self.assertNotIn("기존 인증 업무실에서 열기",b)
+        self.assertEqual(self.request("/workspace.js")[0],200)
+        self.assertIn("투자 업무 대장",self.request("/legacy")[2])
+        self.assertEqual(self.request("/assets")[0],200)
+        self.assertEqual(self.request("/api/portfolio")[0],503)
+    def test_detail_and_logout(self):
+        self.login()
+        for path in ("/assets","/performance","/lab","/reports","/records","/market/sources","date:2026-12-10"):
+            status,h,b=self.request("/workspace/detail?"+urlencode({"path":path}))
+            self.assertEqual(status,200,path);self.assertIn("title",json.loads(b))
+            self.assertIn("no-store",h["Cache-Control"])
+        self.assertEqual(self.request("/workspace/detail?path=%2Fapi%2Flink-check")[0],404)
+        self.assertEqual(self.request("/workspace/detail?path=https%3A%2F%2Fexample.com")[0],404)
+        self.assertEqual(self.request("/logout","POST","",{"Origin":self.origin})[0],303)
+        self.assertEqual(self.request("/workspace/detail?path=%2Fperformance")[0],401)
+    def test_host_origin_checks(self):
+        self.assertEqual(self.request("/workspace",extra={"Host":"wrong.example"})[0],403)
+        self.assertEqual(self.request("/login","POST",urlencode({"token":self.token}),{"Origin":"https://wrong.example","Content-Type":"application/x-www-form-urlencoded"})[0],403)
+    def test_public_projection_in_existing_nav_and_auth(self):
+        import tempfile,os,time
+        from pathlib import Path
+        import public_duty_projection as p
+        with tempfile.TemporaryDirectory() as tmp:
+            f=Path(tmp)/"duty.json";at=int(time.time())
+            row={"state":"COLLECTED","due":at-60,"archive":"VERIFIED_LOCAL_READBACK","observed_at":__import__("datetime").datetime.fromtimestamp(at-30,__import__("datetime").timezone.utc).isoformat(),"source_sha":"a"*64,"values":{"UST_PAR_2Y":{"date":"2026-01-01","value":"4.12"},"UST_PAR_10Y":{"date":"2026-01-01","value":"4.56"}}}
+            body={"schema":"QT_PUBLIC_OFFICE_PROJECTION_V1","environment":"SCENARIO","generated_at":at,"jobs":{"UST_PAR":row,"BLS_V1":{"state":"BLOCKED","due":at-10,"archive":"NOT_VERIFIED","observed_at":None,"source_sha":None,"values":{}}},"periods":{},"hq_unknown":1,"trade_authorized":False}
+            f.write_bytes(p.canonical({"body":body,"sha256":p.digest(body)}));f.chmod(0o600)
+            self.server.projection_file=f;self.server.projection_uid=os.getuid()
+            self.assertEqual(self.request("/workspace?space=field")[0],303)
+            self.login()
+            self.assertIn("4.12",self.request("/workspace?space=field")[2])
+            self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
+            self.assertIn("HQ 전달 불확실",self.request("/workspace?space=office")[2])
+            f.write_bytes(b"corrupt")
+            self.assertIn("공개 업무 원장 미설정 또는 검증 실패",self.request("/workspace?space=field")[2])
+    def test_stage_a_authenticated_projection_restart_replay(self):
+        import tempfile,time
+        from pathlib import Path
+        import stage_a_transport as s
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"stage-a-receipts.sqlite";now=int(time.time())
+            keys=(b"a"*32,b"b"*32)
+            row={"state":"BLOCKED","due":None,"archive":"NOT_VERIFIED","observed_at":None,"source_sha":None,"values":{}}
+            body={"schema":"QT_PUBLIC_OFFICE_PROJECTION_V1","environment":"SCENARIO","generated_at":now,"jobs":{"UST_PAR":row,"BLS_V1":row},"periods":{},"hq_unknown":7,"trade_authorized":False}
+            body["research"]=[{"id":"fixture-lab","state":"REVIEW_REQUIRED","deadline":"2026-11-29T00:00:00Z","trials":{"FAILED":1},"derivative_count":1,"adopted":False}]
+            obj=s.envelope(body,now,keys[0])
+            def post(x):return self.request(s.PATH,"POST",s.p.canonical(x),{"Content-Type":"application/json"})
+            self.assertEqual(post(obj)[0],503)
+            self.server.stage_receiver=s.Receiver(path,*keys,"SCENARIO")
+            self.assertEqual(post({**obj,"signature":"invalid"})[0],400)
+            status,_,raw=post(obj);self.assertEqual(status,200)
+            self.assertFalse(s.verify_receipt(obj,json.loads(raw),keys[1])["holdings_acceptance_verified"])
+            self.server.stage_receiver=s.Receiver(path,*keys,"SCENARIO")
+            self.assertEqual(post(obj)[0],200)
+            self.assertEqual(post(s.envelope({**body,"generated_at":now-1},now,keys[0]))[0],400)
+            self.assertEqual(post(s.envelope({**body,"hq_unknown":8},now,keys[0]))[0],400)
+            self.login();self.assertIn("HQ 전달 불확실",self.request("/workspace?space=office")[2])
+            self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
+            self.assertIn("fixture-lab",self.request("/workspace?space=lab")[2])
+            self.assertIn("REVIEW_REQUIRED",self.request("/workspace?space=lab")[2])
+if __name__=="__main__":unittest.main()

@@ -1,0 +1,25 @@
+[Unit]
+Description=QuanTrade Stage A isolated public duty cycle
+After=network-online.target
+[Service]
+Type=oneshot
+User=qt-verify
+Group=qt-verify
+WorkingDirectory=/opt/quantrade-verify/current/verification/operations-duty
+EnvironmentFile=/etc/quantrade-verify/stage-a.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=/usr/bin/python3 -I -B -c "import sys; sys.exit(0 if sys.version_info[:3] == (3,14,4) else 1)"
+ExecStart=/usr/bin/python3 -B /opt/quantrade-verify/current/verification/operations-duty/stage_a_cycle.py --root /srv/qt-stage-a-verification tick
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/srv/qt-stage-a-verification
+UMask=0077
+MemoryMax=96M
+CPUQuota=20%
+TasksMax=16
+TimeoutStartSec=120
+# No Install section; explicit authorized bounded execution only.

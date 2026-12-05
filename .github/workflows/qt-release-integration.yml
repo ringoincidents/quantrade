@@ -1,0 +1,143 @@
+name: QuanTrade 1.0 integration offline regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'quantrade/**'
+      - 'research/**'
+      - 'verification/**'
+      - 'tests/**'
+      - 'scripts/qt_release_offline.py'
+      - '.github/workflows/qt-release-integration.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [workbench, vault, reference, macro, duty, capabilities, institutional, valuation, counter, office, worker, office-register]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing test dependencies
+        run: python -m pip install requests urllib3 pytest
+      - name: Run guarded offline suite
+        run: python scripts/qt_release_offline.py ${{ matrix.suite }}
+
+  stage-a-python314:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [duty, office-public, office, sec]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.4'
+      - name: Verify exact runtime and stdlib dependencies
+        run: |
+          python -I -B -c 'import sys,ssl,sqlite3,fcntl,zoneinfo,xml.etree.ElementTree; assert sys.version_info[:3]==(3,14,4); zoneinfo.ZoneInfo("Asia/Seoul"); zoneinfo.ZoneInfo("America/New_York"); print(sys.version,ssl.OPENSSL_VERSION,sqlite3.sqlite_version)'
+      - name: Install pinned broker regression dependency in isolated CI only
+        if: matrix.suite == 'office'
+        run: python -m pip install --no-deps urllib3==2.8.0
+      - name: Run offline suite (public lane has no third-party install)
+        run: python -B scripts/qt_release_offline.py ${{ matrix.suite }}
+
+  public-treasury-roundtrip:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: One public official Treasury request; private temporary archive and restore
+        env:
+          PYTHONPATH: verification/private-office:research/market_data_vault
+        run: |
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/qt-treasury.XXXXXX")
+          trap 'rm -rf "$private"' EXIT
+          python verification/private-office/treasury_archive.py prove --dir "$private"
+
+  office-image-verification:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build existing authenticated office image without provider access
+        run: docker build --network none -t qt-office-verify -f verification/private-office/Dockerfile.ui-auth .
+      - name: Exercise private storage and auth as the image non-root user
+        run: docker run --rm --network none --entrypoint python qt-office-verify -m unittest -v test_manual_office test_manual_journal test_treasury_archive test_ips_diagnostic test_manual_accounting test_bls_archive
+      - name: Isolated synthetic holdout and evaluator permission probe
+        run: docker run --rm --network none --user 0:0 --mount "type=bind,source=$PWD/verification/operations-duty/holdout_isolation_probe.py,target=/probe.py,readonly" --entrypoint python qt-office-verify /probe.py
+      - name: Separate private and market mount; recreate container and restore synthetic data
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/qt-restart.XXXXXX")
+          trap 'sudo rm -rf "$root"' EXIT
+          mkdir "$root/personal" "$root/market"
+          chmod 755 "$root"
+          chmod 700 "$root/personal" "$root/market"
+          sudo chown 65534:65534 "$root/personal" "$root/market"
+          for mode in write read; do
+            docker run --rm --network none --mount "type=bind,source=$root,target=/state" --entrypoint python qt-office-verify /app/restart_storage_probe.py "$mode" --root /state
+          done
+
+  public-bls-roundtrip:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: One BLS public API request and private archive restore
+        env:
+          PYTHONPATH: verification/private-office:research/market_data_vault
+        run: |
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/qt-bls.XXXXXX")
+          trap 'rm -rf "$private"' EXIT
+          python verification/private-office/bls_archive.py prove --db "$private/reference.sqlite"
+
+  public-fx-roundtrip:
+    if: github.head_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: One official H10 request, reference archive and restore
+        env:
+          PYTHONPATH: verification/private-office:research/market_data_vault
+        run: |
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/qt-fx.XXXXXX")
+          trap 'rm -rf "$private"' EXIT
+          python verification/private-office/official_archive.py --db "$private/reference.sqlite"
