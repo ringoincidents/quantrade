@@ -1,0 +1,140 @@
+name: Chart Lab renderer acceptance smoke
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-renderer-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: kline
+            pkg: klinecharts@10.1.1
+            repo: klinecharts/KLineChart
+          - engine: lightweight
+            pkg: lightweight-charts@5.3.0
+            repo: tradingview/lightweight-charts
+          - engine: pairlens
+            pkg: '@pairlens/fast-financial-charts@2.2.0'
+            repo: Pairlens/fast-financial-charts
+    env:
+      ENGINE: ${{ matrix.engine }}
+      PACKAGE: ${{ matrix.pkg }}
+      UPSTREAM: ${{ matrix.repo }}
+      npm_config_registry: https://registry.npmjs.org/
+      npm_config_fetch_retries: '0'
+      npm_config_fetch_timeout: '30000'
+    steps:
+      - name: Verify package metadata and install in disposable directory
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/chart-smoke"
+          cd "$RUNNER_TEMP/chart-smoke"
+          node --version
+          npm --version
+          npm view "$PACKAGE" name version repository license dist.integrity dist.tarball --json > metadata.json
+          cat metadata.json
+          node -e 'const m=require("./metadata.json"); const p=process.env.PACKAGE; if(m.name+"@"+m.version!==p||!m.repository?.url?.toLowerCase().includes("github.com/"+process.env.UPSTREAM.toLowerCase())||!m["dist.integrity"]?.startsWith("sha512-")||!m["dist.tarball"]?.startsWith("https://registry.npmjs.org/"))process.exit(1)'
+          npm init -y >/dev/null
+          npm install --package-lock-only --ignore-scripts --save-exact --no-audit --no-fund "$PACKAGE" playwright-core@1.51.1 esbuild@0.25.0 react@19.0.0 react-dom@19.0.0
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ls --all --json > dependency-tree.json
+          npm sbom --sbom-format cyclonedx > sbom.json
+          echo INSTALL_OK
+      - name: Dependency advisory inventory (not a security certification)
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/chart-smoke"
+          npm audit --json > audit.json || true
+          node -e 'const a=require("./audit.json"); console.log("AUDIT",JSON.stringify(a.metadata?.vulnerabilities??a.error??"unavailable"))'
+      - name: Render same synthetic candles in isolated headless Chrome
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/chart-smoke"
+          cat > common.js <<'EOF'
+          export const bars=Array.from({length:2000},(_,i)=>{const p=100+i*.01+Math.sin(i*.12)*3;return {timestamp:Date.UTC(2018,0,1+i),open:p,high:p+1.5,low:p-1.5,close:p+Math.sin(i),volume:1000+i};});
+          export const el=document.getElementById('chart');
+          export function ready(details={}){window.qt={...details,ready:true,elapsed:performance.now()-window.t0};}
+          EOF
+          cat > kline.js <<'EOF'
+          import {init} from 'klinecharts';
+          import {bars,el,ready} from './common';
+          window.t0=performance.now();
+          const chart=init(el);
+          if(!chart)throw Error('init failed');
+          chart.setDataLoader({getBars:({type,callback})=>callback(type==='init'?bars:[],false)});
+          chart.setSymbol({ticker:'QT_FIXTURE',pricePrecision:2,volumePrecision:0});
+          chart.setPeriod({type:'day',span:1});
+          window.chart=chart;
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{if(chart.getDataList().length!==bars.length)throw Error('bar count');ready({bars:chart.getDataList().length});}));
+          EOF
+          cat > lightweight.js <<'EOF'
+          import {createChart,CandlestickSeries} from 'lightweight-charts';
+          import {bars,el,ready} from './common';
+          window.t0=performance.now();
+          const chart=createChart(el,{width:el.clientWidth,height:el.clientHeight});
+          const series=chart.addSeries(CandlestickSeries);
+          series.setData(bars.map(({timestamp,...b})=>({...b,time:timestamp/1000})));
+          chart.timeScale().fitContent();
+          window.chart=chart;
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{if(series.data().length!==bars.length)throw Error('bar count');ready({bars:series.data().length});}));
+          EOF
+          cat > pairlens.js <<'EOF'
+          import React from 'react';
+          import {createRoot} from 'react-dom/client';
+          import {FastFinancialChart} from '@pairlens/fast-financial-charts/react';
+          import {bars,el,ready} from './common';
+          window.t0=performance.now();
+          const ref=React.createRef();
+          createRoot(el).render(React.createElement(FastFinancialChart,{ref,series:[{id:'QT_FIXTURE',label:'QT_FIXTURE',bars:bars.map(({timestamp,...b})=>({...b,ts:timestamp})),color:'#22c55e',pricePrecision:2}],timeframe:'1d',defaultViewport:{type:'last-bars',bars:200},style:{width:'100%',height:'100%'}}));
+          let n=0;
+          function check(){if(ref.current&&el.querySelector('canvas')){window.chart=ref.current;ready({inputBars:bars.length,readbackVerified:false});}else if(n++<180)requestAnimationFrame(check);}
+          requestAnimationFrame(check);
+          EOF
+          node node_modules/esbuild/bin/esbuild "$ENGINE.js" --bundle --outfile=chart.js --format=iife
+          cat > index.html <<'EOF'
+          <!doctype html><html><body style="margin:0"><div id="chart" style="width:100vw;height:90vh"></div><script src="chart.js"></script></body></html>
+          EOF
+          cat > run.cjs <<'EOF'
+          const {chromium}=require('playwright-core');
+          const {execSync}=require('child_process');
+          const path=require('path');
+          (async()=>{
+            const executablePath=execSync('which google-chrome || which chromium || which chromium-browser',{encoding:'utf8'}).trim();
+            const browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            try{
+              for(const [name,viewport,isMobile] of [['desktop',{width:1000,height:640},false],['mobile-emulation',{width:390,height:844},true]]){
+                const context=await browser.newContext({viewport,isMobile,hasTouch:isMobile,deviceScaleFactor:1});
+                await context.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
+                const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+                await page.goto('file://'+path.resolve('index.html'));
+                await page.waitForFunction(()=>window.qt?.ready,{},{timeout:12000});
+                await page.waitForTimeout(300);
+                const result=await page.evaluate(()=>({ ...window.qt,canvases:[...document.querySelectorAll('canvas')].filter(c=>c.width>0&&c.height>0).length,webgl2:!!document.createElement('canvas').getContext('webgl2')}));
+                if(!result.canvases||errors.length)throw Error(JSON.stringify({result,errors}));
+                await page.screenshot({path:name+'.png'});
+                console.log('RENDER_SMOKE',JSON.stringify({engine:process.env.ENGINE,viewport:name,...result,errors}));
+                await context.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          EOF
+          node run.cjs
+      - name: Preserve synthetic test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chart-smoke-${{ matrix.engine }}
+          path: |
+            ${{ runner.temp }}/chart-smoke/metadata.json
+            ${{ runner.temp }}/chart-smoke/package-lock.json
+            ${{ runner.temp }}/chart-smoke/dependency-tree.json
+            ${{ runner.temp }}/chart-smoke/sbom.json
+            ${{ runner.temp }}/chart-smoke/audit.json
+            ${{ runner.temp }}/chart-smoke/*.png
+          retention-days: 3
