@@ -76,9 +76,9 @@ Environment=QT_CHART_LAB_RESPONSE_KEY_FILE=$server/response.key
 ExecStart=/usr/bin/python3 -B $src/verification/private-office/chart_lab_remote.py
 UMask=0077
 NoNewPrivileges=true
-ProtectSystem=strict
+ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=$mnt/owner
+ReadOnlyPaths=$src $server
 PrivateTmp=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 MemoryMax=128M
