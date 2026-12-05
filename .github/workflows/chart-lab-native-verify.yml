@@ -1,0 +1,39 @@
+name: Chart Lab isolated native seam verification
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-native-verify.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f93ce1f24253342b93e5c1c76e9b1ff0b61e1efc
+          persist-credentials: false
+      - name: Confirm exact source
+        run: |
+          test "$(git rev-parse HEAD)" = "f93ce1f24253342b93e5c1c76e9b1ff0b61e1efc"
+          python3 --version
+      - name: Targeted synthetic tests with no network
+        env:
+          PYTHONPATH: .:research/market_data_vault
+        run: |
+          python3 - <<'PY'
+          import socket, unittest
+          def deny(*args, **kwargs):
+              raise RuntimeError("Network disabled during synthetic tests")
+          socket.socket.connect = deny
+          socket.socket.connect_ex = deny
+          socket.create_connection = deny
+          socket.getaddrinfo = deny
+          loader = unittest.TestLoader()
+          suite = unittest.TestSuite()
+          for module in ("test_chart_lab_bridge", "test_feature_bridge", "test_ma_geometry", "test_extended_indicators", "test_price_geometry"):
+              suite.addTests(loader.loadTestsFromName(module))
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY
