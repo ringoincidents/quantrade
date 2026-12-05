@@ -43,7 +43,7 @@ const rev=await page.evaluate(()=>getData().state.revision);
 await page.locator('[data-panel=commands]').tap();await page.locator('#command-search').fill('SMA 120 추가');await page.locator('#command-results').getByText('SMA 120 추가',{exact:true}).tap();await wait(rev+1);assert(await page.evaluate(()=>getData().state.periods.includes(120)));
 await page.locator('#command-search').fill('매수 주문');assert.equal(await page.locator('#command-results').textContent(),'등록된 명령 없음');
 await page.locator('#command-search').fill('이동평균');await page.locator('#command-results').getByText('지표 · SMA 이동평균선').tap();
-await page.locator('#preset-name').fill('장기 추세');await page.locator('#preset-save').tap();
+assert(await page.evaluate(()=>QTChart.getChart().getIndicators({name:'QT_NATIVE_MA'})[0].calcParams.includes(120)),'re-added SMA must be visible');await page.locator('#preset-name').fill('장기 추세');await page.locator('#preset-save').tap();
 await page.locator('[aria-label="SMA 120 표시 전환"]').first().tap();
 await page.locator('#preset-list').getByText('적용',{exact:true}).tap();assert.equal(await page.evaluate(()=>getData().state.revision),rev+1);
 assert(await page.evaluate(()=>QTChart.getChart().getIndicators({name:'QT_NATIVE_MA'})[0].calcParams.includes(120)));
