@@ -49,7 +49,7 @@ def main():
     opener=build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ssl.create_default_context()))
     def call(q,v):
         data=json.dumps({"query":q,"variables":v}).encode()
-        with opener.open(Request(ENDPOINT,data=data,headers={"Project-Access-Token":token,"Content-Type":"application/json"}),timeout=20) as r:
+        with opener.open(Request(ENDPOINT,data=data,headers={"Project-Access-Token":token,"Content-Type":"application/json","Accept":"application/json","User-Agent":"QuanTrade-ChartLab/0.3"}),timeout=20) as r:
             verify(r.status==200 and r.geturl()==ENDPOINT)
             raw=r.read(262145)
         verify(len(raw)<=262144)
@@ -81,7 +81,13 @@ if __name__=="__main__":
     try:main()
     except BaseException as e:
         # Report only fixed labels, status number and exception class, never values.
-        if isinstance(e,HTTPError):kind="HTTP_"+str(e.code)
+        if isinstance(e,HTTPError):
+            kind="HTTP_"+str(e.code)
+            if e.code==403:
+                try:
+                    body=e.read(4096).lower()
+                    if b"error code: 1010" in body:kind="HTTP_403_EDGE_1010"
+                except Exception:pass
         elif isinstance(e,URLError):kind="NETWORK_OR_TLS"
         elif isinstance(e,RuntimeError) and str(e) in {"GRAPHQL_AUTHORIZATION","GRAPHQL_SCHEMA_OR_INPUT","GRAPHQL_OTHER"}:kind=str(e)
         elif isinstance(e,(TimeoutError,ssl.SSLError)):kind="NETWORK_OR_TLS"
