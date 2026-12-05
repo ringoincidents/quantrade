@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 from indicators import sma, ma_geometry, LIBRARY_VERSION, INDICATOR_CATALOG
 from quantrade.institutional.chart_workstation import TechnicalEngine
-VERSION='qt-cl-offline-v0.3'; ENGINE=LIBRARY_VERSION; FRAMES=('D','W','M','Y')
+VERSION='qt-cl-offline-v0.5-editor'; ENGINE=LIBRARY_VERSION; FRAMES=('D','W','M','Y')
 def canon(o): return json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False)
 def sha(o): return hashlib.sha256(canon(o).encode()).hexdigest()
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -104,11 +104,11 @@ class Store:
    s,snaps=self._read(db,sid);snap=snaps[s['frame']];values=series(snap,s['periods'])
    bars=[{'timestamp':b['time'],**{k:b[k] for k in ('open','high','low','close','volume')}} for b in snap['bars']]
    spec=TechnicalEngine.chart_spec({'symbol':'FIXTURE','timeframe':snap['frame'],'bars':bars,'overlays':values,'annotations':list(s['objects'].values())})
-   return {'state':s,'snapshot':snap,'series':values,'session':sid,'chart':spec,'definition':{'id':'SMA:v1',**INDICATOR_CATALOG['SMA:v1']},'order_authorized':False,'external_ai_authorized':False}
+   return {'state':s,'snapshot':snap,'series':values,'session':sid,'chart':spec,'definition':{'id':'SMA:v1',**INDICATOR_CATALOG['SMA:v1']},'order_authorized':False,'external_ai_authorized':False,'editor':{'schema':'qt.semantic-drawing.v1','tools':['trend','horizontal','channel'],'undo_scope':'drawing_only'}}
  def reduce(self,s,e,snaps):
   s=json.loads(canon(s)); c=e['command'];op=c['op']; a=c['args']; snap=snaps[s['frame']]; actor=e['actor']; meta={'actor':actor,'created_at':e['at'],'snapshot':snap['id'],'asof':snap['asof'],'engine':ENGINE,'revision':s['revision']+1}
   require(c['snapshot']==snap['id'] and type(c['rev']) is int and c['rev']==s['revision'],'STALE'); require(actor in ('founder_fixture','mock_ai'),'ACTOR')
-  require(op in ('frame','indicator','select','draw','analyze','interpret','revise','hypothesis'),'OP_DENIED')
+  require(op in ('frame','indicator','select','draw','analyze','interpret','revise','hypothesis','object_create','object_update','object_delete','object_undo','object_redo'),'OP_DENIED')
   if actor=='mock_ai':require(op=='interpret','AI_SCOPE')
   def keys(*k):require(set(a)==set(k),'ARG_SCHEMA')
   def rng(v):require(isinstance(v,list) and len(v)==2 and all(type(i) is int for i in v) and 0<=v[0]<v[1]<len(snap['bars']),'BAD_RANGE')
@@ -123,11 +123,57 @@ class Store:
    keys('id','skill');ident(a['id']);require(a['id'] not in s['evidence'],'DUPLICATE');require(s['selection'] is not None,'NO_SELECTION');result=skill(snap,a['skill'],s['selection'],snaps);s['evidence'][a['id']]={**meta,'result':result,'skill':a['skill'],'range':s['selection'],'frame':s['frame']}
   elif op=='interpret':
    keys('id','evidence');ident(a['id']);ev=s['evidence'].get(a['evidence']);require(ev and ev['snapshot']==snap['id'] and a['id'] not in s['objects'],'BAD_EVIDENCE');s['objects'][a['id']]={**meta,'kind':'analysis','frame':s['frame'],'range':ev['range'],'evidence':a['evidence'],'text':'모의 AI: 관측 결과를 기록. 방향 예측 및 매매 판단 없음.','history':[]}
+  elif op.startswith('object_'):
+   self.edit_object(s,op,a,snap,meta,keys,ident)
   elif op=='revise':
-   keys('id','text');ob=s['objects'].get(a['id']);require(ob and ob['snapshot']==snap['id'] and isinstance(a['text'],str) and 0<len(a['text'])<=500,'BAD_REVISION');ob['history'].append({'text':ob.get('text',''),'revision':ob['revision'],'actor':ob.get('last_editor',ob['actor']),'at':ob.get('last_edit_at',ob['created_at'])});ob.update(text=a['text'],revision=meta['revision'],last_editor=actor,last_edit_at=e['at'])
+   keys('id','text');ob=s['objects'].get(a['id']);require(ob and ob.get('kind')!='drawing' and ob['snapshot']==snap['id'] and isinstance(a['text'],str) and 0<len(a['text'])<=500,'BAD_REVISION');ob['history'].append({'text':ob.get('text',''),'revision':ob['revision'],'actor':ob.get('last_editor',ob['actor']),'at':ob.get('last_edit_at',ob['created_at'])});ob.update(text=a['text'],revision=meta['revision'],last_editor=actor,last_edit_at=e['at'])
   elif op=='hypothesis':
    keys('id','object','text');ident(a['id']);ob=s['objects'].get(a['object']);require(ob and ob['snapshot']==snap['id'] and ob.get('evidence') in s['evidence'] and a['id'] not in s['hypotheses'] and isinstance(a['text'],str) and 0<len(a['text'])<=500,'BAD_HYPOTHESIS');s['hypotheses'][a['id']]={**meta,'object':a['object'],'evidence':ob['evidence'],'text':a['text'],'status':'UNVALIDATED'}
   s['revision']+=1;return s
+ def edit_object(self,s,op,a,snap,meta,keys,ident):
+  # Semantic drawing coordinates use exact snapshot times and finite prices.
+  # History is a projection of append-only events, scoped to a snapshot.
+  require(meta['actor']=='founder_fixture','EDITOR_SCOPE')
+  history=s.setdefault('drawing_history',{}).setdefault(snap['id'],{'undo':[],'redo':[]})
+  objects=s['objects']
+  def target(k):
+   ident(k);o=objects.get(k);require(o and o.get('kind')=='drawing' and o['snapshot']==snap['id'],'DRAWING_SCOPE');return o
+  def geometry(tool,points,style,label):
+   require(tool in ('trend','horizontal','channel'),'DRAWING_TOOL')
+   count={'trend':2,'horizontal':1,'channel':3}[tool]
+   require(isinstance(points,list) and len(points)==count,'DRAWING_POINTS')
+   indexes={b['time']:i for i,b in enumerate(snap['bars'])}
+   indices=[]
+   for p in points:
+    require(isinstance(p,dict) and set(p)=={'time','price'} and isinstance(p['time'],str) and p['time'] in indexes and number(p['price']) and 0<p['price']<=1e9,'DRAWING_ANCHOR')
+    indices.append(indexes[p['time']])
+   require(tool=='horizontal' or indices[0]!=indices[1],'DRAWING_DEGENERATE')
+   require(isinstance(style,dict) and set(style)=={'color','width','dash'} and style['color'] in ('blue','gray','red','green') and type(style['width']) is int and style['width'] in (1,2,3) and type(style['dash']) is bool,'DRAWING_STYLE')
+   require(isinstance(label,str) and len(label)<=120,'DRAWING_LABEL')
+   return {'tool':tool,'points':points,'style':style,'label':label,'range':[min(indices),max(indices)]}
+  def apply(k,v):
+   if v is None:objects.pop(k,None)
+   else:objects[k]=json.loads(canon(v))
+  if op in ('object_undo','object_redo'):
+   keys();src='undo' if op=='object_undo' else 'redo';dst='redo' if src=='undo' else 'undo'
+   require(history[src],'HISTORY_EMPTY')
+   item=history[src][-1];expected=item['after'] if src=='undo' else item['before']
+   require(objects.get(item['id'])==expected,'HISTORY_CONFLICT')
+   apply(item['id'],item['before'] if src=='undo' else item['after'])
+   history[dst].append(history[src].pop());return
+  if op=='object_create':
+   keys('id','tool','points','style','label');k=a['id'];ident(k)
+   require(k not in objects and sum(o.get('kind')=='drawing' for o in objects.values())<40,'DRAWING_LIMIT_OR_DUPLICATE')
+   before=None;after={**meta,'kind':'drawing','frame':s['frame'],**geometry(a['tool'],a['points'],a['style'],a['label'])}
+  elif op=='object_update':
+   keys('id','points','style','label');k=a['id'];before=target(k)
+   after={**before,**geometry(before['tool'],a['points'],a['style'],a['label']),'revision':meta['revision'],'last_editor':meta['actor'],'last_edit_at':meta['created_at']}
+  elif op=='object_delete':
+   keys('id');k=a['id'];before=target(k);after=None
+  else:raise ValueError('EDITOR_OP')
+  require(before!=after,'NO_CHANGE')
+  apply(k,after);history['undo'].append({'id':k,'before':before,'after':after})
+  history['undo']=history['undo'][-40:];history['redo']=[]
  def apply(self,sid,cmd,actor='founder_fixture'):
   require(isinstance(cmd,dict) and set(cmd)=={'op','args','rev','snapshot'} and isinstance(cmd['args'],dict),'SCHEMA');require(actor in ('founder_fixture','mock_ai'),'ACTOR')
   with self.connect() as db:
