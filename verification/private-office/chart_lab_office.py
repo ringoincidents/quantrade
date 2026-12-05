@@ -34,7 +34,7 @@ class Lab:
         self.engine=load_engine(self.assets)
         self.store=self.engine.Store(str(self.path))
     def ready(self):
-        return bool(self.gate and self.path.name=="chart-lab-v03.sqlite" and self.path.is_file()
+        return bool(self.gate and self.path.name in ("chart-lab-v03.sqlite","chart-lab-v06.sqlite") and self.path.is_file()
                     and self.gate.check(self.path).get("private_access"))
     def document(self):
         raw=(self.assets/"index.html").read_text(encoding="utf-8")

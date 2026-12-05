@@ -3,8 +3,9 @@ import math, json, hashlib, sqlite3, re, time, uuid
 from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 from indicators import sma, ma_geometry, LIBRARY_VERSION, INDICATOR_CATALOG
+import study_catalog as studies
 from quantrade.institutional.chart_workstation import TechnicalEngine
-VERSION='qt-cl-offline-v0.5-editor'; ENGINE=LIBRARY_VERSION; FRAMES=('D','W','M','Y')
+VERSION='qt-cl-offline-v0.6-studies'; ENGINE=LIBRARY_VERSION; FRAMES=('D','W','M','Y')
 def canon(o): return json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False)
 def sha(o): return hashlib.sha256(canon(o).encode()).hexdigest()
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -104,11 +105,12 @@ class Store:
    s,snaps=self._read(db,sid);snap=snaps[s['frame']];values=series(snap,s['periods'])
    bars=[{'timestamp':b['time'],**{k:b[k] for k in ('open','high','low','close','volume')}} for b in snap['bars']]
    spec=TechnicalEngine.chart_spec({'symbol':'FIXTURE','timeframe':snap['frame'],'bars':bars,'overlays':values,'annotations':list(s['objects'].values())})
-   return {'state':s,'snapshot':snap,'series':values,'session':sid,'chart':spec,'definition':{'id':'SMA:v1',**INDICATOR_CATALOG['SMA:v1']},'order_authorized':False,'external_ai_authorized':False,'editor':{'schema':'qt.semantic-drawing.v1','tools':['trend','horizontal','channel'],'undo_scope':'drawing_only'}}
+   cache={}; computed={k:studies.compute(snap['bars'],v['spec'],cache) for k,v in s.get('studies',{}).items()}
+   return {'studies':computed,'study_capability':studies.manifest(),'state':s,'snapshot':snap,'series':values,'session':sid,'chart':spec,'definition':{'id':'SMA:v1',**INDICATOR_CATALOG['SMA:v1']},'order_authorized':False,'external_ai_authorized':False,'editor':{'schema':'qt.semantic-drawing.v1','tools':['trend','horizontal','channel'],'undo_scope':'drawing_only'}}
  def reduce(self,s,e,snaps):
   s=json.loads(canon(s)); c=e['command'];op=c['op']; a=c['args']; snap=snaps[s['frame']]; actor=e['actor']; meta={'actor':actor,'created_at':e['at'],'snapshot':snap['id'],'asof':snap['asof'],'engine':ENGINE,'revision':s['revision']+1}
   require(c['snapshot']==snap['id'] and type(c['rev']) is int and c['rev']==s['revision'],'STALE'); require(actor in ('founder_fixture','mock_ai'),'ACTOR')
-  require(op in ('frame','indicator','select','draw','analyze','interpret','revise','hypothesis','object_create','object_update','object_delete','object_undo','object_redo'),'OP_DENIED')
+  require(op in ('frame','indicator','select','draw','analyze','interpret','revise','hypothesis','object_create','object_update','object_delete','object_undo','object_redo','study_add','study_remove'),'OP_DENIED')
   if actor=='mock_ai':require(op=='interpret','AI_SCOPE')
   def keys(*k):require(set(a)==set(k),'ARG_SCHEMA')
   def rng(v):require(isinstance(v,list) and len(v)==2 and all(type(i) is int for i in v) and 0<=v[0]<v[1]<len(snap['bars']),'BAD_RANGE')
@@ -123,6 +125,12 @@ class Store:
    keys('id','skill');ident(a['id']);require(a['id'] not in s['evidence'],'DUPLICATE');require(s['selection'] is not None,'NO_SELECTION');result=skill(snap,a['skill'],s['selection'],snaps);s['evidence'][a['id']]={**meta,'result':result,'skill':a['skill'],'range':s['selection'],'frame':s['frame']}
   elif op=='interpret':
    keys('id','evidence');ident(a['id']);ev=s['evidence'].get(a['evidence']);require(ev and ev['snapshot']==snap['id'] and a['id'] not in s['objects'],'BAD_EVIDENCE');s['objects'][a['id']]={**meta,'kind':'analysis','frame':s['frame'],'range':ev['range'],'evidence':a['evidence'],'text':'모의 AI: 관측 결과를 기록. 방향 예측 및 매매 판단 없음.','history':[]}
+  elif op in ('study_add','study_remove'):
+   require(actor=='founder_fixture','STUDY_SCOPE');d=s.setdefault('studies',{})
+   if op=='study_add':
+    keys('id','spec');ident(a['id']);require(a['id'] not in d and len(d)<studies.MAX_STUDIES,'STUDY_LIMIT');studies.validate(a['spec']);d[a['id']]={**meta,'spec':a['spec']}
+   else:
+    keys('id');ident(a['id']);require(a['id'] in d,'UNKNOWN_STUDY');del d[a['id']]
   elif op.startswith('object_'):
    self.edit_object(s,op,a,snap,meta,keys,ident)
   elif op=='revise':
