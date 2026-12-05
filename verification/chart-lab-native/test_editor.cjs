@@ -50,5 +50,16 @@ assert(await page.evaluate(()=>QTChart.getChart().getIndicators({name:'QT_NATIVE
 await page.reload();await wait(rev+1);await page.locator('[data-panel=indicators]').tap();assert((await page.locator('#preset-list').textContent()).includes('장기 추세'));
 console.log('PASS deterministic command search / no trade action / local preset persistence and no server mutation');
 
+if(process.env.QT_STUDY_BACKEND==='1'){
+await page.locator('#study-type').selectOption('RSI');await page.locator('#study-period').fill('14');await page.locator('#study-add').tap();await wait(rev+2);
+await page.locator('#study-type').selectOption('EMA');await page.locator('#study-period').fill('20');await page.locator('#study-add').tap();await wait(rev+3);
+await page.locator('#study-type').selectOption('CUSTOM');await page.locator('#study-label').fill('EMA-SMA');await page.locator('#study-add').tap();await wait(rev+4);
+await page.waitForFunction(()=>QTChart.getChart().getIndicators({name:'QT_STUDY_panel'}).length===2&&QTChart.getChart().getIndicators({name:'QT_STUDY_price'}).length===1);
+await page.waitForFunction(()=>Object.entries(getData().studies).every(([k,v])=>{const i=QTChart.getChart().getIndicators({id:'qt_study_'+k})[0];return i?.result?.length===getData().snapshot.bars.length&&Object.entries(v.series).every(([name,a])=>a.every((x,j)=>x===null?i.result[j][name]===undefined:i.result[j][name]===x))}));
+const savedStudies=await page.evaluate(()=>getData());await page.reload();await wait(rev+4);assert.deepEqual(await page.evaluate(()=>getData()),savedStudies);
+await page.locator('[data-panel=indicators]').tap();const key=await page.evaluate(()=>Object.keys(getData().studies).find(k=>getData().state.studies[k].spec.name==='RSI'));const row=page.locator('[data-study-id="'+key+'"]');await row.getByRole('button',{name:'RSI 14 · 보조 표시 전환'}).tap();assert.equal(await page.evaluate(()=>getData().state.revision),rev+4);await row.getByRole('button',{name:'RSI 14 · 보조 삭제'}).tap();await wait(rev+5);assert(!await page.evaluate(k=>Object.hasOwn(getData().studies,k),key));console.log('PASS canonical multi-pane, custom expression parity, persistence and hide/remove');
+}else{assert(!await page.locator('#study-builder').isVisible());console.log('PASS study capability locked on legacy backend')}
+
+
 assert.deepEqual(errors,[]);
 assert.equal((await fetch(base+'/new',{method:'POST',body:'{}'})).status,403);console.log('PASS denied unauthenticated mutation');await page.screenshot({path:'mobile-native.png',fullPage:true});}finally{if(browser)await browser.close();await stop();fs.rmSync(dir,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exit(1)});
