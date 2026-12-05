@@ -1,0 +1,51 @@
+name: Chart Lab landscape v0.4 acceptance
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-landscape-v04.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8bc1a58392ed153de2b826ec3e1b16a9616b5ddc
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: cb5ee2e50c670928af9d657f9dbb37680c81b175
+          path: backend
+          persist-credentials: false
+      - name: Build new UI and test against unchanged synthetic backend
+        run: |
+          test "$(git -C frontend rev-parse HEAD)" = "8bc1a58392ed153de2b826ec3e1b16a9616b5ddc"
+          test "$(git -C backend rev-parse HEAD)" = "cb5ee2e50c670928af9d657f9dbb37680c81b175"
+          export PYTHONPATH="$PWD/backend:$PWD/backend/research/market_data_vault"
+          cp frontend/verification/chart-lab-native/{index.html,renderer.js,test_landscape.cjs} backend/verification/chart-lab-native/
+          cd backend/verification/chart-lab-native
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          node test_landscape.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chart-v04-screens
+          path: backend/verification/chart-lab-native/*v04.png
+          retention-days: 3
+  office:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8bc1a58392ed153de2b826ec3e1b16a9616b5ddc
+          persist-credentials: false
+      - name: Exact existing-office image regression
+        run: |
+          docker build -t qt-chart-landscape -f verification/private-office/Dockerfile.ui-auth-chart-frontend .
+          docker run --rm --network none --entrypoint python qt-chart-landscape -m unittest -v test_chart_lab_frontend test_ui_authenticated test_operations_board_candidate
