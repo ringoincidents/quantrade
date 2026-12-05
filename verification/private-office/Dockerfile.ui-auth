@@ -15,7 +15,8 @@ COPY governance/ips/QT_IPS_V0_2.reference.json ./
 RUN python -m unittest -v test_ui_authenticated test_manual_portfolio test_manual_office test_treasury_archive test_manual_journal test_ips_diagnostic test_manual_accounting test_bls_archive test_official_archive test_benchmark_reference test_operating_cost
 COPY quantrade/institutional/daily_analysis_coverage.py /app/quantrade/institutional/
 COPY verification/private-office/daily_coverage_smoke.py /app/
-COPY verification/private-office/daily_reference_bridge.py /app/
+COPY verification/private-office/daily_reference_bridge.py verification/private-office/daily_engine_chain.py /app/
+COPY quantrade/capabilities/research_preflight.py /app/quantrade/capabilities/
 USER 65534:65534
-RUN python -B /app/daily_coverage_smoke.py && python -B /app/daily_reference_bridge.py selftest
+RUN python -B /app/daily_coverage_smoke.py && python -B /app/daily_reference_bridge.py selftest && python -B /app/daily_engine_chain.py
 CMD ["sh","-c","python -B /app/daily_coverage_smoke.py && exec python -B /app/daily_reference_bridge.py"]
