@@ -1,0 +1,75 @@
+name: Chart Lab v0.5 semantic editor acceptance
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-editor-v05.yml']
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6625cc5d5787e9196dce4acf764339259f23a0a4
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 30b242b2c94c2a0ad48a09cc279e076ab2bfed41
+          path: backend
+          persist-credentials: false
+      - name: Pinned native engine and actual browser semantic workflow
+        run: |
+          test "$(git -C frontend rev-parse HEAD)" = "6625cc5d5787e9196dce4acf764339259f23a0a4"
+          test "$(git -C backend rev-parse HEAD)" = "30b242b2c94c2a0ad48a09cc279e076ab2bfed41"
+          export PYTHONPATH="$PWD/backend:$PWD/backend/research/market_data_vault"
+          cp frontend/verification/chart-lab-native/{index.html,renderer.js,test_editor.cjs} backend/verification/chart-lab-native/
+          cd backend/verification/chart-lab-native
+          python3 -m unittest -v test_engine test_semantic_drawings
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          node test_editor.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chart-editor-v05
+          path: backend/verification/chart-lab-native/*v05.png
+          retention-days: 3
+  legacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6625cc5d5787e9196dce4acf764339259f23a0a4
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: cb5ee2e50c670928af9d657f9dbb37680c81b175
+          path: backend
+          persist-credentials: false
+      - name: Actual old backend compatibility
+        run: |
+          export PYTHONPATH="$PWD/backend:$PWD/backend/research/market_data_vault"
+          cp frontend/verification/chart-lab-native/{index.html,renderer.js,test_editor.cjs} backend/verification/chart-lab-native/
+          cd backend/verification/chart-lab-native
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          QT_OLD_BACKEND=1 node test_editor.cjs
+  office:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6625cc5d5787e9196dce4acf764339259f23a0a4
+          persist-credentials: false
+      - name: Existing Office image and authentication regression
+        run: |
+          docker build -t qt-chart-editor -f verification/private-office/Dockerfile.ui-auth-chart-frontend .
+          docker run --rm --network none --entrypoint python qt-chart-editor -m unittest -v test_chart_lab_frontend test_ui_authenticated test_operations_board_candidate
