@@ -1,0 +1,104 @@
+name: Chart Lab native data and overlay acceptance
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-native-renderer.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f93ce1f24253342b93e5c1c76e9b1ff0b61e1efc
+          persist-credentials: false
+      - name: Export actual Vault chart result from synthetic fixture
+        env:
+          PYTHONPATH: .:research/market_data_vault
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-chart"
+          python3 - <<'PY'
+          import os,json,socket
+          from datetime import date,timedelta
+          from pathlib import Path
+          from test_feature_bridge import BridgeTests
+          from chart_lab_bridge import build_chart_lab_fixture
+          def deny(*a,**k):raise RuntimeError("offline")
+          socket.socket.connect=deny;socket.create_connection=deny;socket.getaddrinfo=deny
+          f=BridgeTests();f.setUp()
+          try:
+              rows=[]
+              for i in range(26,240):
+                  day=(date(2026,1,1)+timedelta(days=i)).isoformat()
+                  f.sessions.append({"session":day,"close_at":day+"T21:00:00Z"})
+                  rows.append([day,100+i*.2,102+i*.2,99+i*.2,101+i*.2,1000+i,day+"T21:01:00Z"])
+              f.load("extra",rows)
+              d=build_chart_lab_fixture(f.db,f.dataset,"2026-12-01T00:00:00Z",f.plan)
+              assert len(d["chart"]["bars"])==240 and d["chart"]["overlays"]["SMA_200"][-1] is not None
+              assert not d["order_authorized"] and not d["external_ai_authorized"]
+              Path(os.environ["RUNNER_TEMP"],"native-chart","native.json").write_text(json.dumps(d,allow_nan=False))
+              print("NATIVE_VAULT_OK",d["library_version"],d["evidence"]["snapshot_sha256"],len(d["chart"]["bars"]))
+          finally:f.doCleanups()
+          PY
+      - name: Install pinned renderer in isolated directory
+        run: |
+          cd "$RUNNER_TEMP/native-chart"
+          npm init -y >/dev/null
+          npm install --save-exact --ignore-scripts --no-audit --no-fund klinecharts@10.1.1 esbuild@0.25.0 playwright-core@1.51.1
+      - name: Native data plus research object test
+        run: |
+          cd "$RUNNER_TEMP/native-chart"
+          cat > entry.js <<'EOF'
+          import {init,registerIndicator,registerOverlay} from 'klinecharts';
+          import native from './native.json';
+          const rows=native.chart.bars.map(({timestamp,...b})=>({...b,timestamp:Date.parse(timestamp+'T00:00:00Z')}));
+          const values=native.chart.overlays;
+          const names=Object.keys(values);
+          const byTime=new Map(rows.map((b,i)=>[b.timestamp,Object.fromEntries(names.filter(k=>values[k][i]!==null).map(k=>[k,values[k][i]]))]));
+          registerIndicator({name:'QT_NATIVE_MA',series:'price',figures:names.map(k=>({key:k,title:k+': ',type:'line'})),calc:data=>data.map(b=>byTime.get(b.timestamp)||{})});
+          registerOverlay({name:'QT_ZONE',totalStep:3,needDefaultPointFigure:true,createPointFigures:({coordinates:c})=>c.length===2?[{type:'rect',attrs:{x:Math.min(c[0].x,c[1].x),y:Math.min(c[0].y,c[1].y),width:Math.abs(c[1].x-c[0].x),height:Math.abs(c[1].y-c[0].y)},styles:{color:'rgba(100,170,220,.25)'}}]:[]});
+          const chart=init(document.getElementById('chart'));
+          chart.setDataLoader({getBars:({type,callback})=>callback(type==='init'?rows:[],false)});
+          chart.setSymbol({ticker:'QT_FIXTURE',pricePrecision:2,volumePrecision:0});
+          chart.setPeriod({type:'day',span:1});
+          const indicator=chart.createIndicator({name:'QT_NATIVE_MA',paneId:'candle_pane'},true);
+          const points=[{timestamp:rows[210].timestamp,value:rows[210].low},{timestamp:rows[225].timestamp,value:rows[225].high}];
+          const object={id:'qt_evidence_1',name:'QT_ZONE',points,lock:true};
+          window.qt={chart,indicator,object,values,rows,native};
+          EOF
+          node node_modules/esbuild/bin/esbuild entry.js --bundle --outfile=chart.js --format=iife
+          printf '<html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><div id="chart" style="width:100vw;height:90vh"></div><script src="chart.js"></script></body></html>' > index.html
+          cat > test.cjs <<'EOF'
+          const {chromium}=require('playwright-core');const assert=require('node:assert/strict');const path=require('node:path');
+          (async()=>{const browser=await chromium.launch({executablePath:require('child_process').execSync('which google-chrome || which chromium',{encoding:'utf8'}).trim(),args:['--no-sandbox']});
+          try{for(const [name,viewport] of [['desktop',{width:1000,height:640}],['mobile',{width:390,height:844}]]){
+          const ctx=await browser.newContext({viewport,hasTouch:name==='mobile',isMobile:name==='mobile'});
+          await ctx.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
+          const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('file://'+path.resolve('index.html'));
+          await page.waitForFunction(()=>{const q=window.qt;if(!q)return false;const i=q.chart.getIndicators({id:q.indicator})[0];return q.chart.getDataList().length===240&&i?.result?.length===240;});
+          const out=await page.evaluate(()=>{const {chart,indicator,object,values,rows}=qt;
+          const i=chart.getIndicators({id:indicator})[0];const parity=Object.keys(values).every(k=>values[k].every((v,j)=>v===null?i.result[j][k]===undefined:i.result[j][k]===v));
+          const id=chart.createOverlay(object);const original=chart.getOverlays({id})[0];const created=!!original&&original.points[0].timestamp===object.points[0].timestamp;
+          const points=[object.points[0],{...object.points[1],value:object.points[1].value+1}];
+          const changed=chart.overrideOverlay({id,points})&&chart.getOverlays({id})[0].points[1].value===points[1].value;
+          const removed=chart.removeOverlay({id})&&chart.getOverlays({id}).length===0;
+          const recreated=!!chart.createOverlay({...object,points});
+          const restored=chart.getOverlays({id})[0]?.points[1].value===points[1].value;
+          return {parity,created,changed,removed,recreated,restored,bars:rows.length};});
+          for(const k of ['parity','created','changed','removed','recreated','restored'])assert.equal(out[k],true,k);assert.deepEqual(errors,[]);
+          await page.screenshot({path:name+'.png'});console.log('NATIVE_RENDERER',name,JSON.stringify(out));await ctx.close();}
+          }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});
+          EOF
+          node test.cjs
+      - name: Preserve test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-chart-renderer
+          path: |
+            ${{ runner.temp }}/native-chart/native.json
+            ${{ runner.temp }}/native-chart/package-lock.json
+            ${{ runner.temp }}/native-chart/*.png
+          retention-days: 3
