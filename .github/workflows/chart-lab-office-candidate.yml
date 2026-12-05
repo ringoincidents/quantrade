@@ -1,0 +1,40 @@
+name: Chart Lab authenticated office deployment candidate
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-office-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d5d60078374e634c12a1062c249a0c3e46066255
+          persist-credentials: false
+      - name: Check existing Office authentication with Chart Lab
+        run: |
+          test "$(git rev-parse HEAD)" = "d5d60078374e634c12a1062c249a0c3e46066255"
+          export PYTHONPATH="$PWD:$PWD/verification/private-office:$PWD/verification/operations-duty:$PWD/research/market_data_vault:$PWD/research/qt_mri"
+          python3 - <<'PY'
+          import unittest
+          from scripts.qt_release_offline import restrict_network
+          restrict_network()
+          suite=unittest.defaultTestLoader.loadTestsFromNames(["test_chart_lab_office.ChartOfficeTests","test_ui_authenticated.AuthUI"])
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d5d60078374e634c12a1062c249a0c3e46066255
+          persist-credentials: false
+      - name: Build candidate image (no production push)
+        run: docker build -t qt-chart-office-candidate -f verification/private-office/Dockerfile.ui-auth-chart-candidate .
+      - name: Test candidate image as nonroot with network disabled
+        run: docker run --rm --network none --entrypoint python qt-chart-office-candidate -m unittest -v test_chart_lab_office.ChartOfficeTests
