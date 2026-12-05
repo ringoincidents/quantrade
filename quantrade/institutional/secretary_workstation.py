@@ -17,6 +17,15 @@ class SecretaryWorkstation:
         self.org = organization
         self.conn = organization.conn
 
+    def daily_analysis_coverage(self, case_id: str, *, market_sessions: dict,
+                                issuers: dict, portfolio_session: str,
+                                as_of: str) -> dict:
+        """Runtime-only read-only candidate; not registered as an employee tool."""
+        from .daily_analysis_coverage import audit_daily_case
+        return audit_daily_case(self.conn, case_id,
+            market_sessions=market_sessions, issuers=issuers,
+            portfolio_session=portfolio_session, as_of=as_of)
+
     def employee_directory(self, args: dict) -> list[dict]:
         office = args.get("office_id")
         if office:
