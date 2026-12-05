@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from indicators import sma, ma_geometry, LIBRARY_VERSION, INDICATOR_CATALOG
 import study_catalog as studies
 from quantrade.institutional.chart_workstation import TechnicalEngine
+MAX_PROJECT_BYTES=1500000
+MAX_SMA_PERIODS=24
 VERSION='qt-cl-offline-v0.6-studies'; ENGINE=LIBRARY_VERSION; FRAMES=('D','W','M','Y')
 def canon(o): return json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False)
 def sha(o): return hashlib.sha256(canon(o).encode()).hexdigest()
@@ -102,11 +104,14 @@ class Store:
   return state,snaps
  def read(self,sid):
   with self.connect() as db:
-   s,snaps=self._read(db,sid);snap=snaps[s['frame']];values=series(snap,s['periods'])
-   bars=[{'timestamp':b['time'],**{k:b[k] for k in ('open','high','low','close','volume')}} for b in snap['bars']]
-   spec=TechnicalEngine.chart_spec({'symbol':'FIXTURE','timeframe':snap['frame'],'bars':bars,'overlays':values,'annotations':list(s['objects'].values())})
-   cache={}; computed={k:studies.compute(snap['bars'],v['spec'],cache) for k,v in s.get('studies',{}).items()}
-   return {'studies':computed,'study_capability':studies.manifest(),'state':s,'snapshot':snap,'series':values,'session':sid,'chart':spec,'definition':{'id':'SMA:v1',**INDICATOR_CATALOG['SMA:v1']},'order_authorized':False,'external_ai_authorized':False,'editor':{'schema':'qt.semantic-drawing.v1','tools':['trend','horizontal','channel'],'undo_scope':'drawing_only'}}
+   s,snaps=self._read(db,sid)
+  return self.project(sid,s,snaps)
+ def project(self,sid,s,snaps):
+  snap=snaps[s['frame']];values=series(snap,s['periods'])
+  bars=[{'timestamp':b['time'],**{k:b[k] for k in ('open','high','low','close','volume')}} for b in snap['bars']]
+  spec=TechnicalEngine.chart_spec({'symbol':'FIXTURE','timeframe':snap['frame'],'bars':bars,'overlays':values,'annotations':list(s['objects'].values())})
+  cache={}; computed={k:studies.compute(snap['bars'],v['spec'],cache) for k,v in s.get('studies',{}).items()}
+  return {'studies':computed,'study_capability':studies.manifest(),'state':s,'snapshot':snap,'series':values,'session':sid,'chart':spec,'definition':{'id':'SMA:v1',**INDICATOR_CATALOG['SMA:v1']},'order_authorized':False,'external_ai_authorized':False,'editor':{'schema':'qt.semantic-drawing.v1','tools':['trend','horizontal','channel'],'undo_scope':'drawing_only'}}
  def reduce(self,s,e,snaps):
   s=json.loads(canon(s)); c=e['command'];op=c['op']; a=c['args']; snap=snaps[s['frame']]; actor=e['actor']; meta={'actor':actor,'created_at':e['at'],'snapshot':snap['id'],'asof':snap['asof'],'engine':ENGINE,'revision':s['revision']+1}
   require(c['snapshot']==snap['id'] and type(c['rev']) is int and c['rev']==s['revision'],'STALE'); require(actor in ('founder_fixture','mock_ai'),'ACTOR')
@@ -185,5 +190,9 @@ class Store:
  def apply(self,sid,cmd,actor='founder_fixture'):
   require(isinstance(cmd,dict) and set(cmd)=={'op','args','rev','snapshot'} and isinstance(cmd['args'],dict),'SCHEMA');require(actor in ('founder_fixture','mock_ai'),'ACTOR')
   with self.connect() as db:
-   db.execute('BEGIN IMMEDIATE');s,snaps=self._read(db,sid);e={'actor':actor,'at':now(),'command':cmd};n=self.reduce(s,e,snaps);h=sha([s['last_hash'],e]);db.execute('INSERT INTO events VALUES(?,?,?,?)',(sid,n['revision'],canon(e),h))
-  return self.read(sid)
+   db.execute('BEGIN IMMEDIATE');s,snaps=self._read(db,sid);e={'actor':actor,'at':now(),'command':cmd};n=self.reduce(s,e,snaps);h=sha([s['last_hash'],e]);n['last_hash']=h
+   if cmd['op']=='indicator' and len(n['periods'])>len(s['periods']):require(len(n['periods'])<=MAX_SMA_PERIODS,'SMA_RESOURCE_LIMIT')
+   projected=self.project(sid,n,snaps)
+   require(len(json.dumps(projected,ensure_ascii=True,separators=(',',':'),allow_nan=False).encode())<=MAX_PROJECT_BYTES,'RESPONSE_RESOURCE_LIMIT')
+   db.execute('INSERT INTO events VALUES(?,?,?,?)',(sid,n['revision'],canon(e),h))
+  return projected

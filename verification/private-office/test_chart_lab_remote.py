@@ -50,3 +50,12 @@ class RemoteTests(unittest.TestCase):
         with self.assertRaises(RemoteUnavailable):RemoteLab(url,ctx,b"X"*32,self.sk,self.lab.assets).execute("read",{"session":sid})
         self.gate.open=False
         with self.assertRaises(RemoteUnavailable):client.execute("read",{"session":sid})
+
+    def test_v06_study_transport(self):
+        now=int(time.time());q=envelope("new",{},now,self.rk);d=verify_reply(q,self.endpoint.call(q,now),self.sk,now)
+        self.assertEqual(d["study_capability"]["schema"],"qt.study-spec.v1")
+        for i,name in enumerate(("RSI","EMA","BOLLINGER","MACD","ATR","MA_WIDTH","VOLUME_RATIO","CMF")):
+            p=None if name in ("MACD","MA_WIDTH") else 20
+            cmd={"op":"study_add","args":{"id":"s"+str(i),"spec":{"name":name,"label":name,"period":p,"expression":None}},"rev":i,"snapshot":d["snapshot"]["id"]}
+            q=envelope("command",{"session":d["session"],"command":cmd},now,self.rk);d=verify_reply(q,self.endpoint.call(q,now),self.sk,now)
+        self.assertEqual(len(d["studies"]),8);self.assertFalse(d["external_ai_authorized"])

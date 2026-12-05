@@ -34,3 +34,13 @@ class StudyTests(unittest.TestCase):
   n=leaf("EMA",5)
   for _ in range(6):n={"kind":"binary","op":"add","left":n,"right":leaf("EMA",5)}
   with self.assertRaisesRegex(ValueError,"BUDGET"):validate(spec("CUSTOM",expression=n))
+
+ def test_precommit_resource_guard(self):
+  from unittest.mock import patch
+  original=self.d
+  with patch("engine.MAX_PROJECT_BYTES",100):
+   with self.assertRaisesRegex(ValueError,"RESPONSE_RESOURCE_LIMIT"):self.add("ema",spec("EMA",20))
+  self.assertEqual(self.store.read(self.sid),original)
+  with patch("engine.MAX_SMA_PERIODS",4):
+   with self.assertRaisesRegex(ValueError,"SMA_RESOURCE_LIMIT"):self.cmd("indicator",{"period":120,"add":True})
+  self.assertEqual(self.store.read(self.sid),original)
