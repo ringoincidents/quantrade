@@ -1,0 +1,40 @@
+name: Chart Lab split-host mTLS acceptance
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-split-host.yml']
+permissions:
+  contents: read
+jobs:
+  remote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cb5ee2e50c670928af9d657f9dbb37680c81b175
+          persist-credentials: false
+      - name: Exact source and guarded loopback TLS/SQLite integration
+        run: |
+          test "$(git rev-parse HEAD)" = "cb5ee2e50c670928af9d657f9dbb37680c81b175"
+          export PYTHONPATH="$PWD:$PWD/verification/private-office:$PWD/verification/operations-duty:$PWD/research/market_data_vault:$PWD/research/qt_mri"
+          python3 - <<'PY'
+          import unittest
+          from scripts.qt_release_offline import restrict_network
+          restrict_network()
+          suite=unittest.defaultTestLoader.loadTestsFromNames(["test_chart_lab_remote.RemoteTests","test_chart_lab_office.ChartOfficeTests","test_ui_authenticated.AuthUI","test_stage_a_pull"])
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cb5ee2e50c670928af9d657f9dbb37680c81b175
+          persist-credentials: false
+      - name: Build updated opt-in image without pushing
+        run: docker build -t qt-chart-split-candidate -f verification/private-office/Dockerfile.ui-auth-chart-candidate .
+      - name: Existing image auth tests offline
+        run: docker run --rm --network none --entrypoint python qt-chart-split-candidate -m unittest -v test_chart_lab_office.ChartOfficeTests
