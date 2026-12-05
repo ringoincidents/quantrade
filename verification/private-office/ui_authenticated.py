@@ -142,6 +142,9 @@ class Handler(legacy.Handler):
         self.end_headers()
         if raw:self.wfile.write(raw)
     def do_POST(self):
+        if self.path.startswith("/chart-lab/"):
+            import chart_lab_office
+            return chart_lab_office.handle(self, "POST")
         if self.server.stage_source and self.path not in ("/login","/logout"):return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
         if self.path in (stage_a_transport.PATH,stage_a_transport.HEALTH_PATH):
             if not self.preflight():return
@@ -163,6 +166,9 @@ class Handler(legacy.Handler):
         return super().do_POST()
     def do_GET(self):
         u=urlsplit(self.path)
+        if u.path=="/chart-lab" or u.path.startswith("/chart-lab/"):
+            import chart_lab_office
+            return chart_lab_office.handle(self, "GET")
         if self.server.stage_source and u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/login","/health"):
             return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
         if u.path == "/assets/manual/performance" and not u.query:
@@ -202,6 +208,7 @@ class Server(ThreadingHTTPServer):
         self.private_gate=private_gate;self.require_encrypted=require_encrypted
         self.projection_file=projection_file;self.projection_uid=projection_uid;self.stage_receiver=stage_receiver
         self.stage_source=stage_source
+        self.chart_lab=None
         if stage_source and (stage_receiver or manual_db or fx_db or projection_file):raise ValueError("STAGE_A_SOURCE_SCOPE")
         if stage_receiver and manual_db:raise ValueError('STAGE_A_PRIVATE_DATA_PROHIBITED')
     def duty_view(self):
@@ -253,4 +260,8 @@ if __name__=="__main__":
         from functools import partial
         call=partial(stage_a_pull.https_call,client_cert=os.environ["QT_STAGE_A_CLIENT_CERT"],client_key=os.environ["QT_STAGE_A_CLIENT_KEY"])
         source=stage_a_pull.Client(os.environ["QT_STAGE_A_SOURCE_URL"],os.environ["QT_STAGE_A_SOURCE_CA"],os.environ["QT_STAGE_A_PULL_REQUEST_KEY"].encode("ascii"),os.environ["QT_STAGE_A_PULL_RECEIPT_KEY"].encode("ascii"),os.environ["QT_STAGE_A_ENV"],call=call)
-    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid,stage_receiver=receiver,stage_source=source).serve_forever()
+    server=Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid,stage_receiver=receiver,stage_source=source)
+    if os.environ.get("QT_CHART_LAB_ENABLED")=="1":
+        import chart_lab_office
+        server.chart_lab=chart_lab_office.configure(server,os.environ)
+    server.serve_forever()
