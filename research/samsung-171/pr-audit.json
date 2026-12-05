@@ -1,0 +1,362 @@
+[
+  {
+    "baseRefName": "main",
+    "headRefOid": "7db293770ae662dc07d2aa0a2f15a5277d6fa576",
+    "isDraft": true,
+    "number": 119,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-09T03:53:02Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/37881286209/job/113661321404",
+        "name": "unittest",
+        "startedAt": "2026-10-09T03:52:53Z",
+        "status": "COMPLETED",
+        "workflowName": "Investment Case Economics Tests"
+      }
+    ],
+    "title": "Investment Office core: preflight, semantic evidence, valuation applicability, portfolio, risk"
+  },
+  {
+    "baseRefName": "task-071-verified-research-sources",
+    "headRefOid": "f26c48220e51fa84ec326749b28c21957afbe6ea",
+    "isDraft": true,
+    "number": 120,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-05T05:37:11Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/37268563983/job/111630475715",
+        "name": "unittest",
+        "startedAt": "2026-10-05T05:36:52Z",
+        "status": "COMPLETED",
+        "workflowName": "P1 Institutional Kernel Tests"
+      }
+    ],
+    "title": "IO-6/7B: bridge Investment Office into InstitutionalKernel and learning loop"
+  },
+  {
+    "baseRefName": "direction/investment-office-decision-economics-2026-10-05",
+    "headRefOid": "74a18dd6502026fdae597d7d6a71cd594d743f80",
+    "isDraft": true,
+    "number": 152,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-28T11:44:37Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46141296394/job/140967608214",
+        "name": "synthetic",
+        "startedAt": "2026-11-28T11:44:33Z",
+        "status": "COMPLETED",
+        "workflowName": "DCF diagnostic verification"
+      }
+    ],
+    "title": "[Verification] DCF arithmetic crosscheck, sensitivity and reverse DCF"
+  },
+  {
+    "baseRefName": "verification/valuation-sensitivity-20261128",
+    "headRefOid": "51983b42924b7eff6eb2c41b2ec9a0c1c0595a80",
+    "isDraft": true,
+    "number": 154,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-28T11:47:42Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46141524270/job/140968302323",
+        "name": "synthetic",
+        "startedAt": "2026-11-28T11:47:30Z",
+        "status": "COMPLETED",
+        "workflowName": "Valuation method gate verification"
+      }
+    ],
+    "title": "[Verification] Method applicability and valuation context alignment"
+  },
+  {
+    "baseRefName": "verification/valuation-method-gate-20261128",
+    "headRefOid": "5b3ed83e410983ba778eaa40741809fb5b0e472b",
+    "isDraft": true,
+    "number": 155,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-28T11:54:47Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46142077745/job/140970002991",
+        "name": "synthetic",
+        "startedAt": "2026-11-28T11:54:40Z",
+        "status": "COMPLETED",
+        "workflowName": "FCFF WACC verification"
+      }
+    ],
+    "title": "[Verification] FCFF WACC and enterprise-to-equity valuation"
+  },
+  {
+    "baseRefName": "verification/fcff-wacc-20261128",
+    "headRefOid": "0350050e1ae191871fa433c76835c30bca091d24",
+    "isDraft": true,
+    "number": 156,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-28T11:57:14Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46142264922/job/140970589539",
+        "name": "synthetic",
+        "startedAt": "2026-11-28T11:57:09Z",
+        "status": "COMPLETED",
+        "workflowName": "Peer valuation verification"
+      }
+    ],
+    "title": "[Verification] Normalized relative valuation and peer comparability"
+  },
+  {
+    "baseRefName": "verification/peer-valuation-20261128",
+    "headRefOid": "458b5021c14e793cd0c0aa55cff7db42f52b2016",
+    "isDraft": true,
+    "number": 158,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-28T12:00:45Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46142518521/job/140971396271",
+        "name": "synthetic",
+        "startedAt": "2026-11-28T12:00:32Z",
+        "status": "COMPLETED",
+        "workflowName": "Valuation dossier verification"
+      }
+    ],
+    "title": "[Verification] Unified four-method valuation dossier"
+  },
+  {
+    "baseRefName": "verification/valuation-dossier-20261128",
+    "headRefOid": "04d6464e61db33a7b874bbd40727648781668aec",
+    "isDraft": true,
+    "number": 160,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-28T23:50:22Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46203493096/job/141160766216",
+        "name": "offline",
+        "startedAt": "2026-11-28T23:50:15Z",
+        "status": "COMPLETED",
+        "workflowName": "Public filing valuation input audit"
+      }
+    ],
+    "title": "[Verification] Samsung FY2025 dated public filing input audit"
+  },
+  {
+    "baseRefName": "verification/real-valuation-input-20261129",
+    "headRefOid": "dd757bfee1c580cbe68b88d38496eb4b828fc644",
+    "isDraft": true,
+    "number": 161,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T00:02:38Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46204456146/job/141163801033",
+        "name": "offline",
+        "startedAt": "2026-11-29T00:02:33Z",
+        "status": "COMPLETED",
+        "workflowName": "DART valuation mapping verification"
+      }
+    ],
+    "title": "[Verification] Fixed filing DART valuation account mapping"
+  },
+  {
+    "baseRefName": "verification/dart-valuation-mapping-20261129",
+    "headRefOid": "97ca21b105f7d6493456a351c14e48e06b62af96",
+    "isDraft": true,
+    "number": 162,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T00:08:20Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46204922727/job/141165281820",
+        "name": "offline",
+        "startedAt": "2026-11-29T00:08:14Z",
+        "status": "COMPLETED",
+        "workflowName": "Market discount rate verification"
+      }
+    ],
+    "title": "[Verification] Market discount rate and aligned return beta"
+  },
+  {
+    "baseRefName": "verification/market-discount-rate-20261129",
+    "headRefOid": "df1cb435306d8acce23609b419d68cb9048a8c6f",
+    "isDraft": true,
+    "number": 163,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T00:17:55Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46205693201/job/141167745020",
+        "name": "offline",
+        "startedAt": "2026-11-29T00:17:50Z",
+        "status": "COMPLETED",
+        "workflowName": "Operating capital verification"
+      }
+    ],
+    "title": "[Verification] Operating capital ROIC and multiclass WACC"
+  },
+  {
+    "baseRefName": "verification/roic-capital-structure-20261129",
+    "headRefOid": "0c8e386e691f0fffdebcb97556704543e255b099",
+    "isDraft": true,
+    "number": 164,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T00:23:52Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46206168158/job/141169246465",
+        "name": "offline",
+        "startedAt": "2026-11-29T00:23:45Z",
+        "status": "COMPLETED",
+        "workflowName": "Public valuation readiness verification"
+      }
+    ],
+    "title": "[Verification] Actual Samsung TTM reference and source readiness"
+  },
+  {
+    "baseRefName": "verification/public-valuation-readiness-20261129",
+    "headRefOid": "63825ee132bb87de6ebcf4a061e93df4878372dc",
+    "isDraft": true,
+    "number": 165,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T00:41:52Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46207618567/job/141173823510",
+        "name": "offline",
+        "startedAt": "2026-11-29T00:41:45Z",
+        "status": "COMPLETED",
+        "workflowName": "Private KRX source probe verification"
+      }
+    ],
+    "title": "[Verification] Private KRX share-class close reconciliation probe"
+  },
+  {
+    "baseRefName": "verification/krx-valuation-source-probe-20261129",
+    "headRefOid": "84d977aa3a925d5522e45e25ea1c2e4c3870ddf5",
+    "isDraft": true,
+    "number": 166,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T00:50:20Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46208294719/job/141175954121",
+        "name": "offline",
+        "startedAt": "2026-11-29T00:50:15Z",
+        "status": "COMPLETED",
+        "workflowName": "Samsung cycle research verification"
+      }
+    ],
+    "title": "[Research] Samsung historical margin normalization"
+  },
+  {
+    "baseRefName": "verification/samsung-cycle-normalization-20261129",
+    "headRefOid": "8efdeea927bd16efff82efc78ae121e246b14241",
+    "isDraft": true,
+    "number": 167,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T01:16:04Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46210357236/job/141182456158",
+        "name": "offline",
+        "startedAt": "2026-11-29T01:15:59Z",
+        "status": "COMPLETED",
+        "workflowName": "DS quarterly cycle research"
+      }
+    ],
+    "title": "[Research] Samsung DS quarterly cycle evidence"
+  },
+  {
+    "baseRefName": "verification/ds-quarterly-cycle-20261129",
+    "headRefOid": "0ba5803a9ea06a7debc15f24034b48df48b8986a",
+    "isDraft": true,
+    "number": 168,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T01:29:10Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46211371357/job/141185634077",
+        "name": "offline",
+        "startedAt": "2026-11-29T01:28:59Z",
+        "status": "COMPLETED",
+        "workflowName": "Memory peer evidence research"
+      }
+    ],
+    "title": "[Research] Filed memory peer profitability, inventory and capex evidence"
+  },
+  {
+    "baseRefName": "verification/memory-peer-evidence-20261129",
+    "headRefOid": "1c82182c441c61d3f1fe63d4bfad51fbc85b09fa",
+    "isDraft": true,
+    "number": 169,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T01:32:57Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46211674667/job/141186568942",
+        "name": "offline",
+        "startedAt": "2026-11-29T01:32:50Z",
+        "status": "COMPLETED",
+        "workflowName": "DRAM historical lag research"
+      }
+    ],
+    "title": "[Research] DRAM price lag diagnostic and prospective validation protocol"
+  },
+  {
+    "baseRefName": "verification/memory-price-validation-20261129",
+    "headRefOid": "3c2db2943349c6cb947aa8716907f94db7be14a6",
+    "isDraft": true,
+    "number": 170,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-11-29T01:37:22Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/ringoincidents/quantrade/actions/runs/46212011426/job/141187597947",
+        "name": "offline",
+        "startedAt": "2026-11-29T01:37:15Z",
+        "status": "COMPLETED",
+        "workflowName": "Micron capacity pipeline research"
+      }
+    ],
+    "title": "[Research] Micron capacity pipeline and annual lag diagnostic"
+  }
+]
