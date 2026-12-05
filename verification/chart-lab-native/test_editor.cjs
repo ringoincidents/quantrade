@@ -20,9 +20,9 @@ await page.evaluate(()=>window.originalChart=QTChart.getChart());await page.loca
 
 await page.locator('#frame-select').selectOption('D');await wait(10);
 await page.setViewportSize({width:844,height:390});await page.waitForTimeout(150);
-await page.locator('[data-panel=drawing]').tap();
-if(process.env.QT_OLD_BACKEND==='1'){assert(await page.locator('[data-tool=trend]').isDisabled());console.log('PASS old backend capability lock');}
+if(process.env.QT_OLD_BACKEND==='1'){assert(!await page.locator('[data-panel=drawing]').isVisible());assert(await page.locator('[data-tool=trend]').isDisabled());console.log('PASS old backend capability lock');}
 else{
+await page.locator('[data-panel=drawing]').tap();
 await page.locator('#snap').check();
 async function draw(tool,offsets,rev){if(!await page.locator('[data-tool='+tool+']').isVisible())await page.locator('[data-panel=drawing]').tap();await page.locator('[data-tool='+tool+']').tap();const positions=await page.evaluate(offsets=>{const q=QTChart.getChart(),b=q.getDataList(),r=document.querySelector('#chart').getBoundingClientRect();return offsets.map(k=>{const j=b.length-k,p=q.convertToPixel({dataIndex:j,value:b[j].close},{absolute:true});return{x:r.left+p.x,y:r.top+p.y}})},offsets);for(const p of positions)await page.touchscreen.tap(p.x,p.y);await wait(rev);}
 await draw('trend',[22,8],11);await draw('horizontal',[12],12);await draw('channel',[25,15,6],13);
@@ -38,5 +38,17 @@ await page.locator('#undo').tap();await wait(18);assert.equal(await page.evaluat
 const saved=await page.evaluate(()=>getData());await stop();await start();await page.reload();await wait(18);assert.deepEqual(await page.evaluate(()=>getData()),saved);assert.equal(await page.evaluate(()=>QTChart.getChart().getOverlays().filter(o=>o.name.startsWith('QT_DRAW_')).length),3);
 console.log('PASS semantic drawing touch / style / delete / undo redo / restart');await page.screenshot({path:'landscape-v05.png'});
 }
+
+const rev=await page.evaluate(()=>getData().state.revision);
+await page.locator('[data-panel=commands]').tap();await page.locator('#command-search').fill('SMA 120 추가');await page.locator('#command-results').getByText('SMA 120 추가',{exact:true}).tap();await wait(rev+1);assert(await page.evaluate(()=>getData().state.periods.includes(120)));
+await page.locator('#command-search').fill('매수 주문');assert.equal(await page.locator('#command-results').textContent(),'등록된 명령 없음');
+await page.locator('#command-search').fill('이동평균');await page.locator('#command-results').getByText('지표 · SMA 이동평균선').tap();
+await page.locator('#preset-name').fill('장기 추세');await page.locator('#preset-save').tap();
+await page.locator('[aria-label="SMA 120 표시 전환"]').first().tap();
+await page.locator('#preset-list').getByText('적용',{exact:true}).tap();assert.equal(await page.evaluate(()=>getData().state.revision),rev+1);
+assert(await page.evaluate(()=>QTChart.getChart().getIndicators({name:'QT_NATIVE_MA'})[0].calcParams.includes(120)));
+await page.reload();await wait(rev+1);await page.locator('[data-panel=indicators]').tap();assert((await page.locator('#preset-list').textContent()).includes('장기 추세'));
+console.log('PASS deterministic command search / no trade action / local preset persistence and no server mutation');
+
 assert.deepEqual(errors,[]);
 assert.equal((await fetch(base+'/new',{method:'POST',body:'{}'})).status,403);console.log('PASS denied unauthenticated mutation');await page.screenshot({path:'mobile-native.png',fullPage:true});}finally{if(browser)await browser.close();await stop();fs.rmSync(dir,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exit(1)});
