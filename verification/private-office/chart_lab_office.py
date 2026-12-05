@@ -70,6 +70,14 @@ def configure(server,env):
     # Not a new authority: reuse existing private storage acceptance and mount gate.
     if server.stage_source or server.stage_receiver or not server.auth.ready:
         raise ValueError("CHART_LAB_SCOPE")
+    if env.get("QT_CHART_LAB_REMOTE_ENABLED")=="1":
+        import chart_lab_remote as remote
+        from command_contract import read_key
+        if env.get("QT_CHART_LAB_DB"):raise ValueError("LOCAL_REMOTE_CONFLICT")
+        ctx=remote.client_context(env["QT_CHART_LAB_CA_FILE"],env["QT_CHART_LAB_CERT_FILE"],env["QT_CHART_LAB_TLS_KEY_FILE"])
+        return remote.RemoteLab(env["QT_CHART_LAB_BACKEND_URL"],ctx,
+                                read_key(env["QT_CHART_LAB_REQUEST_KEY_FILE"]),
+                                read_key(env["QT_CHART_LAB_RESPONSE_KEY_FILE"]),ASSETS)
     path=env.get("QT_CHART_LAB_DB","")
     if not path or not Path(path).is_absolute():raise ValueError("CHART_DB_PATH")
     return Lab(path,storage_layout.runtime_gate(env,path))
@@ -101,6 +109,8 @@ def handle(h,method):
         op=u.path.removeprefix(PREFIX+"/")
         out=lab.execute(op,json.loads(raw))
         return h.workspace_send(200,lab.engine.canon(out),"application/json")
+    except __import__("chart_lab_remote").RemoteUnavailable:
+        return h.send(503,b'{"state":"CHART_BACKEND_UNAVAILABLE_OR_UNCERTAIN"}',"application/json")
     except (ValueError,KeyError,TypeError,IndexError,AssertionError,OSError,sqlite3.Error):
         # Never return arbitrary user text or storage paths in errors.
         return h.send(400,b'{"error":"RESEARCH_REQUEST_REJECTED"}',"application/json")

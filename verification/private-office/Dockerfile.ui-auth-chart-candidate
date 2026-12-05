@@ -18,10 +18,14 @@ RUN python -m unittest -v test_ui_functional_preview
 COPY verification/operations-duty/command_contract.py verification/private-office/stage_a_transport.py verification/private-office/stage_a_pull.py verification/private-office/public_duty_projection.py verification/private-office/ui_authenticated.py verification/private-office/test_ui_authenticated.py verification/private-office/manual_portfolio.py verification/private-office/manual_office.py verification/private-office/test_manual_office.py verification/private-office/test_manual_portfolio.py verification/private-office/treasury_archive.py verification/private-office/test_treasury_archive.py verification/private-office/manual_journal.py verification/private-office/manual_journal_office.py verification/private-office/test_manual_journal.py verification/private-office/ips_diagnostic.py verification/private-office/test_ips_diagnostic.py verification/private-office/manual_accounting.py verification/private-office/manual_accounting_office.py verification/private-office/test_manual_accounting.py verification/private-office/bls_archive.py verification/private-office/test_bls_archive.py verification/private-office/storage_layout.py verification/private-office/restart_storage_probe.py verification/private-office/official_archive.py verification/private-office/test_official_archive.py verification/private-office/benchmark_reference.py verification/private-office/test_benchmark_reference.py verification/private-office/operating_cost.py verification/private-office/test_operating_cost.py ./
 COPY governance/ips/QT_IPS_V0_2.reference.json ./
 RUN python -m unittest -v test_ui_authenticated test_manual_portfolio test_manual_office test_treasury_archive test_manual_journal test_ips_diagnostic test_manual_accounting test_bls_archive test_official_archive test_benchmark_reference test_operating_cost
-COPY verification/private-office/chart_lab_office.py verification/private-office/test_chart_lab_office.py ./
+COPY quantrade/institutional/daily_analysis_coverage.py /app/quantrade/institutional/
+COPY verification/private-office/daily_coverage_smoke.py /app/
+COPY verification/private-office/daily_reference_bridge.py /app/
+COPY verification/private-office/chart_lab_office.py verification/private-office/chart_lab_remote.py verification/private-office/test_chart_lab_office.py ./
 COPY verification/chart-lab-native/engine.py verification/chart-lab-native/index.html /chart-lab-native/
 COPY --from=chart-assets /build/renderer.bundle.js /chart-lab-native/renderer.bundle.js
 COPY quantrade/institutional/__init__.py quantrade/institutional/service.py quantrade/institutional/db.py quantrade/institutional/domain.py quantrade/institutional/tools.py quantrade/institutional/chart_workstation.py /app/quantrade/institutional/
 RUN python -m unittest -v test_chart_lab_office.ChartOfficeTests
 USER 65534:65534
+RUN python -B /app/daily_coverage_smoke.py && python -B /app/daily_reference_bridge.py selftest
 CMD ["python","-B","/app/ui_authenticated.py"]
