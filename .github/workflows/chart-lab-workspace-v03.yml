@@ -1,0 +1,42 @@
+name: Chart Lab v0.3 workspace integration
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-workspace-v03.yml']
+permissions:
+  contents: read
+jobs:
+  workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: aabc21d09ffd165cb3a3e4b12773a87a16b7e4c0
+          persist-credentials: false
+      - name: Confirm exact source and test native Python workspace
+        run: |
+          test "$(git rev-parse HEAD)" = "aabc21d09ffd165cb3a3e4b12773a87a16b7e4c0"
+          export PYTHONPATH="$PWD:$PWD/research/market_data_vault"
+          cd verification/chart-lab-native
+          python3 --version
+          python3 -W error::ResourceWarning -m unittest -v test_engine
+      - name: Build candidate renderer
+        working-directory: verification/chart-lab-native
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Actual browser and HTTP/SQLite workflow
+        run: |
+          export PYTHONPATH="$PWD:$PWD/research/market_data_vault"
+          cd verification/chart-lab-native
+          npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qt-cl-v03-workspace
+          path: |
+            verification/chart-lab-native/package-lock.json
+            verification/chart-lab-native/mobile-native.png
+          retention-days: 3
