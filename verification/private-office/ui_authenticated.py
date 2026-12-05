@@ -58,8 +58,16 @@ class Handler(legacy.Handler):
             self.send_header(k,v)
         self.end_headers()
         if raw:self.wfile.write(raw)
+    def do_POST(self):
+        if self.path.startswith("/chart-lab/"):
+            import chart_lab_frontend
+            return chart_lab_frontend.handle(self,"POST")
+        return super().do_POST()
     def do_GET(self):
         u=urlsplit(self.path)
+        if u.path=="/chart-lab" or u.path.startswith("/chart-lab/"):
+            import chart_lab_frontend
+            return chart_lab_frontend.handle(self,"GET")
         if u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/legacy"):
             return super().do_GET()
         if not self.preflight():return
@@ -74,7 +82,10 @@ class Handler(legacy.Handler):
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
-                return self.workspace_send(200,home(space),"text/html; charset=utf-8")
+                html=home(space)
+                if space=="lab" and self.server.chart_lab:
+                    html=html.replace("</main>",'<section class="block"><a class="item" href="/chart-lab">공동 차트 연구실 · 합성 검증</a></section></main>',1)
+                return self.workspace_send(200,html,"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
             t,h=fragment(path)
@@ -85,7 +96,7 @@ class Handler(legacy.Handler):
 class Server(ThreadingHTTPServer):
     daemon_threads=True
     def __init__(self,address,auth):
-        super().__init__(address,Handler);self.auth=auth
+        super().__init__(address,Handler);self.auth=auth;self.chart_lab=None
 if __name__=="__main__":
     auth=legacy.Auth(os.environ.get("OFFICE_ACCESS_TOKEN",""),os.environ.get("OFFICE_ORIGIN",""))
     print(json.dumps({"mode":"AUTH_PILOT_UI","configuration":"READY" if auth.ready else "LOCKED","configuration_reason":auth.configuration_reason,"private_data":"DISCONNECTED"}),flush=True)
@@ -93,4 +104,13 @@ if __name__=="__main__":
         result=legacy.check_link(os.environ.get("OFFICE_BROKER_LINK_KEY",""))
         print(json.dumps({"internal_link":result["state"],"real_data":False}),flush=True)
         print(json.dumps({"research_link":legacy.research_report()["state"]}),flush=True)
-    Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth).serve_forever()
+    service=Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth)
+    if os.environ.get("QT_CHART_LAB_REMOTE_ENABLED")=="1":
+        try:
+            import chart_lab_frontend
+            if not auth.ready:raise ValueError("OFFICE_AUTH_LOCKED")
+            service.chart_lab=chart_lab_frontend.configure(os.environ["QT_CHART_LAB_REMOTE_CONFIG"])
+            print("CHART_LAB_REMOTE_CONFIGURED",flush=True)
+        except Exception:
+            print("CHART_LAB_REMOTE_LOCKED",flush=True)
+    service.serve_forever()
