@@ -1,0 +1,2 @@
+# v0.5 frontend candidate
+Gray rail adds a drawing palette; point selection uses actual chart time/price conversion, optional close snap, trend/horizontal/channel, per-object label/color/width/dash and numeric anchor price edits. Select by overlay or object list. Server-negotiated editor capability; old v0.4 backend explicitly locks new commands. Undo/redo drawing events only. Direct handle drag/time edit and unified searchable command palette are not yet implemented. No deploy before backend migration/restore and browser tests.
