@@ -1,0 +1,24 @@
+name: Chart Lab v0.4 authenticated regression fix
+on:
+  push:
+    branches: ['research/chart-lab-test-20261205']
+    paths: ['.github/workflows/chart-lab-v04-office-fix.yml']
+permissions:
+  contents: read
+jobs:
+  office:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0ff0db028d921f330a58123157265c57aa77c78e
+          persist-credentials: false
+      - name: Verify exact revision and Python syntax
+        run: |
+          test "$(git rev-parse HEAD)" = "0ff0db028d921f330a58123157265c57aa77c78e"
+          python3 -m py_compile verification/private-office/chart_lab_frontend.py verification/private-office/ui_authenticated.py
+      - name: Build candidate and exercise existing Office authentication
+        run: |
+          docker build -t qt-chart-landscape-fix -f verification/private-office/Dockerfile.ui-auth-chart-frontend .
+          docker run --rm --network none --entrypoint python qt-chart-landscape-fix -m unittest -v test_chart_lab_frontend test_ui_authenticated test_operations_board_candidate
