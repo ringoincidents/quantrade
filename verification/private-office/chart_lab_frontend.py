@@ -117,7 +117,7 @@ def document(assets):
     code=code.replace("fetch(path,","fetch('/chart-lab'+path,",1).replace("qt_session_v03","qt_office_chart_session_v03")
     if "__TOKEN__" in code or "X-Local-Token" in code or "fetch('/chart-lab'+path," not in code:
         raise ValueError("UI_CONTRACT")
-    return (head
+    return (head+
             '<script src="/chart-lab/renderer.bundle.js"></script><script src="/chart-lab/workspace.js"></script>'+end,code)
 
 def configure(encoded):
