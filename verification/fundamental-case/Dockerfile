@@ -5,5 +5,7 @@ COPY quantrade/capabilities/dart_fundamental_provider.py quantrade/capabilities/
 COPY verification/private-office/link_transport.py verification/private-office/research_link.py verification/private-office/work_lifecycle.py /app/
 COPY verification/fundamental-case/case_pilot.py verification/fundamental-case/worker.py verification/fundamental-case/test_research_handoff.py /app/
 RUN python case_pilot.py --test && python -m unittest -v test_research_handoff
+COPY quantrade/workbench/provider_probe.py research/market_data_vault/indicators.py verification/fundamental-case/price_reference.py /app/
+RUN python -B /app/price_reference.py --test
 USER 65534:65534
 CMD ["python", "-B", "/app/worker.py"]
