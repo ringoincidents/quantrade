@@ -72,4 +72,12 @@ if __name__=="__main__":
     if server.verifier.key:
         work.run()
     print("RESEARCH_SERVER","READY" if server.verifier.key else "LOCKED",flush=True)
+    from price_reference import allowed, collect
+    if server.verifier.key and allowed(datetime.now(timezone.utc)):
+        def price_task():
+            try:
+                work.price_reference=collect()
+            except Exception:
+                print("QT_PRICE_REFERENCE_TASK_BLOCKED",flush=True)
+        threading.Thread(target=price_task,daemon=True).start()
     server.serve_forever()
