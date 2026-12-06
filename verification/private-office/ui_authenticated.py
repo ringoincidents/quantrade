@@ -103,7 +103,11 @@ if __name__=="__main__":
     if auth.ready:
         result=legacy.check_link(os.environ.get("OFFICE_BROKER_LINK_KEY",""))
         print(json.dumps({"internal_link":result["state"],"real_data":False}),flush=True)
-        print(json.dumps({"research_link":legacy.research_report()["state"]}),flush=True)
+        research=legacy.research_report()
+        print(json.dumps({"research_link":research["state"],
+             "price_reference_link":"SIGNED_VALIDATED" if "price_reference" in research else "NOT_AVAILABLE",
+             "price_sources":sum(r["state"].startswith("OBSERVED_") for r in research.get("price_reference",{}).get("rows",{}).values()),
+             "order_authorized":False}),flush=True)
     service=Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth)
     if os.environ.get("QT_CHART_LAB_REMOTE_ENABLED")=="1":
         try:
