@@ -52,7 +52,13 @@ class Handler(BaseHTTPRequestHandler):
                 w["report"]=None
                 w["report_sha256"]=None
                 w["state"]="STALE"
-        body=json.dumps(w,sort_keys=True,separators=(",",":")).encode()
+        packet=getattr(self.server.work,"price_reference",None)
+        if packet is not None:
+            try:
+                from price_packet import validate as validate_price
+                w["price_reference"]=validate_price(packet)
+            except (ValueError,TypeError,KeyError,OverflowError):pass
+        body=json.dumps(w,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
         self.reply(200,body,mac(self.server.verifier.key,response_message(stamp,nonce,body)))
         print("RESEARCH_HANDOFF signed lifecycle",w["state"],flush=True)
     def do_POST(self):self.reply(405)
@@ -76,7 +82,9 @@ if __name__=="__main__":
     if server.verifier.key and allowed(datetime.now(timezone.utc)):
         def price_task():
             try:
-                work.price_reference=collect()
+                from price_packet import pack
+                work.price_reference=pack(collect())
+                print("QT_PRICE_PACKET_READY",flush=True)
             except Exception:
                 print("QT_PRICE_REFERENCE_TASK_BLOCKED",flush=True)
         threading.Thread(target=price_task,daemon=True).start()
