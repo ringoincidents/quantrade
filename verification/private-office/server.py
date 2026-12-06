@@ -130,8 +130,24 @@ def fundamental_report_html():
 def research_report():
     return research_fetch(os.getenv("OFFICE_RESEARCH_LINK_KEY",""))
 
+def daily_reference_html(r):
+    p=r.get("price_reference")
+    h='<h2>실데이터 통합 참고 보고서</h2><p class="notice">범위 제한 · 최종 투자판단 불가 · 영구 저장 및 독립 검토 미완료</p>'
+    if not p:return h+'<p>시세 보고서 미수신 또는 유효기간 경과</p>'
+    h+='<p>기준 거래일 '+escape(p["session"])+' / 수집 '+escape(p["captured_at"])+'</p>'
+    h+='<p>KRX 제공 행의 시장 폭 / 미국 수정 일봉 지표 · 확정 종가 및 전체 종목 범위 미검증</p>'
+    for label,row in p["rows"].items():
+        h+='<h3>'+escape(label)+'</h3><p>'+escape(row["state"])+'</p>'
+        if row["state"]=="OBSERVED_BREADTH":
+            h+='<p>상승 '+str(row["up"])+' / 하락 '+str(row["down"])+' / 보합 '+str(row["flat"])+' / 제외 '+str(row["excluded"])+'</p>'
+        if row["state"]=="OBSERVED_FEATURES":
+            h+='<p>'+str(row["bars"])+'개 일봉 · '+escape(row["first"])+' ~ '+escape(row["last"])+'</p><table>'
+            h+=''.join('<tr><td>'+escape(k)+'</td><td>'+format(v,'.4f')+'</td></tr>' for k,v in sorted(row["features"].items()))+'</table>'
+    return h+'<p>누락: 실제 포트폴리오, 현재 종목별 가치평가, 분봉/다중 시간봉, 수급, 독립 위험평가 및 일일 반복 운용. 주문 권한 없음.</p>'
+
 def research_report_html():
     r=research_report()
+    price_html=daily_reference_html(r)
     w=r.get("workflow")
     lifecycle=""
     if w:
@@ -141,8 +157,8 @@ def research_report_html():
                    '<ol>'+''.join('<li>'+escape(e["state"])+' · '+escape(e["at"])+'</li>' for e in w["events"])+'</ol>'
                    '<p class="notice">독립 검토 미실행 / 승인 없음 / 영속 저장 없음 / 매매 권한 없음</p>')
     if r["state"]!="REPORT_READY":
-        return lifecycle+'<p class="notice">자동 연구 보고서 수신 불가: '+escape(r["state"])+'</p><p><a href="/reports/fundamental/005930">이전 날짜의 수동 검증 보고서</a></p>'
-    return (lifecycle+'<p class="notice">서명 검증된 내부 연구 결과 / 2025년 연간 연결재무제표 / 독립 검토 대기</p>'
+        return price_html+lifecycle+'<p class="notice">자동 연구 보고서 수신 불가: '+escape(r["state"])+'</p><p><a href="/reports/fundamental/005930">이전 날짜의 수동 검증 보고서</a></p>'
+    return (price_html+lifecycle+'<p class="notice">서명 검증된 내부 연구 결과 / 2025년 연간 연결재무제표 / 독립 검토 대기</p>'
             '<p>삼성전자 · 005930 · 수집 시각 '+escape(r["observed_at"])+'</p><table>'
             '<tr><th>재무 항목</th><th>조 원</th></tr>'
             +''.join('<tr><td>'+label+'</td><td>'+escape(r["metrics"][key])+'</td></tr>' for key,label in (("revenue","매출"),("operating_income","영업이익"),("net_income","당기순이익"),("assets","자산"),("liabilities","부채"),("equity","자본")))
