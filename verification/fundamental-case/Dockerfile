@@ -7,5 +7,7 @@ COPY verification/fundamental-case/case_pilot.py verification/fundamental-case/w
 RUN python case_pilot.py --test && python -m unittest -v test_research_handoff
 COPY quantrade/workbench/provider_probe.py research/market_data_vault/indicators.py verification/fundamental-case/price_reference.py /app/
 RUN python -B /app/price_reference.py --test
+COPY verification/private-office/price_packet.py /app/
+RUN python -B /app/price_packet.py
 USER 65534:65534
 CMD ["python", "-B", "/app/worker.py"]
