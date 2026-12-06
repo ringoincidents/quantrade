@@ -64,6 +64,29 @@ class Handler(legacy.Handler):
             return chart_lab_frontend.handle(self,"POST")
         return super().do_POST()
     def do_GET(self):
+        from daily_pull import PATH as PULL_PATH, canonical, envelope, mac, reply_message, MAX
+        if self.path==PULL_PATH:
+            if not self.preflight():return
+            verifier=getattr(self.server,"daily_pull_verifier",None)
+            def single(name):
+                v=self.headers.get_all(name) or []
+                return v[0] if len(v)==1 else ""
+            stamp,nonce,sig=(single(k) for k in ("X-QT-Time","X-QT-Nonce","X-QT-Signature"))
+            if verifier is None or not verifier.verify(stamp,nonce,sig):
+                return self.send(403,b"Forbidden","text/plain")
+            try:
+                raw=canonical(envelope(legacy.research_report()))
+                if len(raw)>MAX:raise ValueError("SIZE")
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Cache-Control","no-store, private")
+                self.send_header("X-QT-Response-Signature",mac(verifier.key,reply_message(stamp,nonce,raw)))
+                self.send_header("Content-Length",str(len(raw)))
+                self.end_headers();self.wfile.write(raw)
+                print("QT_DAILY_PULL_SERVED",flush=True)
+                return
+            except (ValueError,TypeError,KeyError):
+                return self.send(503,b"Unavailable","text/plain")
         u=urlsplit(self.path)
         if u.path=="/chart-lab" or u.path.startswith("/chart-lab/"):
             import chart_lab_frontend
@@ -109,6 +132,12 @@ if __name__=="__main__":
              "price_sources":sum(r["state"].startswith("OBSERVED_") for r in research.get("price_reference",{}).get("rows",{}).values()),
              "order_authorized":False}),flush=True)
     service=Server(("0.0.0.0",int(os.environ.get("PORT","8080"))),auth)
+    if auth.ready and os.environ.get("QT_DAILY_PULL_KEY"):
+        from daily_pull import Verifier
+        try:
+            service.daily_pull_verifier=Verifier(os.environ["QT_DAILY_PULL_KEY"])
+            print("QT_DAILY_PULL_CONFIGURED",flush=True)
+        except ValueError:print("QT_DAILY_PULL_LOCKED",flush=True)
     if os.environ.get("QT_CHART_LAB_REMOTE_ENABLED")=="1":
         try:
             import chart_lab_frontend
