@@ -106,7 +106,9 @@ class Handler(legacy.Handler):
                 self.end_headers();self.wfile.write(raw)
                 print("QT_DAILY_PULL_SERVED",packet["status"],
                       "filing",bool(packet["fundamental"]),
-                      "price_sources",sum(r["state"].startswith("OBSERVED_") for r in (packet["price_reference"] or {}).get("rows",{}).values()),flush=True)
+                      "price_sources",sum(r["state"].startswith("OBSERVED_") for r in (packet["price_reference"] or {}).get("rows",{}).values()),
+                      "macro_sources",sum(r["state"]=="OBSERVED" for r in (packet["price_reference"] or {}).get("macro",{}).values()),
+                      "reference_cells",(packet["price_reference"] or {}).get("assessment",{}).get("reference_cells",0),flush=True)
                 return
             except (ValueError,TypeError,KeyError):
                 return self.send(503,b"Unavailable","text/plain")
@@ -155,7 +157,7 @@ if __name__=="__main__":
         print(json.dumps({"event":"QT_REFERENCE_ASSESSMENT",
              "slot_types":assessed["slot_types"],"required_cells":assessed["required_cells"],
              "reference_cells":assessed["reference_cells"],"verified_daily_cells":0,
-             "issuer_facts":len(assessed["facts"]),"decision_authorized":False}),flush=True)
+             "issuer_facts":sum(not k.startswith("MARKET:") for k in assessed["facts"]),"market_facts":sum(k.startswith("MARKET:") for k in assessed["facts"]),"decision_authorized":False}),flush=True)
         print(json.dumps({"research_link":research["state"],
              "price_reference_link":"SIGNED_VALIDATED" if "price_reference" in research else "NOT_AVAILABLE",
              "price_sources":sum(r["state"].startswith("OBSERVED_") for r in research.get("price_reference",{}).get("rows",{}).values()),
