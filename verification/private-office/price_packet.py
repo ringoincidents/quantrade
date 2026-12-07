@@ -63,7 +63,7 @@ def validate(p,now=None):
             require(type(row["bars"]) is int and 205<=row["bars"]<=370 and row["last"]==p["sessions"]["US"] and start_for(p["sessions"]["US"])<=row["first"]<p["sessions"]["US"])
             f=row["features"];require(isinstance(f,dict) and set(f)==FEATURES and all(type(v) in (int,float) and math.isfinite(v) for v in f.values()))
             require(f["close"]>0 and f["return20"]>-1 and f["return60"]>-1 and f["volatility20"]>=0 and -1<f["drawdown60"]<=0 and f["sma200_slope5"]>-1)
-            require(0<=f["rsi14"]<=100 and f["atr14"]>=0 and f["volume_ratio20"]>=0 and f["ma_width"]>=0 and all(f[k]>0 for k in f if k.startswith("sma")))
+            require(0<=f["rsi14"]<=100 and f["atr14"]>=0 and f["volume_ratio20"]>=0 and f["ma_width"]>=0 and all(f[f"sma{n}"]>0 for n in (5,10,20,60,120,200)))
     return p
 def pack(rows,at):
     sessions=candidates(at)
@@ -81,5 +81,13 @@ def selftest():
         try:validate(q,at)
         except ValueError:continue
         raise AssertionError(key)
+    # Falling 200-day mean is valid. Exercise complete positive observations.
+    f={k:1.0 for k in FEATURES}
+    f.update(rsi14=35.0,return20=-.1,return60=-.2,drawdown60=-.3,sma200_slope5=-.02)
+    q={"asset_id":"KRX:005930","close":100.0,"change_pct":-1.0,"currency":"KRW"}
+    def breadth(q):return dict(state="OBSERVED_BREADTH",rows=2,eligible=2,excluded=0,up=1,down=1,flat=0,target_present=q is not None,breadth_fraction=.5,target_quote=q)
+    p=pack({"KRX_KOSPI":breadth(q),"KRX_KOSDAQ":breadth(None),
+        **{"MASSIVE_"+k:dict(state="OBSERVED_FEATURES",bars=251,first="2025-12-05",last="2026-12-04",features=f.copy()) for k in ("AAPL","IBM")}},at)
+    assert validate(p,at)==p
     print("QT_PRICE_PACKET_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()
