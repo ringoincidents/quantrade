@@ -86,7 +86,7 @@ def collect(at):
             if data is None:out[label]={"state":status};continue
             out[label]={"state":"OBSERVED_BREADTH",**krx_report(data,symbol,day=kr_day)}
         except Exception:out[label]={"state":"VALIDATION_BLOCKED"}
-    for symbol in ("AAPL","IBM"):
+    for symbol in ("AAPL","IBM","SPY"):
         label="MASSIVE_"+symbol
         try:
             status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+start+"/"+us_day+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
@@ -97,7 +97,7 @@ def collect(at):
         print("QT_PRICE_REFERENCE",label,row["state"],"bars",row.get("bars",0),
               "features",len(row.get("features",{})),flush=True)
     print("QT_PRICE_REFERENCE_END",sum(r["state"].startswith("OBSERVED_") for r in out.values()),
-          "/4", "PERSISTENT=false FINALITY_VERIFIED=false ORDER_AUTHORIZED=false",flush=True)
+          "/5", "PERSISTENT=false FINALITY_VERIFIED=false ORDER_AUTHORIZED=false",flush=True)
     return out
 
 def allowed(now):
