@@ -16,9 +16,10 @@ import official_archive
 import public_duty_projection
 import stage_a_transport
 import stage_a_pull
+import operations_org_view as ops
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
-PATHS=ui.ALLOWED|PROTECTED
+PATHS=ui.ALLOWED|PROTECTED|ops.PATHS
 def detail(path,label,small=""):
     return '<a class="item" href="/workspace/detail?path='+quote(path,safe="")+'"><span>'+ui.E(label)+('<small>'+ui.E(small)+'</small>' if small else '')+'</span><span aria-hidden="true">›</span></a>'
 def private(path,label):
@@ -111,6 +112,7 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
     return h
 
 def fragment(path):
+    if path in ops.PATHS:return ops.fragment(path)
     if path in PROTECTED:
         page=legacy.page(path).decode()
         title=re.search(r'<h1 class="title">(.*?)</h1>',page)
@@ -156,15 +158,70 @@ class Handler(legacy.Handler):
                 receipt=self.server.stage_receiver.receive(obj,now) if self.path==stage_a_transport.PATH else stage_a_transport.health_response(self.server.stage_receiver,obj,now)
                 return self.send(200,public_duty_projection.canonical(receipt),"application/json")
             except (ValueError,KeyError,TypeError,OSError,ArithmeticError,__import__('sqlite3').Error):return self.send(400,b'{"state":"REJECTED"}',"application/json")
+        if self.path.startswith("/chart-lab/"):
+            import chart_lab_frontend
+            return chart_lab_frontend.handle(self,"POST")
         if self.path == "/assets/manual/transactions":
             return manual_journal_office.post(self)
         if self.path == "/assets/manual":
             return manual_office.post(self)
         return super().do_POST()
     def do_GET(self):
+        from daily_pull import PATH as PULL_PATH, canonical, envelope, mac, reply_message, MAX
+        if self.path==PULL_PATH:
+            if self.server.stage_source:return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
+            if not self.preflight():
+                print("QT_DAILY_PULL_REJECT PREFLIGHT",flush=True)
+                return
+            verifier=getattr(self.server,"daily_pull_verifier",None)
+            def single(name):
+                v=self.headers.get_all(name) or []
+                return v[0] if len(v)==1 else ""
+            stamp,nonce,sig=(single(k) for k in ("X-QT-Time","X-QT-Nonce","X-QT-Signature"))
+            result=verifier.check(stamp,nonce,sig) if verifier is not None else "NOT_CONFIGURED"
+            if result!="PASS":
+                print("QT_DAILY_PULL_REJECT",result,flush=True)
+                return self.send(403,b"Forbidden","text/plain")
+            try:
+                report=legacy.research_report()
+                # Cold-start worker may have accepted the request but not yet
+                # finished the bounded daily job. At most one follow-up GET.
+                if not report.get("price_reference"):
+                    import time
+                    time.sleep(2)
+                    refreshed=legacy.research_report()
+                    if refreshed.get("price_reference") or refreshed.get("state")=="REPORT_READY":
+                        report=refreshed
+                packet=envelope(report)
+                # Preserve existing on-host client's top-level schema. The
+                # nested assessment is derived only after authenticated intake.
+                if packet["price_reference"]:
+                    from reference_assessment import assessment
+                    a=assessment(report)
+                    packet["price_reference"]={**packet["price_reference"],
+                        "assessment":a}
+                raw=canonical(packet)
+                if len(raw)>MAX:raise ValueError("SIZE")
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Cache-Control","no-store, private")
+                self.send_header("X-QT-Response-Signature",mac(verifier.key,reply_message(stamp,nonce,raw)))
+                self.send_header("Content-Length",str(len(raw)))
+                self.end_headers();self.wfile.write(raw)
+                print("QT_DAILY_PULL_SERVED",packet["status"],
+                      "filing",bool(packet["fundamental"]),
+                      "price_sources",sum(r["state"].startswith("OBSERVED_") for r in (packet["price_reference"] or {}).get("rows",{}).values()),
+                      "macro_sources",sum(r["state"]=="OBSERVED" for r in (packet["price_reference"] or {}).get("macro",{}).values()),
+                      "reference_cells",(packet["price_reference"] or {}).get("assessment",{}).get("reference_cells",0),flush=True)
+                return
+            except (ValueError,TypeError,KeyError):
+                return self.send(503,b"Unavailable","text/plain")
         u=urlsplit(self.path)
         if self.server.stage_source and u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/login","/health"):
             return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
+        if u.path=="/chart-lab" or u.path.startswith("/chart-lab/"):
+            import chart_lab_frontend
+            return chart_lab_frontend.handle(self,"GET")
         if u.path == "/assets/manual/performance" and not u.query:
             return manual_accounting_office.get(self)
         if u.path == "/assets/manual/transactions" and not u.query:
@@ -185,7 +242,12 @@ class Handler(legacy.Handler):
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
-                return self.workspace_send(200,home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked(),self.server.duty_view(),bool(self.server.stage_source)),"text/html; charset=utf-8")
+                html=home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked(),self.server.duty_view(),bool(self.server.stage_source))
+                if space=="lab" and self.server.chart_lab and not self.server.stage_source:
+                    html=html.replace("</main>",'<section class="block"><a class="item" href="/chart-lab">공동 차트 연구실 · 합성 검증</a></section></main>',1)
+                if space=="office" and not self.server.stage_source:
+                    html=html.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+ops.render(),1)
+                return self.workspace_send(200,html,"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
             if self.server.stage_source and path in PROTECTED:
@@ -202,6 +264,7 @@ class Server(ThreadingHTTPServer):
         self.private_gate=private_gate;self.require_encrypted=require_encrypted
         self.projection_file=projection_file;self.projection_uid=projection_uid;self.stage_receiver=stage_receiver
         self.stage_source=stage_source
+        self.chart_lab=None
         if stage_source and (stage_receiver or manual_db or fx_db or projection_file):raise ValueError("STAGE_A_SOURCE_SCOPE")
         if stage_receiver and manual_db:raise ValueError('STAGE_A_PRIVATE_DATA_PROHIBITED')
     def duty_view(self):
@@ -228,7 +291,17 @@ if __name__=="__main__":
     if auth.ready and not pull_enabled:
         result=legacy.check_link(os.environ.get("OFFICE_BROKER_LINK_KEY",""))
         print(json.dumps({"internal_link":result["state"],"real_data":False}),flush=True)
-        print(json.dumps({"research_link":legacy.research_report()["state"]}),flush=True)
+        research=legacy.research_report()
+        from reference_assessment import assessment
+        assessed=assessment(research)
+        print(json.dumps({"event":"QT_REFERENCE_ASSESSMENT",
+             "slot_types":assessed["slot_types"],"required_cells":assessed["required_cells"],
+             "reference_cells":assessed["reference_cells"],"verified_daily_cells":0,
+             "issuer_facts":sum(not k.startswith("MARKET:") for k in assessed["facts"]),"market_facts":sum(k.startswith("MARKET:") for k in assessed["facts"]),"decision_authorized":False}),flush=True)
+        print(json.dumps({"research_link":research["state"],
+             "price_reference_link":"SIGNED_VALIDATED" if "price_reference" in research else "NOT_AVAILABLE",
+             "price_sources":sum(r["state"].startswith("OBSERVED_") for r in research.get("price_reference",{}).get("rows",{}).values()),
+             "order_authorized":False}),flush=True)
     archive_dir=os.environ.get("QT_TREASURY_ARCHIVE_DIR")
     if archive_dir:legacy.TREASURY_CACHE=treasury_archive.ArchiveCache(archive_dir)
     manual_db=os.environ.get("QT_MANUAL_PORTFOLIO_DB") if os.environ.get("QT_MANUAL_PORTFOLIO_ENABLED")=="1" else None
@@ -253,4 +326,19 @@ if __name__=="__main__":
         from functools import partial
         call=partial(stage_a_pull.https_call,client_cert=os.environ["QT_STAGE_A_CLIENT_CERT"],client_key=os.environ["QT_STAGE_A_CLIENT_KEY"])
         source=stage_a_pull.Client(os.environ["QT_STAGE_A_SOURCE_URL"],os.environ["QT_STAGE_A_SOURCE_CA"],os.environ["QT_STAGE_A_PULL_REQUEST_KEY"].encode("ascii"),os.environ["QT_STAGE_A_PULL_RECEIPT_KEY"].encode("ascii"),os.environ["QT_STAGE_A_ENV"],call=call)
-    Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid,stage_receiver=receiver,stage_source=source).serve_forever()
+    service=Server((os.environ.get("QT_OFFICE_BIND","0.0.0.0"),int(os.environ.get("PORT","8080"))),auth,manual_db,fx_db,private_gate=private_gate,require_encrypted=True,projection_file=projection,projection_uid=uid,stage_receiver=receiver,stage_source=source)
+    if auth.ready and not pull_enabled and os.environ.get("QT_DAILY_PULL_KEY"):
+        from daily_pull import Verifier
+        try:
+            service.daily_pull_verifier=Verifier(os.environ["QT_DAILY_PULL_KEY"])
+            print("QT_DAILY_PULL_CONFIGURED",flush=True)
+        except ValueError:print("QT_DAILY_PULL_LOCKED",flush=True)
+    if not pull_enabled and os.environ.get("QT_CHART_LAB_REMOTE_ENABLED")=="1":
+        try:
+            import chart_lab_frontend
+            if not auth.ready:raise ValueError("OFFICE_AUTH_LOCKED")
+            service.chart_lab=chart_lab_frontend.configure(os.environ["QT_CHART_LAB_REMOTE_CONFIG"])
+            print("CHART_LAB_REMOTE_CONFIGURED",flush=True)
+        except Exception:
+            print("CHART_LAB_REMOTE_LOCKED",flush=True)
+    service.serve_forever()
