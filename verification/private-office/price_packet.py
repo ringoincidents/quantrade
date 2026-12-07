@@ -13,7 +13,7 @@ def candidates(now):
     kr=now.astimezone(KST)
     us=now.astimezone(ET)
     require(date(2026,12,7)<=kr.date()<=date(2026,12,31))
-    kd=kr.date()-(timedelta(days=1) if kr.hour<18 else timedelta())
+    kd=kr.date()-timedelta(days=1) # Conservative prior-date OPEN API reference; not same-day close.
     ud=us.date()-timedelta(days=1) # Basic plan: prior local date only.
     for label,d,closed in (("KRX",kd,CLOSED_KR),("US",ud,CLOSED_US)):
         while d.weekday()>=5 or d.isoformat() in closed:d-=timedelta(days=1)
@@ -65,8 +65,8 @@ def pack(rows,at):
 def selftest():
     import copy
     at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
-    assert candidates(at)=={"KRX":"2026-12-07","US":"2026-12-04"}
-    assert candidates(datetime(2026,12,28,10,30,tzinfo=timezone.utc))=={"KRX":"2026-12-28","US":"2026-12-24"}
+    assert candidates(at)=={"KRX":"2026-12-04","US":"2026-12-04"}
+    assert candidates(datetime(2026,12,28,10,30,tzinfo=timezone.utc))=={"KRX":"2026-12-24","US":"2026-12-24"}
     p=pack({k:{"state":"KEY_MISSING"} for k in LABELS},at)
     assert validate(p,at)==p
     for key,value in (("order_authorized",True),("session","2026-12-07"),("captured_at","2000-01-01T00:00:00+00:00")):
