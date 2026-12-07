@@ -66,13 +66,17 @@ class Handler(legacy.Handler):
     def do_GET(self):
         from daily_pull import PATH as PULL_PATH, canonical, envelope, mac, reply_message, MAX
         if self.path==PULL_PATH:
-            if not self.preflight():return
+            if not self.preflight():
+                print("QT_DAILY_PULL_REJECT PREFLIGHT",flush=True)
+                return
             verifier=getattr(self.server,"daily_pull_verifier",None)
             def single(name):
                 v=self.headers.get_all(name) or []
                 return v[0] if len(v)==1 else ""
             stamp,nonce,sig=(single(k) for k in ("X-QT-Time","X-QT-Nonce","X-QT-Signature"))
-            if verifier is None or not verifier.verify(stamp,nonce,sig):
+            result=verifier.check(stamp,nonce,sig) if verifier is not None else "NOT_CONFIGURED"
+            if result!="PASS":
+                print("QT_DAILY_PULL_REJECT",result,flush=True)
                 return self.send(403,b"Forbidden","text/plain")
             try:
                 raw=canonical(envelope(legacy.research_report()))
