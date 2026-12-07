@@ -52,6 +52,30 @@ class Gateway(ThreadingHTTPServer):
 class PrivateGateway(Gateway):
     address_family=socket.AF_INET6
 
+def verified_tls_proxy_candidate(url,*,connector=None):
+    """Try TLS on the existing configured endpoint only, without credentials.
+    Never downgrade TLS, disable certificate checks or scan other ports."""
+    from urllib.parse import urlsplit,urlunsplit
+    import ssl
+    p=urlsplit(url)
+    if p.scheme=="https":return url
+    if p.scheme!="http" or not p.hostname or not p.port or not p.username or not p.password:
+        raise ValueError("PROXY_CONFIGURATION_INVALID")
+    if p.path not in ("","/") or p.query or p.fragment:
+        raise ValueError("PROXY_CONFIGURATION_INVALID")
+    context=ssl.create_default_context()
+    context.minimum_version=ssl.TLSVersion.TLSv1_2
+    try:
+        with (connector or socket.create_connection)((p.hostname,p.port),timeout=5) as connection:
+            with context.wrap_socket(connection,server_hostname=p.hostname):pass
+    except ssl.SSLCertVerificationError:
+        raise ValueError("PROXY_TLS_CERTIFICATE_UNVERIFIED") from None
+    except ssl.SSLError:
+        raise ValueError("PROXY_TLS_HANDSHAKE_FAILED") from None
+    except OSError:
+        raise ValueError("PROXY_TLS_UNREACHABLE") from None
+    return urlunsplit(("https",p.netloc,p.path,"",""))
+
 def broker_read_probe(env,now=None,reader_factory=None,transport_factory=None):
     """One bounded, status-only actual read; never logs balances or IDs.
     Keep legacy signed synthetic link endpoint separate; no order route."""
@@ -62,7 +86,12 @@ def broker_read_probe(env,now=None,reader_factory=None,transport_factory=None):
     transport=None
     try:
         if not all(env.get(k) for k in ("PROXY_URL","TOSS_CLIENT_ID","TOSS_CLIENT_SECRET")):return "CREDENTIALS_MISSING"
-        transport=(transport_factory or TLSProxyTransport)(env["PROXY_URL"])
+        proxy=env["PROXY_URL"]
+        if env.get("QT_BROKER_TLS_ENDPOINT_CHECK")=="1":
+            try:proxy=verified_tls_proxy_candidate(proxy)
+            except ValueError as exc:
+                return str(exc) if str(exc) in ("PROXY_CONFIGURATION_INVALID","PROXY_TLS_CERTIFICATE_UNVERIFIED","PROXY_TLS_HANDSHAKE_FAILED","PROXY_TLS_UNREACHABLE") else "PROXY_TLS_UNAVAILABLE"
+        transport=(transport_factory or TLSProxyTransport)(proxy)
         reader=(reader_factory or BrokerReader)(transport,env["TOSS_CLIENT_ID"],env["TOSS_CLIENT_SECRET"])
         snapshot=reader.refresh()
         if snapshot.get("source")!="TOSS_REST" or snapshot.get("order_authorized") is not False or snapshot.get("decision_authorized") is not False:return "PROJECTION_INVALID"
