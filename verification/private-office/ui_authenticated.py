@@ -79,7 +79,17 @@ class Handler(legacy.Handler):
                 print("QT_DAILY_PULL_REJECT",result,flush=True)
                 return self.send(403,b"Forbidden","text/plain")
             try:
-                raw=canonical(envelope(legacy.research_report()))
+                report=legacy.research_report()
+                # Cold-start worker may have accepted the request but not yet
+                # finished the bounded daily job. At most one follow-up GET.
+                if not report.get("price_reference"):
+                    import time
+                    time.sleep(2)
+                    refreshed=legacy.research_report()
+                    if refreshed.get("price_reference") or refreshed.get("state")=="REPORT_READY":
+                        report=refreshed
+                packet=envelope(report)
+                raw=canonical(packet)
                 if len(raw)>MAX:raise ValueError("SIZE")
                 self.send_response(200)
                 self.send_header("Content-Type","application/json")
@@ -87,7 +97,9 @@ class Handler(legacy.Handler):
                 self.send_header("X-QT-Response-Signature",mac(verifier.key,reply_message(stamp,nonce,raw)))
                 self.send_header("Content-Length",str(len(raw)))
                 self.end_headers();self.wfile.write(raw)
-                print("QT_DAILY_PULL_SERVED",flush=True)
+                print("QT_DAILY_PULL_SERVED",packet["status"],
+                      "filing",bool(packet["fundamental"]),
+                      "price_sources",sum(r["state"].startswith("OBSERVED_") for r in (packet["price_reference"] or {}).get("rows",{}).values()),flush=True)
                 return
             except (ValueError,TypeError,KeyError):
                 return self.send(503,b"Unavailable","text/plain")
