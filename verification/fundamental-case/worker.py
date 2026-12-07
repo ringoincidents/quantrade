@@ -9,6 +9,35 @@ from work_lifecycle import Lifecycle
 class Work:
     def __init__(self):
         self.lifecycle=Lifecycle()
+        self.price_lock=threading.Lock()
+        self.price_day=None
+        self.price_reference=None
+        self.price_ready=threading.Event()
+    def refresh_price(self,now=None):
+        from price_reference import allowed,collect
+        from price_packet import pack,KST,candidates
+        at=now or datetime.now(timezone.utc)
+        if not allowed(at):return False
+        day=at.astimezone(KST).date()
+        with self.price_lock:
+            if self.price_day==day:return False
+            self.price_day=day
+            self.price_reference=None
+            self.price_ready.clear()
+        def task():
+            try:
+                rows=collect(at)
+                completed=datetime.now(timezone.utc)
+                if candidates(completed)!=candidates(at):raise ValueError("SESSION_ROLLOVER")
+                packet=pack(rows,completed)
+                with self.price_lock:
+                    if self.price_day==day:self.price_reference=packet
+                print("QT_PRICE_DAILY_PACKET_READY",day.isoformat(),flush=True)
+            except Exception:
+                print("QT_PRICE_DAILY_BLOCKED",flush=True)
+            finally:self.price_ready.set()
+        threading.Thread(target=task,daemon=True).start()
+        return True
     def run(self):
         return self.lifecycle.dispatch(self.collect)
     def collect(self):
@@ -44,6 +73,7 @@ class Handler(BaseHTTPRequestHandler):
         stamp,nonce,sig=[self.single(k) for k in ("X-QT-Time","X-QT-Nonce","X-QT-Signature")]
         if not self.server.verifier.verify(stamp,nonce,sig):return self.reply(403)
         self.server.work.run()
+        self.server.work.refresh_price()
         w=self.server.work.lifecycle.snapshot()
         r=w["report"]
         if r is not None:
@@ -78,14 +108,11 @@ if __name__=="__main__":
     if server.verifier.key:
         work.run()
     print("RESEARCH_SERVER","READY" if server.verifier.key else "LOCKED",flush=True)
-    from price_reference import allowed, collect
-    if server.verifier.key and allowed(datetime.now(timezone.utc)):
-        def price_task():
-            try:
-                from price_packet import pack
-                work.price_reference=pack(collect())
-                print("QT_PRICE_PACKET_READY",flush=True)
-            except Exception:
-                print("QT_PRICE_REFERENCE_TASK_BLOCKED",flush=True)
-        threading.Thread(target=price_task,daemon=True).start()
+    if server.verifier.key and os.getenv("QT_PRICE_DAILY_REFERENCE")=="1":
+        import time
+        def schedule():
+            while True:
+                work.refresh_price()
+                time.sleep(60)
+        threading.Thread(target=schedule,daemon=True).start()
     server.serve_forever()
