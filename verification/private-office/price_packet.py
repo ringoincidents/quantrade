@@ -1,7 +1,26 @@
 """Shared bounded private observed-data packet; no canonical daily authority."""
 import math
-from datetime import datetime, timezone
-DAY="2026-12-04"
+from datetime import datetime, timezone, date, timedelta
+from zoneinfo import ZoneInfo
+KST=ZoneInfo("Asia/Seoul")
+ET=ZoneInfo("America/New_York")
+# Existing 2026 annual calendar reference: scheduled dates only.
+# KRX ordinary weekdays remain UNVERIFIED; no exceptional closure assertion.
+CLOSED_KR={"2026-12-25","2026-12-31"}
+CLOSED_US={"2026-12-25"}
+def candidates(now):
+    require(now.tzinfo is not None)
+    kr=now.astimezone(KST)
+    us=now.astimezone(ET)
+    require(date(2026,12,7)<=kr.date()<=date(2026,12,31))
+    kd=kr.date()-(timedelta(days=1) if kr.hour<18 else timedelta())
+    ud=us.date()-timedelta(days=1) # Basic plan: prior local date only.
+    for label,d,closed in (("KRX",kd,CLOSED_KR),("US",ud,CLOSED_US)):
+        while d.weekday()>=5 or d.isoformat() in closed:d-=timedelta(days=1)
+        if label=="KRX":kd=d
+        else:ud=d
+    return {"KRX":kd.isoformat(),"US":ud.isoformat()}
+def start_for(day):return (date.fromisoformat(day)-timedelta(days=364)).isoformat()
 LABELS=("KRX_KOSPI","KRX_KOSDAQ","MASSIVE_AAPL","MASSIVE_IBM")
 FEATURES={*(f"sma{n}" for n in (5,10,20,60,120,200)),
  "rsi14","macd","macd_signal","atr14","ma_width","ma_width_change","volume_ratio20"}
@@ -12,12 +31,14 @@ def require(v):
     if not v:raise ValueError("PRICE_PACKET")
 def validate(p,now=None):
     now=datetime.now(timezone.utc) if now is None else now
-    require(isinstance(p,dict) and set(p)=={"schema","session","captured_at","rows",
+    require(isinstance(p,dict) and set(p)=={"schema","session","sessions","captured_at","rows",
         "persistent","finality_verified","decision_authorized","order_authorized"})
-    require(p["schema"]=="QT-OBSERVED-PRICE-v1" and p["session"]==DAY)
+    require(p["schema"]=="QT-OBSERVED-PRICE-v2")
     require(all(p[k] is False for k in ("persistent","finality_verified","decision_authorized","order_authorized")))
     at=datetime.fromisoformat(p["captured_at"])
     require(at.tzinfo is not None and 0<=(now-at).total_seconds()<=86400)
+    require(p["sessions"]==candidates(at) and p["sessions"]==candidates(now))
+    require(p["session"]=="KRX "+p["sessions"]["KRX"]+" / US "+p["sessions"]["US"])
     rows=p["rows"];require(isinstance(rows,dict) and set(rows)==set(LABELS))
     for label,row in rows.items():
         require(isinstance(row,dict));state=row["state"]
@@ -33,20 +54,24 @@ def validate(p,now=None):
             require(type(row["breadth_fraction"]) is float and abs(row["breadth_fraction"]-row["up"]/row["eligible"])<1e-12)
         else:
             require(state=="OBSERVED_FEATURES" and set(row)=={"state","bars","first","last","features"})
-            require(type(row["bars"]) is int and 205<=row["bars"]<=370 and row["last"]==DAY and "2025-12-05"<=row["first"]<DAY)
+            require(type(row["bars"]) is int and 205<=row["bars"]<=370 and row["last"]==p["sessions"]["US"] and start_for(p["sessions"]["US"])<=row["first"]<p["sessions"]["US"])
             f=row["features"];require(isinstance(f,dict) and set(f)==FEATURES and all(type(v) in (int,float) and math.isfinite(v) for v in f.values()))
             require(0<=f["rsi14"]<=100 and f["atr14"]>=0 and f["volume_ratio20"]>=0 and f["ma_width"]>=0 and all(f[k]>0 for k in f if k.startswith("sma")))
     return p
-def pack(rows):
-    return validate({"schema":"QT-OBSERVED-PRICE-v1","session":DAY,"captured_at":datetime.now(timezone.utc).isoformat(),
-        "rows":rows,"persistent":False,"finality_verified":False,"decision_authorized":False,"order_authorized":False})
+def pack(rows,at):
+    sessions=candidates(at)
+    return validate({"schema":"QT-OBSERVED-PRICE-v2","session":"KRX "+sessions["KRX"]+" / US "+sessions["US"],"sessions":sessions,"captured_at":at.isoformat(),
+        "rows":rows,"persistent":False,"finality_verified":False,"decision_authorized":False,"order_authorized":False},at)
 def selftest():
     import copy
-    p=pack({k:{"state":"KEY_MISSING"} for k in LABELS})
-    assert validate(p)==p
+    at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
+    assert candidates(at)=={"KRX":"2026-12-07","US":"2026-12-04"}
+    assert candidates(datetime(2026,12,28,10,30,tzinfo=timezone.utc))=={"KRX":"2026-12-28","US":"2026-12-24"}
+    p=pack({k:{"state":"KEY_MISSING"} for k in LABELS},at)
+    assert validate(p,at)==p
     for key,value in (("order_authorized",True),("session","2026-12-07"),("captured_at","2000-01-01T00:00:00+00:00")):
         q=copy.deepcopy(p);q[key]=value
-        try:validate(q)
+        try:validate(q,at)
         except ValueError:continue
         raise AssertionError(key)
     print("QT_PRICE_PACKET_OFFLINE_PASS",flush=True)
