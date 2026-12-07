@@ -21,15 +21,19 @@ def reply_message(stamp,nonce,body):return ("qt-daily-pull-response-v1\n"+stamp+
 class Verifier:
     def __init__(self,key,clock=time.time):
         self.key=key_bytes(key);self.clock=clock;self.used={};self.lock=threading.Lock()
-    def verify(self,stamp,nonce,sig):
-        if not re.fullmatch(r"[0-9]{1,12}",stamp or "") or not NONCE.fullmatch(nonce or "") or not HEX.fullmatch(sig or ""):return False
+    def check(self,stamp,nonce,sig):
+        if not re.fullmatch(r"[0-9]{1,12}",stamp or "") or not NONCE.fullmatch(nonce or "") or not HEX.fullmatch(sig or ""):return "HEADER_FORMAT"
         now=int(self.clock())
-        if abs(now-int(stamp))>SKEW or not hmac.compare_digest(mac(self.key,request_message(stamp,nonce)),sig):return False
+        if abs(now-int(stamp))>SKEW:return "CLOCK_WINDOW"
+        if not hmac.compare_digest(mac(self.key,request_message(stamp,nonce)),sig):return "SIGNATURE_MISMATCH"
         with self.lock:
             self.used={k:v for k,v in self.used.items() if v>=now}
-            if nonce in self.used or len(self.used)>=1024:return False
+            if nonce in self.used:return "REPLAY"
+            if len(self.used)>=1024:return "NONCE_CAP"
             self.used[nonce]=int(stamp)+SKEW
-        return True
+        return "PASS"
+    def verify(self,stamp,nonce,sig):
+        return self.check(stamp,nonce,sig)=="PASS"
 def envelope(report):
     # Strict allowlist; never forward account data, arbitrary prose or workflow contents.
     fund=None
@@ -83,7 +87,10 @@ def selftest():
     import tempfile
     k="a"*64;v=Verifier(k,clock=lambda:1000);stamp="1000";nonce="b"*32;sig=mac(v.key,request_message(stamp,nonce))
     assert v.verify(stamp,nonce,sig) and not v.verify(stamp,nonce,sig)
-    assert not v.verify("900","c"*32,sig)
+    assert v.check("900","c"*32,sig)=="CLOCK_WINDOW"
+    assert v.check("1000","c"*32,"0"*64)=="SIGNATURE_MISMATCH"
+    assert v.check("1000","bad",sig)=="HEADER_FORMAT"
+    assert v.check(stamp,nonce,sig)=="REPLAY"
     with tempfile.TemporaryDirectory() as t:
         b=canonical(envelope({}))
         assert archive(t,b)[1]=="ARCHIVED"
