@@ -5,6 +5,7 @@ split-adjusted provider bars, not verified regular-close or total returns.
 All data and calculated indicators stay in this process; logs are status only.
 """
 import math
+import statistics
 import os
 import sys
 from datetime import datetime, timezone
@@ -26,7 +27,7 @@ def num(value):
 def krx_report(data, symbol=None, *, day=DAY):
     rows=data["OutBlock_1"]
     if not isinstance(rows,list) or not rows:raise ValueError("EMPTY")
-    seen=set();valid=[];excluded=0;target=False
+    seen=set();valid=[];excluded=0;target=False;quote=None
     for r in rows:
         if r["BAS_DD"]!=day.replace("-",""):raise ValueError("WRONG_SESSION")
         code=r["ISU_CD"]
@@ -38,9 +39,11 @@ def krx_report(data, symbol=None, *, day=DAY):
         except (ValueError,ArithmeticError,KeyError,TypeError):
             excluded+=1;continue
         valid.append(change)
-        if code==symbol:target=True
+        if code==symbol:
+            target=True
+            quote={"asset_id":"KRX:005930","close":float(c),"change_pct":float(change),"currency":"KRW"}
     if not valid or (symbol and not target):raise ValueError("COVERAGE")
-    return {"rows":len(rows),"eligible":len(valid),"excluded":excluded,
+    return {"rows":len(rows),"eligible":len(valid),"excluded":excluded,"target_quote":quote,
             "up":sum(x>0 for x in valid),"down":sum(x<0 for x in valid),
             "flat":sum(x==0 for x in valid),"target_present":target,
             "breadth_fraction":sum(x>0 for x in valid)/len(valid)}
@@ -66,6 +69,9 @@ def us_report(data,symbol,*,day=DAY,start=START):
              "rsi14":rsi_wilder(c)[-1],"macd":m["line"][-1],"macd_signal":m["signal"][-1],
              "atr14":atr_wilder(h,l,c)[-1],"ma_width":g["width"][-1],
              "ma_width_change":g["width_change"][-1],"volume_ratio20":volume_ratio(v)[-1]}
+    metrics.update({"close":c[-1],"return20":c[-1]/c[-21]-1,"return60":c[-1]/c[-61]-1,
+                    "volatility20":statistics.stdev([math.log(c[j]/c[j-1]) for j in range(len(c)-20,len(c))])*math.sqrt(252),
+                    "drawdown60":c[-1]/max(c[-60:])-1,"sma200_slope5":g["slopes"][200][-1]})
     if any(x is None or not math.isfinite(x) for x in metrics.values()):raise ValueError("FEATURE_INCOMPLETE")
     return {"bars":len(c),"first":dates[0],"last":dates[-1],"features":metrics}
 
@@ -115,7 +121,7 @@ def selftest():
             rows.append(dict(t=int(d.timestamp()*1000),o=c,h=c+1,l=c-1,c=c,v=1000))
         d+=timedelta(days=1)
     report=us_report(dict(status="OK",ticker="AAPL",adjusted=True,results=rows),"AAPL")
-    assert len(report["features"])==13 and report["last"]==DAY
+    assert len(report["features"])==19 and report["last"]==DAY
     print("QT_PRICE_REFERENCE_OFFLINE_PASS",flush=True)
 
 if __name__=="__main__":
