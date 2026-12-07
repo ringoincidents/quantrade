@@ -164,3 +164,31 @@ def scheduled_sessions_between(market,start_exclusive,end_inclusive):
         if ref["state"]=="UNKNOWN":raise ValueError("INCOMPLETE_SESSION_COVERAGE")
         if ref["state"]=="SCHEDULED":rows.append(ref)
     return rows
+
+
+# Rolling public-reference collection calendar, NOT F08 close acceptance.
+# US official 2027 NYSE/Nasdaq holiday calendar checked 2026-12-07.
+# KR 2027 candidate holidays are provisional, not official session evidence.
+PRICE_REFERENCE_VERSION="2026-12-07-reference-candidates-v2"
+US_2027_CLOSED=frozenset(date.fromisoformat(x) for x in (
+ "2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31",
+ "2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24"))
+US_2027_EARLY=frozenset({date(2027,11,26)})
+KR_2027_PROVISIONAL=frozenset(date.fromisoformat(x) for x in (
+ "2027-01-01","2027-02-08","2027-02-09","2027-03-01","2027-05-03",
+ "2027-05-05","2027-05-13","2027-07-19","2027-08-16","2027-09-14",
+ "2027-09-15","2027-09-16","2027-10-04","2027-10-11","2027-12-27","2027-12-31"))
+PRICE_REFERENCE_SOURCES={
+ "US_2027":["https://www.nyse.com/trade/hours-calendars","https://www.nasdaq.com/docs/2027-trading-calendar"],
+ "KR_2027_PROVISIONAL":["https://global.krx.co.kr/contents/GLB/06/0602/0602010201/GLB0602010201T1.jsp","https://krxviz.com/calendar","https://atsview.com/calendar/2027"]}
+def price_reference_candidates(now):
+    require_aware(now)
+    if not date(2026,12,7)<=now.astimezone(KR_ZONE).date()<=date(2027,12,31):
+        raise ValueError("PRICE_REFERENCE_CALENDAR_EXPIRED")
+    out={}
+    for label,zone,closed in (("KRX",KR_ZONE,KR_NOTICE_CLOSED|KR_2027_PROVISIONAL),
+                              ("US",US_ZONE,ANNUAL_US_CLOSED|US_2027_CLOSED)):
+        d=now.astimezone(zone).date()-timedelta(days=1)
+        while d.weekday()>=5 or d in closed:d-=timedelta(days=1)
+        out[label]=d.isoformat()
+    return out
