@@ -124,3 +124,19 @@ class LiveProbeBoundaryTests(unittest.TestCase):
         factory.return_value.close.assert_called_once()
         reader.return_value.refresh.side_effect=Blocked("private-data")
         self.assertEqual(broker_read_probe(env,now,reader_factory=reader,transport_factory=factory),"READ_VALIDATION_BLOCKED")
+
+    def test_existing_proxy_tls_candidate(self):
+        from link_gateway import verified_tls_proxy_candidate
+        from unittest.mock import patch
+        from contextlib import nullcontext
+        context=MagicMock()
+        connector=MagicMock(return_value=nullcontext(object()))
+        context.wrap_socket.return_value=nullcontext(object())
+        with patch("ssl.create_default_context",return_value=context):
+            self.assertEqual(verified_tls_proxy_candidate("http://fixture:secret@proxy.example.invalid:443",connector=connector),PROXY.replace("synthetic","secret"))
+            connector.assert_called_once_with(("proxy.example.invalid",443),timeout=5)
+            self.assertEqual(context.minimum_version,ssl.TLSVersion.TLSv1_2)
+            self.assertEqual(context.wrap_socket.call_args.kwargs["server_hostname"],"proxy.example.invalid")
+            context.wrap_socket.side_effect=ssl.SSLCertVerificationError("fixture")
+            with self.assertRaisesRegex(ValueError,"PROXY_TLS_CERTIFICATE_UNVERIFIED"):
+                verified_tls_proxy_candidate("http://fixture:secret@proxy.example.invalid:443",connector=connector)
