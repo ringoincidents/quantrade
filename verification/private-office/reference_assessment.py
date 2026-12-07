@@ -1,0 +1,90 @@
+"""Actual signed reference coverage, not canonical verified evidence or authority."""
+from decimal import Decimal
+SLOTS = {
+ "MARKET": "index_returns breadth trend volatility rates_curve credit_liquidity fx economic_releases event_calendar sector_relative_strength sector_operating_cycle sector_flows positioning_sentiment cross_market_risk opportunity_universe".split(),
+ "ISSUER": "quote filings_and_events business_competition industry_cycle valuation_range safety_margin profitability growth_revisions cash_flow balance_sheet capital_allocation chart_minute chart_daily chart_weekly chart_monthly chart_yearly ma_geometry momentum relative_strength volume_liquidity investor_flows catalysts bear_case bull_base_bear invalidation entry_exit_alternatives".split(),
+ "PORTFOLIO": "reconciled_nav free_cash_open_orders fx_exposure allocation lookthrough_concentration correlation stress_losses drawdown risk_limits costs_tax_lots no_action_comparison replacement_advantage funding_and_sizing risk_veto review_and_availability research_validity decision_expiry".split(),
+}
+
+GROUPS = {
+    "MARKET": {
+        "MACRO": "rates_curve credit_liquidity fx economic_releases event_calendar cross_market_risk",
+        "TECH": "index_returns breadth trend volatility sector_relative_strength sector_flows positioning_sentiment",
+        "FUND": "sector_operating_cycle",
+        "STR": "opportunity_universe",
+    },
+    "ISSUER": {
+        "DATA": "quote filings_and_events",
+        "FUND": "business_competition industry_cycle valuation_range safety_margin profitability growth_revisions cash_flow balance_sheet capital_allocation bull_base_bear catalysts",
+        "TECH": "chart_minute chart_daily chart_weekly chart_monthly chart_yearly ma_geometry momentum relative_strength volume_liquidity investor_flows",
+        "CTR": "bear_case invalidation",
+        "STR": "entry_exit_alternatives",
+    },
+    "PORTFOLIO": {
+        "PORT": "reconciled_nav free_cash_open_orders fx_exposure allocation lookthrough_concentration costs_tax_lots no_action_comparison replacement_advantage funding_and_sizing",
+        "RISK": "correlation stress_losses drawdown risk_limits risk_veto",
+        "IC": "review_and_availability decision_expiry",
+        "R&D": "research_validity",
+    },
+}
+def owner_map():
+    out={}
+    for scope,groups in GROUPS.items():
+        for owner,fields in groups.items():
+            for slot in fields.split():
+                key=scope,slot
+                if key in out: raise ValueError("DUPLICATE_ROUTE")
+                out[key]=owner
+    if set(out)!={(scope,slot) for scope,slots in SLOTS.items() for slot in slots}:
+        raise ValueError("ROUTE_COVERAGE")
+    return out
+
+
+def assessment(r):
+    routes=owner_map()
+    subjects={"MARKET":("KRX","US"),"ISSUER":("KRX:005930","US:AAPL","US:IBM"),"PORTFOLIO":("PORTFOLIO",)}
+    evidence={}
+    p=r.get("price_reference") or {}
+    sessions=p.get("sessions",{})
+    rows=p.get("rows",{})
+    def add(scope,subject,slots,source):
+        for slot in slots:evidence[scope,subject,slot]=source
+    if all(rows.get(k,{}).get("state")=="OBSERVED_BREADTH" for k in ("KRX_KOSPI","KRX_KOSDAQ")):
+        add("MARKET","KRX",["breadth"],"KRX provider rows; universe not certified")
+    kr=rows.get("KRX_KOSPI",{})
+    quote=kr.get("target_quote") if kr.get("state")=="OBSERVED_BREADTH" else None
+    if quote:add("ISSUER","KRX:005930",["quote"],"KRX "+sessions["KRX"]+" observed close; parity pending")
+    fund=r.get("state")=="REPORT_READY" and r.get("asset_id")=="KRX:005930"
+    if fund:add("ISSUER","KRX:005930",["filings_and_events","profitability","balance_sheet"],"DART "+r["period"]+" annual reference; not current event coverage")
+    facts={}
+    if fund:
+        m={k:Decimal(v) for k,v in r["metrics"].items()}
+        facts["KRX:005930"]={"period":r["period"],"operating_margin_pct":r["ratios"]["operating_margin_pct"],"net_margin_pct":r["ratios"]["net_margin_pct"],"liabilities_to_equity_pct":r["ratios"]["liabilities_to_equity_pct"],
+            "net_income_to_year_end_equity_pct":float(m["net_income"]/m["equity"]*100)}
+        if quote:facts["KRX:005930"].update({"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]})
+    elif quote:facts["KRX:005930"]={"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]}
+    for symbol in ("AAPL","IBM"):
+        row=rows.get("MASSIVE_"+symbol,{})
+        if row.get("state")!="OBSERVED_FEATURES":continue
+        asset="US:"+symbol;f=row["features"]
+        add("ISSUER",asset,["quote","chart_daily","ma_geometry","momentum","volume_liquidity"],"Massive split-adjusted provider daily bars; reference only")
+        facts[asset]={"session":sessions["US"],"observed_adjusted_close_usd":f["close"],
+            "above_sma200":f["close"]>f["sma200"],"sma200_slope5_pct":100*f["sma200_slope5"],
+            "return20_pct":100*f["return20"],"return60_pct":100*f["return60"],
+            "annualized_volatility20_pct":100*f["volatility20"],"distance_from_60bar_peak_pct":100*f["drawdown60"],
+            "rsi14":f["rsi14"],"volume_ratio20":f["volume_ratio20"]}
+    cells=[]
+    for (scope,slot),owner in sorted(routes.items()):
+        for subject in subjects[scope]:
+            source=evidence.get((scope,subject,slot))
+            cells.append({"scope":scope,"subject":subject,"slot":slot,"owner":owner,
+                          "state":"REFERENCE_ONLY" if source else "BLOCKED","source":source})
+    return {"schema":"QT-REFERENCE-ASSESSMENT-v1","scope_verified":False,"status":"BLOCKED_LIVE_DECISION",
+            "slot_types":len(routes),"required_cells":len(cells),"reference_cells":len(evidence),
+            "verified_daily_cells":0,"facts":facts,"cells":cells,"decision_authorized":False,"order_authorized":False}
+def selftest():
+    x=assessment({})
+    assert x["slot_types"]==58 and x["required_cells"]==125 and x["reference_cells"]==0
+    assert x["verified_daily_cells"]==0 and not x["decision_authorized"]
+    print("QT_REFERENCE_ASSESSMENT_OFFLINE_PASS",flush=True)
+if __name__=="__main__":selftest()
