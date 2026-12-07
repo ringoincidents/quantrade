@@ -27,9 +27,11 @@ class Work:
         def task():
             try:
                 rows=collect(at)
+                from macro_reference import collect as collect_macro
+                macro=collect_macro(candidates(at)["US"])
                 completed=datetime.now(timezone.utc)
                 if candidates(completed)!=candidates(at):raise ValueError("SESSION_ROLLOVER")
-                packet=pack(rows,completed)
+                packet=pack(rows,completed,macro)
                 with self.price_lock:
                     if self.price_day==day:self.price_reference=packet
                 print("QT_PRICE_DAILY_PACKET_READY",day.isoformat(),flush=True)
