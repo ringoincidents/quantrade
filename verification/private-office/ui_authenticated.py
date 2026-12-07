@@ -150,6 +150,12 @@ if __name__=="__main__":
         result=legacy.check_link(os.environ.get("OFFICE_BROKER_LINK_KEY",""))
         print(json.dumps({"internal_link":result["state"],"real_data":False}),flush=True)
         research=legacy.research_report()
+        from reference_assessment import assessment
+        assessed=assessment(research)
+        print(json.dumps({"event":"QT_REFERENCE_ASSESSMENT",
+             "slot_types":assessed["slot_types"],"required_cells":assessed["required_cells"],
+             "reference_cells":assessed["reference_cells"],"verified_daily_cells":0,
+             "issuer_facts":len(assessed["facts"]),"decision_authorized":False}),flush=True)
         print(json.dumps({"research_link":research["state"],
              "price_reference_link":"SIGNED_VALIDATED" if "price_reference" in research else "NOT_AVAILABLE",
              "price_sources":sum(r["state"].startswith("OBSERVED_") for r in research.get("price_reference",{}).get("rows",{}).values()),
