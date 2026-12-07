@@ -23,6 +23,30 @@ class AuthUI(unittest.TestCase):
         self.assertEqual(status,303)
         self.assertIn("HttpOnly",h["Set-Cookie"])
         self.cookie=h["Set-Cookie"].split(";")[0]
+    def test_signed_daily_export_and_replay(self):
+        import daily_pull as d
+        import time
+        from unittest.mock import patch
+        k="b"*64
+        self.server.daily_pull_verifier=d.Verifier(k)
+        stamp=str(int(time.time()));nonce="c"*32
+        sig=d.mac(d.key_bytes(k),d.request_message(stamp,nonce))
+        h={"X-QT-Time":stamp,"X-QT-Nonce":nonce,"X-QT-Signature":sig}
+        self.assertEqual(self.request(d.PATH)[0],403)
+        with patch("server.research_report",return_value={"state":"WORKER_UNAVAILABLE"}),patch("time.sleep"):
+            status,headers,body=self.request(d.PATH,extra=h)
+        self.assertEqual(status,200)
+        raw=body.encode()
+        self.assertEqual(headers["X-QT-Response-Signature"],d.mac(d.key_bytes(k),d.reply_message(stamp,nonce,raw)))
+        obj=json.loads(body)
+        self.assertEqual(obj["status"],"UNAVAILABLE")
+        self.assertFalse(obj["order_authorized"])
+        self.assertEqual(self.request(d.PATH,extra=h)[0],403)
+    def test_private_routes_stay_locked_without_storage(self):
+        self.assertEqual(self.request("/chart-lab")[0],303)
+        self.login()
+        self.assertEqual(self.request("/chart-lab")[0],503)
+        self.assertIsNone(self.server.available_manual_db())
     def test_unauthenticated(self):
         for path in ("/","/workspace?space=office","/legacy"):
             self.assertEqual(self.request(path)[0],303)
