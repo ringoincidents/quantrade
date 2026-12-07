@@ -2,6 +2,8 @@
 import json
 import os
 import socket
+import threading
+from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from link_transport import Verifier,PATH,PORT,FIXTURE,mac,response_message
 
@@ -50,8 +52,46 @@ class Gateway(ThreadingHTTPServer):
 class PrivateGateway(Gateway):
     address_family=socket.AF_INET6
 
+def broker_read_probe(env,now=None,reader_factory=None,transport_factory=None):
+    """One bounded, status-only actual read; never logs balances or IDs.
+    Keep legacy signed synthetic link endpoint separate; no order route."""
+    now=now or datetime.now(timezone.utc)
+    if env.get("QT_BROKER_READ_PROBE")!="1" or not datetime(2026,12,7,tzinfo=timezone.utc)<=now<datetime(2026,12,7,15,tzinfo=timezone.utc):
+        return "DISABLED"
+    from broker_reader import BrokerReader,TLSProxyTransport,Blocked
+    transport=None
+    try:
+        if not all(env.get(k) for k in ("PROXY_URL","TOSS_CLIENT_ID","TOSS_CLIENT_SECRET")):return "CREDENTIALS_MISSING"
+        transport=(transport_factory or TLSProxyTransport)(env["PROXY_URL"])
+        reader=(reader_factory or BrokerReader)(transport,env["TOSS_CLIENT_ID"],env["TOSS_CLIENT_SECRET"])
+        snapshot=reader.refresh()
+        if snapshot.get("source")!="TOSS_REST" or snapshot.get("order_authorized") is not False or snapshot.get("decision_authorized") is not False:return "PROJECTION_INVALID"
+        return "OBSERVED_READ_ONLY"
+    except Blocked as exc:
+        import re
+        reason=str(exc)
+        if re.fullmatch(r"BROKER_HTTP_[1-5][0-9]{2}",reason) or reason in {
+            "TLS_PROXY_REQUIRED","PROXY_CONFIGURATION_INVALID","CREDENTIALS_MISSING","EGRESS_MISMATCH",
+            "TOKEN_SCHEMA_INVALID","TOKEN_ISSUE_COOLDOWN","TOKEN_EXPIRED","TRANSPORT_OR_PARSE_ERROR",
+            "BROKER_SCHEMA_INVALID","INVALID_ACCOUNTS","INVALID_ACCOUNT_ID","DUPLICATE_ACCOUNT",
+            "INVALID_HOLDINGS","INVALID_HOLDING","PAGINATION_UNVERIFIED","INVALID_NUMBER",
+            "INVALID_MONEY","INVALID_BUYING_POWER","INVALID_FX","CURRENCY_MISMATCH",
+            "CURRENCY_UNSUPPORTED","DUPLICATE_HOLDING","INVALID_TEXT","NEGATIVE_NUMBER",
+            "INVALID_PNL","REFRESH_DEADLINE","SNAPSHOT_WINDOW_INVALID","RESPONSE_TOO_LARGE",
+            "UNEXPECTED_CONTENT_ENCODING","HOLDINGS_LIMIT","REFRESH_BUSY"}:return reason
+        return "READ_VALIDATION_BLOCKED"
+    except Exception:return "READ_UNAVAILABLE"
+    finally:
+        if transport is not None:
+            try:transport.close()
+            except Exception:pass
+
 if __name__=="__main__":
     key=os.environ.get("OFFICE_BROKER_LINK_KEY","")
     server=PrivateGateway(("::",PORT),key)
     print(json.dumps({"mode":"SYNTHETIC_LINK_ONLY","configuration":"READY" if server.verifier.key else "LOCKED","broker_connected":False}),flush=True)
+    if server.verifier.key and os.getenv("QT_BROKER_READ_PROBE")=="1":
+        def probe():
+            print("QT_BROKER_READ_PROBE",broker_read_probe(os.environ),"order_authorized=false",flush=True)
+        threading.Thread(target=probe,daemon=True).start()
     server.serve_forever()
