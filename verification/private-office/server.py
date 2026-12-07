@@ -148,6 +148,12 @@ def daily_reference_html(r):
 def research_report_html():
     r=research_report()
     price_html=daily_reference_html(r)
+    from reference_assessment import assessment
+    a=assessment(r)
+    price_html+='<h2>종목별 관측자료 분석 및 누락 감사</h2><p>참고자료 '+str(a["reference_cells"])+' / '+str(a["required_cells"])+' · 검증 승인 0 · 실제 투자판단 차단</p>'
+    for asset,facts in a["facts"].items():
+        price_html+='<h3>'+escape(asset)+'</h3><table>'+''.join('<tr><td>'+escape(k)+'</td><td>'+escape(str(round(v,4) if type(v) is float else v))+'</td></tr>' for k,v in facts.items())+'</table>'
+    price_html+='<details><summary>125개 분석 항목별 담당 및 누락</summary><table>'+''.join('<tr><td>'+escape(x["subject"])+'</td><td>'+escape(x["slot"])+'</td><td>'+escape(x["owner"])+'</td><td>'+escape(x["state"])+'</td></tr>' for x in a["cells"])+'</table></details>'
     w=r.get("workflow")
     lifecycle=""
     if w:
