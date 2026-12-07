@@ -1,6 +1,6 @@
 """Actual signed reference coverage, not canonical verified evidence or authority."""
 from decimal import Decimal
-from daily_engine_chain import owner_map, REQUIREMENTS, DENIED
+from daily_routing import owner_map, REQUIREMENTS, DENIED
 from quantrade.capabilities.research_preflight import DependencyCheck, ResearchPreflightInput, evaluate_research_preflight
 from datetime import datetime, timezone
 
