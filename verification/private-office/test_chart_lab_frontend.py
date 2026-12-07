@@ -1,8 +1,9 @@
 import json,unittest
+from pathlib import Path
 from test_ui_authenticated import AuthUI
 import chart_lab_frontend as f
 class Fixture:
-    assets=f.ASSETS
+    assets=f.ASSETS if (f.ASSETS/'index.html').exists() else Path(__file__).resolve().parents[1]/'chart-lab-native'
     ready=lambda self:True
     def document(self):return f.document(self.assets)
     def execute(self,op,body):
