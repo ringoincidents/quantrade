@@ -23,7 +23,8 @@ def candidates(now):
 def start_for(day):return (date.fromisoformat(day)-timedelta(days=364)).isoformat()
 LABELS=("KRX_KOSPI","KRX_KOSDAQ","MASSIVE_AAPL","MASSIVE_IBM")
 FEATURES={*(f"sma{n}" for n in (5,10,20,60,120,200)),
- "rsi14","macd","macd_signal","atr14","ma_width","ma_width_change","volume_ratio20"}
+ "rsi14","macd","macd_signal","atr14","ma_width","ma_width_change","volume_ratio20",
+ "close","return20","return60","volatility20","drawdown60","sma200_slope5"}
 FAILURES={"KEY_MISSING","HTTP_200_NO_EXPECTED_SCHEMA","HTTP_200_EMPTY",
  "HTTP_200_SCHEMA_OR_SYMBOL_MISMATCH","HTTP_200_PROVIDER_ERROR","HTTP_200",
  "RESPONSE_TOO_LARGE","INVALID_SCHEMA","TRANSPORT_OR_PARSE_ERROR","VALIDATION_BLOCKED"}
@@ -33,7 +34,7 @@ def validate(p,now=None):
     now=datetime.now(timezone.utc) if now is None else now
     require(isinstance(p,dict) and set(p)=={"schema","session","sessions","captured_at","rows",
         "persistent","finality_verified","decision_authorized","order_authorized"})
-    require(p["schema"]=="QT-OBSERVED-PRICE-v2")
+    require(p["schema"]=="QT-OBSERVED-PRICE-v3")
     require(all(p[k] is False for k in ("persistent","finality_verified","decision_authorized","order_authorized")))
     at=datetime.fromisoformat(p["captured_at"])
     require(at.tzinfo is not None and 0<=(now-at).total_seconds()<=86400)
@@ -47,20 +48,26 @@ def validate(p,now=None):
                 (state in FAILURES or state.startswith("HTTP_") and state[5:].isdigit() and len(state)==8))
             continue
         if label.startswith("KRX"):
-            require(state=="OBSERVED_BREADTH" and set(row)=={"state","rows","eligible","excluded","up","down","flat","target_present","breadth_fraction"})
+            require(state=="OBSERVED_BREADTH" and set(row)=={"state","rows","eligible","excluded","up","down","flat","target_present","breadth_fraction","target_quote"})
             require(all(type(row[k]) is int and 0<=row[k]<=10000 for k in ("rows","eligible","excluded","up","down","flat")))
             require(row["eligible"]>0 and row["eligible"]+row["excluded"]==row["rows"] and sum(row[k] for k in ("up","down","flat"))==row["eligible"])
             require(type(row["target_present"]) is bool and (label!="KRX_KOSPI" or row["target_present"]))
+            q=row["target_quote"]
+            if label=="KRX_KOSPI":
+                require(isinstance(q,dict) and set(q)=={"asset_id","close","change_pct","currency"} and q["asset_id"]=="KRX:005930" and q["currency"]=="KRW")
+                require(all(type(q[k]) in (int,float) and math.isfinite(q[k]) for k in ("close","change_pct")) and q["close"]>0)
+            else:require(q is None)
             require(type(row["breadth_fraction"]) is float and abs(row["breadth_fraction"]-row["up"]/row["eligible"])<1e-12)
         else:
             require(state=="OBSERVED_FEATURES" and set(row)=={"state","bars","first","last","features"})
             require(type(row["bars"]) is int and 205<=row["bars"]<=370 and row["last"]==p["sessions"]["US"] and start_for(p["sessions"]["US"])<=row["first"]<p["sessions"]["US"])
             f=row["features"];require(isinstance(f,dict) and set(f)==FEATURES and all(type(v) in (int,float) and math.isfinite(v) for v in f.values()))
+            require(f["close"]>0 and f["return20"]>-1 and f["return60"]>-1 and f["volatility20"]>=0 and -1<f["drawdown60"]<=0 and f["sma200_slope5"]>-1)
             require(0<=f["rsi14"]<=100 and f["atr14"]>=0 and f["volume_ratio20"]>=0 and f["ma_width"]>=0 and all(f[k]>0 for k in f if k.startswith("sma")))
     return p
 def pack(rows,at):
     sessions=candidates(at)
-    return validate({"schema":"QT-OBSERVED-PRICE-v2","session":"KRX "+sessions["KRX"]+" / US "+sessions["US"],"sessions":sessions,"captured_at":at.isoformat(),
+    return validate({"schema":"QT-OBSERVED-PRICE-v3","session":"KRX "+sessions["KRX"]+" / US "+sessions["US"],"sessions":sessions,"captured_at":at.isoformat(),
         "rows":rows,"persistent":False,"finality_verified":False,"decision_authorized":False,"order_authorized":False},at)
 def selftest():
     import copy
