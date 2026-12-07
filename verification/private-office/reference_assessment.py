@@ -57,6 +57,21 @@ def assessment(r):
     fund=r.get("state")=="REPORT_READY" and r.get("asset_id")=="KRX:005930"
     if fund:add("ISSUER","KRX:005930",["filings_and_events","profitability","balance_sheet"],"DART "+r["period"]+" annual reference; not current event coverage")
     facts={}
+    macro=p.get("macro",{})
+    m2,m10,fx=(macro.get(k,{}) for k in ("DGS2","DGS10","DEXKOUS"))
+    if m2.get("state")==m10.get("state")=="OBSERVED" and m2["date"]==m10["date"]:
+        add("MARKET","US",["rates_curve"],"FRED DGS2/DGS10 same observation date; not vintage verified")
+        facts["MARKET:US"]={"yield_date":m2["date"],"ust2y_pct":m2["value"],"ust10y_pct":m10["value"],"yield_10y_2y_bp":100*(m10["value"]-m2["value"])}
+    if fx.get("state")=="OBSERVED":
+        for venue in ("US","KRX"):
+            add("MARKET",venue,["fx"],"FRED DEXKOUS dated reference; not account conversion rate")
+            facts.setdefault("MARKET:"+venue,{}).update({"fx_date":fx["date"],"krw_per_usd":fx["value"]})
+    bench=rows.get("MASSIVE_SPY",{})
+    bf=bench.get("features") if bench.get("state")=="OBSERVED_FEATURES" else None
+    if bf:
+        add("MARKET","US",["index_returns","trend","volatility"],"SPY ETF proxy, split-adjusted provider bars, not total return index")
+        facts.setdefault("MARKET:US",{}).update({"spy_session":sessions["US"],"spy_above_sma200":bf["close"]>bf["sma200"],
+            "spy_return20_pct":100*bf["return20"],"spy_return60_pct":100*bf["return60"],"spy_volatility20_pct":100*bf["volatility20"]})
     if fund:
         m={k:Decimal(v) for k,v in r["metrics"].items()}
         facts["KRX:005930"]={"period":r["period"],"operating_margin_pct":r["ratios"]["operating_margin_pct"],"net_margin_pct":r["ratios"]["net_margin_pct"],"liabilities_to_equity_pct":r["ratios"]["liabilities_to_equity_pct"],
@@ -73,6 +88,9 @@ def assessment(r):
             "return20_pct":100*f["return20"],"return60_pct":100*f["return60"],
             "annualized_volatility20_pct":100*f["volatility20"],"distance_from_60bar_peak_pct":100*f["drawdown60"],
             "rsi14":f["rsi14"],"volume_ratio20":f["volume_ratio20"]}
+        if bf:
+            add("ISSUER",asset,["relative_strength"],"Same-session SPY relative price returns; corporate action parity pending")
+            facts[asset].update({"relative_spy20_pct":100*((1+f["return20"])/(1+bf["return20"])-1),"relative_spy60_pct":100*((1+f["return60"])/(1+bf["return60"])-1)})
     cells=[]
     for (scope,slot),owner in sorted(routes.items()):
         for subject in subjects[scope]:
