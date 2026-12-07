@@ -100,7 +100,15 @@ def fetch(key,*,connection_factory=http.client.HTTPConnection,clock=time.time):
         if len(body)>LIMIT:return {"state":"RESPONSE_TOO_LARGE"}
         sig=res.getheader("X-QT-Response-Signature","")
         if not HEX.fullmatch(sig) or not hmac.compare_digest(sig,mac(key,response_message(stamp,nonce,body))):return {"state":"INVALID_RESPONSE_AUTH"}
-        return validate_work(json.loads(body),clock)
+        obj=json.loads(body)
+        report=validate_work(obj,clock)
+        if "price_reference" in obj:
+            try:
+                from price_packet import validate as validate_price
+                report["price_reference"]=validate_price(obj["price_reference"],datetime.fromtimestamp(clock(),timezone.utc))
+            except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
+                report["price_reference_state"]="INVALID_OR_STALE"
+        return report
     except (ValueError,TypeError,KeyError,InvalidOperation,OverflowError,AttributeError):
         return {"state":"REPORT_INVALID_OR_STALE"}
     except (OSError,http.client.HTTPException):
