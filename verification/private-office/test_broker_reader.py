@@ -104,3 +104,23 @@ class TransportTests(unittest.TestCase):
     def test_ambiguous_json(self):
         for raw in (b'{"x":1,"x":2}',b'{"x":NaN}'):
             with self.assertRaises(ValueError):strict_json(raw)
+
+class LiveProbeBoundaryTests(unittest.TestCase):
+    def test_probe_disabled_by_default_and_expiry(self):
+        from link_gateway import broker_read_probe
+        factory=MagicMock()
+        env={"QT_BROKER_READ_PROBE":"1","PROXY_URL":PROXY,"TOSS_CLIENT_ID":"fixture","TOSS_CLIENT_SECRET":"fixture"}
+        self.assertEqual(broker_read_probe({},NOW,transport_factory=factory),"DISABLED")
+        self.assertEqual(broker_read_probe(env,datetime(2026,12,8,tzinfo=timezone.utc),transport_factory=factory),"DISABLED")
+        factory.assert_not_called()
+    def test_probe_reports_status_not_private_values(self):
+        from link_gateway import broker_read_probe
+        factory=MagicMock()
+        reader=MagicMock()
+        reader.return_value.refresh.return_value={"source":"TOSS_REST","order_authorized":False,"decision_authorized":False,"accounts":[{"private":"DO_NOT_EMIT"}]}
+        env={"QT_BROKER_READ_PROBE":"1","PROXY_URL":PROXY,"TOSS_CLIENT_ID":"fixture","TOSS_CLIENT_SECRET":"fixture"}
+        now=datetime(2026,12,7,11,tzinfo=timezone.utc)
+        self.assertEqual(broker_read_probe(env,now,reader_factory=reader,transport_factory=factory),"OBSERVED_READ_ONLY")
+        factory.return_value.close.assert_called_once()
+        reader.return_value.refresh.side_effect=Blocked("private-data")
+        self.assertEqual(broker_read_probe(env,now,reader_factory=reader,transport_factory=factory),"READ_VALIDATION_BLOCKED")
