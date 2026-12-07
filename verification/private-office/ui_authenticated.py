@@ -89,6 +89,13 @@ class Handler(legacy.Handler):
                     if refreshed.get("price_reference") or refreshed.get("state")=="REPORT_READY":
                         report=refreshed
                 packet=envelope(report)
+                # Preserve existing on-host client's top-level schema. The
+                # nested assessment is derived only after authenticated intake.
+                if packet["price_reference"]:
+                    from reference_assessment import assessment
+                    a=assessment(report)
+                    packet["price_reference"]={**packet["price_reference"],
+                        "assessment":a}
                 raw=canonical(packet)
                 if len(raw)>MAX:raise ValueError("SIZE")
                 self.send_response(200)
