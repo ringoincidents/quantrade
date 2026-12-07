@@ -140,3 +140,25 @@ class LiveProbeBoundaryTests(unittest.TestCase):
             context.wrap_socket.side_effect=ssl.SSLCertVerificationError("fixture")
             with self.assertRaisesRegex(ValueError,"PROXY_TLS_CERTIFICATE_UNVERIFIED"):
                 verified_tls_proxy_candidate("http://fixture:secret@proxy.example.invalid:443",connector=connector)
+
+class DirectTransportTests(unittest.TestCase):
+    def test_direct_reuses_strict_read_only_contract(self):
+        from broker_reader import TLSDirectTransport
+        factory=MagicMock()
+        t=TLSDirectTransport(factory)
+        args=factory.call_args.kwargs
+        self.assertTrue(args["ssl_context"].check_hostname)
+        self.assertEqual(args["ssl_context"].verify_mode,ssl.CERT_REQUIRED)
+        self.assertEqual(args["ssl_context"].minimum_version,ssl.TLSVersion.TLSv1_2)
+        self.assertNotIn("proxy_headers",args)
+        for method,path in [("POST","/api/v1/orders"),("DELETE","/api/v1/orders"),("GET","https://example.invalid")]:
+            with self.assertRaisesRegex(Blocked,"METHOD_NOT_ALLOWED"):t.request(method,path)
+        factory.return_value.request.assert_not_called()
+    def test_proxy_custom_ca_does_not_change_target_trust(self):
+        from unittest.mock import patch
+        proxy=MagicMock();target=MagicMock();factory=MagicMock()
+        with patch("ssl.create_default_context",side_effect=[proxy,target]):
+            TLSProxyTransport(PROXY,factory,proxy_ca="fixture-ca")
+        proxy.load_verify_locations.assert_called_once_with(cadata="fixture-ca")
+        target.load_verify_locations.assert_not_called()
+        self.assertEqual(factory.call_args.kwargs["cert_reqs"],ssl.CERT_REQUIRED)
