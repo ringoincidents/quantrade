@@ -104,5 +104,18 @@ def selftest():
     x=assessment({})
     assert x["slot_types"]==58 and x["required_cells"]==125 and x["reference_cells"]==0
     assert x["verified_daily_cells"]==0 and not x["decision_authorized"]
+    f=dict(close=100,sma200=90,sma200_slope5=.01,return20=.1,return60=.2,volatility20=.3,drawdown60=-.1,rsi14=50,volume_ratio20=1)
+    r={"price_reference":{"sessions":{"KRX":"2026-12-04","US":"2026-12-04"},
+       "rows":{"MASSIVE_SPY":{"state":"OBSERVED_FEATURES","features":f},
+               "MASSIVE_AAPL":{"state":"OBSERVED_FEATURES","features":dict(f,return20=.21)}},
+       "macro":{"DGS2":{"state":"OBSERVED","date":"2026-12-03","value":4.0},
+                "DGS10":{"state":"OBSERVED","date":"2026-12-03","value":4.5},
+                "DEXKOUS":{"state":"OBSERVED","date":"2026-12-03","value":1400}}}}
+    a=assessment(r)
+    assert abs(a["facts"]["US:AAPL"]["relative_spy20_pct"]-10)<1e-9
+    assert a["facts"]["MARKET:US"]["yield_10y_2y_bp"]==50
+    assert a["reference_cells"]==12 and a["verified_daily_cells"]==0
+    r["price_reference"]["macro"]["DGS2"]["date"]="2026-12-02"
+    assert "yield_10y_2y_bp" not in assessment(r)["facts"]["MARKET:US"]
     print("QT_REFERENCE_ASSESSMENT_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()
