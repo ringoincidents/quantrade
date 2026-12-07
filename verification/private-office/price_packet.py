@@ -21,7 +21,8 @@ def candidates(now):
         else:ud=d
     return {"KRX":kd.isoformat(),"US":ud.isoformat()}
 def start_for(day):return (date.fromisoformat(day)-timedelta(days=364)).isoformat()
-LABELS=("KRX_KOSPI","KRX_KOSDAQ","MASSIVE_AAPL","MASSIVE_IBM")
+LABELS=("KRX_KOSPI","KRX_KOSDAQ","MASSIVE_AAPL","MASSIVE_IBM","MASSIVE_SPY")
+MACRO=("DGS2","DGS10","DEXKOUS")
 FEATURES={*(f"sma{n}" for n in (5,10,20,60,120,200)),
  "rsi14","macd","macd_signal","atr14","ma_width","ma_width_change","volume_ratio20",
  "close","return20","return60","volatility20","drawdown60","sma200_slope5"}
@@ -32,14 +33,22 @@ def require(v):
     if not v:raise ValueError("PRICE_PACKET")
 def validate(p,now=None):
     now=datetime.now(timezone.utc) if now is None else now
-    require(isinstance(p,dict) and set(p)=={"schema","session","sessions","captured_at","rows",
+    require(isinstance(p,dict) and set(p)=={"schema","session","sessions","captured_at","rows","macro",
         "persistent","finality_verified","decision_authorized","order_authorized"})
-    require(p["schema"]=="QT-OBSERVED-PRICE-v3")
+    require(p["schema"]=="QT-OBSERVED-PRICE-v4")
     require(all(p[k] is False for k in ("persistent","finality_verified","decision_authorized","order_authorized")))
     at=datetime.fromisoformat(p["captured_at"])
     require(at.tzinfo is not None and 0<=(now-at).total_seconds()<=86400)
     require(p["sessions"]==candidates(at) and p["sessions"]==candidates(now))
     require(p["session"]=="KRX "+p["sessions"]["KRX"]+" / US "+p["sessions"]["US"])
+    macro=p["macro"];require(isinstance(macro,dict) and set(macro)==set(MACRO))
+    for series,m in macro.items():
+        require(isinstance(m,dict))
+        if m.get("state")=="UNAVAILABLE":require(set(m)=={"state"});continue
+        require(set(m)=={"state","date","value"} and m["state"]=="OBSERVED")
+        lag=(date.fromisoformat(p["sessions"]["US"])-date.fromisoformat(m["date"])).days
+        require(0<=lag<=7 and type(m["value"]) in (int,float) and math.isfinite(m["value"]))
+        if series=="DEXKOUS":require(m["value"]>0)
     rows=p["rows"];require(isinstance(rows,dict) and set(rows)==set(LABELS))
     for label,row in rows.items():
         require(isinstance(row,dict));state=row["state"]
@@ -65,10 +74,10 @@ def validate(p,now=None):
             require(f["close"]>0 and f["return20"]>-1 and f["return60"]>-1 and f["volatility20"]>=0 and -1<f["drawdown60"]<=0 and f["sma200_slope5"]>-1)
             require(0<=f["rsi14"]<=100 and f["atr14"]>=0 and f["volume_ratio20"]>=0 and f["ma_width"]>=0 and all(f[f"sma{n}"]>0 for n in (5,10,20,60,120,200)))
     return p
-def pack(rows,at):
+def pack(rows,at,macro=None):
     sessions=candidates(at)
-    return validate({"schema":"QT-OBSERVED-PRICE-v3","session":"KRX "+sessions["KRX"]+" / US "+sessions["US"],"sessions":sessions,"captured_at":at.isoformat(),
-        "rows":rows,"persistent":False,"finality_verified":False,"decision_authorized":False,"order_authorized":False},at)
+    return validate({"schema":"QT-OBSERVED-PRICE-v4","session":"KRX "+sessions["KRX"]+" / US "+sessions["US"],"sessions":sessions,"captured_at":at.isoformat(),
+        "rows":rows,"macro":macro if macro is not None else {k:{"state":"UNAVAILABLE"} for k in MACRO},"persistent":False,"finality_verified":False,"decision_authorized":False,"order_authorized":False},at)
 def selftest():
     import copy
     at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
@@ -87,7 +96,7 @@ def selftest():
     q={"asset_id":"KRX:005930","close":100.0,"change_pct":-1.0,"currency":"KRW"}
     def breadth(q):return dict(state="OBSERVED_BREADTH",rows=2,eligible=2,excluded=0,up=1,down=1,flat=0,target_present=q is not None,breadth_fraction=.5,target_quote=q)
     p=pack({"KRX_KOSPI":breadth(q),"KRX_KOSDAQ":breadth(None),
-        **{"MASSIVE_"+k:dict(state="OBSERVED_FEATURES",bars=251,first="2025-12-05",last="2026-12-04",features=f.copy()) for k in ("AAPL","IBM")}},at)
+        **{"MASSIVE_"+k:dict(state="OBSERVED_FEATURES",bars=251,first="2025-12-05",last="2026-12-04",features=f.copy()) for k in ("AAPL","IBM","SPY")}},at)
     assert validate(p,at)==p
     print("QT_PRICE_PACKET_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()
