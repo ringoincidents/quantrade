@@ -1,6 +1,6 @@
 """Owner-confirmed private price pilot; no public prices, no order authority.
 
-Fixed historical date, not a recurring scheduler. The US history is
+Bounded rolling candidate sessions, not exchange finality. The US history is
 split-adjusted provider bars, not verified regular-close or total returns.
 All data and calculated indicators stay in this process; logs are status only.
 """
@@ -13,8 +13,9 @@ from zoneinfo import ZoneInfo
 from provider_probe import request_json
 from indicators import sma, rsi_wilder, macd, atr_wilder, ma_geometry, volume_ratio
 
-DAY="2026-12-04"
-START="2025-12-05"
+from price_packet import candidates, start_for
+DAY="2026-12-04" # offline fixture only
+START="2025-12-05" # offline fixture only
 ET=ZoneInfo("America/New_York")
 def num(value):
     if isinstance(value,bool):raise ValueError("BAD_NUMBER")
@@ -22,12 +23,12 @@ def num(value):
     if not n.is_finite():raise ValueError("BAD_NUMBER")
     return n
 
-def krx_report(data, symbol=None):
+def krx_report(data, symbol=None, *, day=DAY):
     rows=data["OutBlock_1"]
     if not isinstance(rows,list) or not rows:raise ValueError("EMPTY")
     seen=set();valid=[];excluded=0;target=False
     for r in rows:
-        if r["BAS_DD"]!=DAY.replace("-",""):raise ValueError("WRONG_SESSION")
+        if r["BAS_DD"]!=day.replace("-",""):raise ValueError("WRONG_SESSION")
         code=r["ISU_CD"]
         if not isinstance(code,str) or not code or code in seen:raise ValueError("DUPLICATE")
         seen.add(code)
@@ -44,7 +45,7 @@ def krx_report(data, symbol=None):
             "flat":sum(x==0 for x in valid),"target_present":target,
             "breadth_fraction":sum(x>0 for x in valid)/len(valid)}
 
-def us_report(data,symbol):
+def us_report(data,symbol,*,day=DAY,start=START):
     if data.get("status")!="OK" or data.get("ticker")!=symbol or data.get("adjusted") is not True or data.get("next_url"):
         raise ValueError("AGGREGATE_CONTRACT")
     rows=data["results"]
@@ -54,12 +55,12 @@ def us_report(data,symbol):
         t=r["t"]
         if type(t) is not int:raise ValueError("BAD_TIMESTAMP")
         d=datetime.fromtimestamp(t/1000,ET).date().isoformat()
-        if not START<=d<=DAY or (dates and d<=dates[-1]):raise ValueError("BAD_SESSION_ORDER")
+        if not start<=d<=day or (dates and d<=dates[-1]):raise ValueError("BAD_SESSION_ORDER")
         a,b,x,z,q=map(lambda k:float(num(r[k])),("o","h","l","c","v"))
         if not all(math.isfinite(n) for n in (a,b,x,z,q)) or not 0<x<=min(a,z)<=max(a,z)<=b or q<0:
             raise ValueError("BAD_OHLCV")
         dates.append(d);o.append(a);h.append(b);l.append(x);c.append(z);v.append(q)
-    if dates[-1]!=DAY:raise ValueError("LAST_BAR_MISSING")
+    if dates[-1]!=day:raise ValueError("LAST_BAR_MISSING")
     m=macd(c);g=ma_geometry(c,(5,20,60,120,200))
     metrics={**{f"sma{n}":sma(c,n)[-1] for n in (5,10,20,60,120,200)},
              "rsi14":rsi_wilder(c)[-1],"macd":m["line"][-1],"macd_signal":m["signal"][-1],
@@ -68,21 +69,23 @@ def us_report(data,symbol):
     if any(x is None or not math.isfinite(x) for x in metrics.values()):raise ValueError("FEATURE_INCOMPLETE")
     return {"bars":len(c),"first":dates[0],"last":dates[-1],"features":metrics}
 
-def collect():
+def collect(at):
+    sessions=candidates(at)
+    kr_day=sessions["KRX"];us_day=sessions["US"];start=start_for(us_day)
     out={}
     kr=os.getenv("KRX_API_KEY","");us=os.getenv("MASSIVE_API_KEY","")
     for label,endpoint,symbol in (("KRX_KOSPI","stk_bydd_trd","005930"),("KRX_KOSDAQ","ksq_bydd_trd",None)):
         try:
-            status,data=request_json("https://data-dbg.krx.co.kr/svc/apis/sto/"+endpoint+"?basDd="+DAY.replace("-",""),"AUTH_KEY",kr)
+            status,data=request_json("https://data-dbg.krx.co.kr/svc/apis/sto/"+endpoint+"?basDd="+kr_day.replace("-",""),"AUTH_KEY",kr)
             if data is None:out[label]={"state":status};continue
-            out[label]={"state":"OBSERVED_BREADTH",**krx_report(data,symbol)}
+            out[label]={"state":"OBSERVED_BREADTH",**krx_report(data,symbol,day=kr_day)}
         except Exception:out[label]={"state":"VALIDATION_BLOCKED"}
     for symbol in ("AAPL","IBM"):
         label="MASSIVE_"+symbol
         try:
-            status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+START+"/"+DAY+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
+            status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+start+"/"+us_day+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
             if data is None:out[label]={"state":status};continue
-            out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol)}
+            out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start)}
         except Exception:out[label]={"state":"VALIDATION_BLOCKED"}
     for label,row in out.items():
         print("QT_PRICE_REFERENCE",label,row["state"],"bars",row.get("bars",0),
@@ -92,10 +95,11 @@ def collect():
     return out
 
 def allowed(now):
-    # Bounded startup window only. Restarts can repeat, not a global durable cap.
-    return (os.getenv("QT_PRICE_REFERENCE_PILOT")=="1"
-            and datetime(2026,12,6,11,30,tzinfo=timezone.utc)<=now
-            <datetime(2026,12,6,13,0,tzinfo=timezone.utc))
+    # One attempt per KST date per process, in caller's lock. Restart can repeat.
+    from price_packet import KST
+    try:candidates(now)
+    except ValueError:return False
+    return os.getenv("QT_PRICE_DAILY_REFERENCE")=="1" and now.astimezone(KST).hour>=18
 
 def selftest():
     from datetime import timedelta
