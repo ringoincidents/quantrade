@@ -1,4 +1,4 @@
-"""Prepared TLS-only Toss REST reader; deliberately not wired to any runtime route.
+"""TLS-only Toss REST reader; direct option for the approved static-egress host.
 
 Only one owner should instantiate this reader for a given Toss client. Never log
 transport exceptions, credentials, tokens, account IDs or payloads.
@@ -63,10 +63,14 @@ def strict_json(raw):
     return json.loads(raw,parse_float=Decimal,parse_constant=invalid_constant,object_pairs_hook=pairs)
 
 class TLSProxyTransport:
-    def __init__(self,proxy_url,manager_factory=urllib3.ProxyManager):
+    def __init__(self,proxy_url,manager_factory=urllib3.ProxyManager,*,proxy_ca=None):
         endpoint,user,password=proxy_parts(proxy_url)
         proxy_context=ssl.create_default_context()
         target_context=ssl.create_default_context()
+        if proxy_ca is not None:
+            if not isinstance(proxy_ca,str) or not 0<len(proxy_ca)<=32768:raise TransportFailure("PROXY_CA_INVALID")
+            try:proxy_context.load_verify_locations(cadata=proxy_ca)
+            except (ssl.SSLError,ValueError):raise TransportFailure("PROXY_CA_INVALID") from None
         for context in (proxy_context,target_context):
             context.minimum_version=ssl.TLSVersion.TLSv1_2
         self.pool=manager_factory(endpoint,proxy_headers=urllib3.make_headers(proxy_basic_auth=user+":"+password),
@@ -113,6 +117,17 @@ class TLSProxyTransport:
                 res.release_conn()
     def close(self):
         self.pool.clear()
+
+class TLSDirectTransport(TLSProxyTransport):
+    """No proxy, no env-proxy discovery, no weaker TLS; actual egress is
+    checked by BrokerReader before any token issuance. Intended for Vultr.
+    Same fixed HTTPS origins, route/method allowlist, bounds and no retries.
+    """
+    def __init__(self,manager_factory=urllib3.PoolManager):
+        context=ssl.create_default_context()
+        context.minimum_version=ssl.TLSVersion.TLSv1_2
+        self.pool=manager_factory(ssl_context=context,cert_reqs=ssl.CERT_REQUIRED,
+                                  num_pools=2,maxsize=1,block=True)
 
 class BrokerReader:
     """One serialized refresh lane; tokens are private, memory-only.
