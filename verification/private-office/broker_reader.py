@@ -224,3 +224,49 @@ class BrokerReader:
             return snapshot
         finally:
             self.lock.release()
+
+
+def local_read_probe(env):
+    """Owner-invoked one-shot direct check, status only. No automatic task.
+    Do not run concurrently with any other token owner.
+    """
+    transport=None
+    try:
+        transport=TLSDirectTransport()
+        reader=BrokerReader(transport,env.get("TOSS_CLIENT_ID",""),env.get("TOSS_CLIENT_SECRET",""))
+        snapshot=reader.refresh()
+        if snapshot.get("source")!="TOSS_REST" or snapshot.get("order_authorized") is not False:
+            return "PROJECTION_INVALID"
+        return "OBSERVED_READ_ONLY"
+    except Blocked as exc:
+        reason=str(exc)
+        if re.fullmatch(r"BROKER_HTTP_[1-5][0-9]{2}",reason) or reason in {
+            "CREDENTIALS_MISSING","EGRESS_MISMATCH","TOKEN_SCHEMA_INVALID","TOKEN_EXPIRED",
+            "TRANSPORT_OR_PARSE_ERROR","BROKER_SCHEMA_INVALID","INVALID_ACCOUNTS","INVALID_ACCOUNT_ID",
+            "INVALID_HOLDINGS","INVALID_NUMBER","INVALID_MONEY","INVALID_BUYING_POWER",
+            "REFRESH_DEADLINE","SNAPSHOT_WINDOW_INVALID","CURRENCY_MISMATCH"}:
+            return reason
+        return "READ_VALIDATION_BLOCKED"
+    except Exception:return "READ_UNAVAILABLE"
+    finally:
+        if transport is not None:
+            try:transport.close()
+            except Exception:pass
+
+if __name__=="__main__":
+    import os,sys,fcntl,stat
+    if sys.argv[1:]!=["--direct-probe"]:raise SystemExit("Explicit owner read-only probe required")
+    # Nonblocking local lock. No secret supplied on command line.
+    path="/run/lock/qt-broker-direct-read.lock"
+    try:
+        fd=os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"r+") as lock:
+            st=os.fstat(lock.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or stat.S_IMODE(st.st_mode)!=0o600:
+                raise ValueError("LOCK_POLICY")
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            result=local_read_probe(os.environ)
+    except (OSError,ValueError):
+        result="LOCAL_LOCK_UNAVAILABLE"
+    print("QT_BROKER_DIRECT_PROBE",result,"order_authorized=false",flush=True)
+    raise SystemExit(0 if result=="OBSERVED_READ_ONLY" else 2)
