@@ -11,7 +11,7 @@ import sys
 from datetime import datetime, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
-from provider_probe import request_json
+from quantrade.workbench.provider_probe import request_json
 from indicators import sma, rsi_wilder, macd, atr_wilder, ma_geometry, volume_ratio
 
 from price_packet import candidates, start_for
