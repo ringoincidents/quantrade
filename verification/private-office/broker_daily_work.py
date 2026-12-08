@@ -50,6 +50,40 @@ def review(day,broker,portfolio,market,policy):
        "market_source_states":{k:v["state"] for k,v in rows.items()},
        "portfolio_concentration":r["top3_securities_weight_fraction"],"policy_target_bps":policy["allocation_bps"],
        "state":"REFERENCE_ONLY_BLOCKED_DECISION","blockers":blockers,"decision_authorized":False,"order_authorized":False}
+def attach_sop_readback(organization,archive,now):
+    """Local-only adapter for the existing institutional ledger, called by
+    the reviewed host runtime. No new data acquisition or remote disclosure.
+    Archive must be an actual readback on the private encrypted mount.
+    """
+    from quantrade.institutional import sop_schedule as sop
+    a.check()
+    sop.load_baseline()
+    require(now.utcoffset() is not None)
+    p=a.private_file(Path(archive))
+    require(p.parent==a.ROOT and p.name.startswith("daily-work-"))
+    obj=read_private(p,"review")
+    r=obj["review"]
+    day=datetime.fromisoformat(r["date"]).date()
+    observed=datetime.fromtimestamp(p.stat().st_mtime,timezone.utc)
+    require(observed<=now and observed.astimezone(a.KST).date()==day)
+    require(p.name=="daily-work-"+day.isoformat()+"-"+obj["sha256"]+".json")
+    require(r["schema"]=="QT-LOCAL-DAILY-WORK-v1" and r["state"]=="REFERENCE_ONLY_BLOCKED_DECISION")
+    require(r["order_authorized"] is False and r["decision_authorized"] is False)
+    bp=a.ROOT/(day.isoformat()+".json")
+    a.verify(bp)
+    require(read_private(bp,"observation")["sha256"]==r["broker_sha256"])
+    if r["market_sha256"] is not None:
+        mp=PUBLIC/(r["market_sha256"]+".json")
+        require(mp.is_file() and not mp.is_symlink() and mp.stat().st_uid==0 and not mp.stat().st_mode&0o077 and mp.stat().st_size<=32768)
+        require(hashlib.sha256(mp.read_bytes()).hexdigest()==r["market_sha256"])
+    occurrence=next(x for x in sop.period_plan(day) if x["sop"]=="EVENING")
+    require(observed>=datetime.fromisoformat(occurrence["window_start"]))
+    wid=organization.stage_sop_reference(occurrence)
+    aid=organization.record_sop_local_receipt(wid,{"schema":"QT-SOP-LOCAL-RECEIPT-v1",
+        "review_sha256":obj["sha256"],"broker_sha256":r["broker_sha256"],
+        "market_sha256":r["market_sha256"],"observed_at":observed.isoformat(),"state":r["state"]})
+    return {"work_order_id":wid,"artifact_id":aid,"handoff_accepted":False,"order_authorized":False}
+
 def main():
     os.umask(0o077);a.check()
     day=datetime.now(a.KST).date().isoformat()
