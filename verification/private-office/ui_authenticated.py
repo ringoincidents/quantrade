@@ -63,7 +63,7 @@ def render_duty(v,space):
 
 def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,stage_pull=False):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
-    h=h.replace('<h1 class="title">',sop_clock.render(datetime.now(timezone.utc))+'<h1 class="title">',1)
+    h=h.replace('<h1 class="title">',sop_clock.render(datetime.now(timezone.utc),duty_view)+'<h1 class="title">',1)
     # Keep provenance adjacent to the relevant data; only relocate generic settings.
     if space=="field":
         v="미확보"
@@ -152,7 +152,7 @@ async function refreshSopClock(){
  document.getElementById('qt-sop-at').textContent=v.as_of;
  document.getElementById('qt-sop-current').textContent=v.current;
  document.getElementById('qt-sop-next').textContent=v.next;
- document.getElementById('qt-sop-status').textContent='실제 업무 실행 미확인 · SOP v0.4 참고';
+ document.getElementById('qt-sop-status').textContent=v.execution_text;
  }catch{document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 마지막 표시 참고'}
  finally{sopBusy=false}
 }
@@ -265,8 +265,9 @@ class Handler(legacy.Handler):
             if u.path=="/legacy":return self.send(200,legacy.page("/"))
             if u.path=="/workspace.js":return self.workspace_send(200,JS,"application/javascript")
             if u.path=="/workspace/sop-clock":
-                v=sop_clock.project(datetime.now(timezone.utc))
-                body={"as_of":v["as_of"],"current":sop_clock.line(v),"next":sop_clock.next_line(v),"actual_execution":v["actual_execution"]}
+                now=datetime.now(timezone.utc)
+                v=sop_clock.project(now)
+                body={"as_of":v["as_of"],"current":sop_clock.line(v),"next":sop_clock.next_line(v),"actual_execution":v["actual_execution"],"execution_text":sop_clock.execution_line(self.server.duty_view(),now)}
                 return self.workspace_send(200,json.dumps(body,ensure_ascii=False),"application/json")
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
