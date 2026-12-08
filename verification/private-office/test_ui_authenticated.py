@@ -47,6 +47,26 @@ class AuthUI(unittest.TestCase):
         self.login()
         self.assertEqual(self.request("/chart-lab")[0],503)
         self.assertIsNone(self.server.available_manual_db())
+    def test_sop_clock_auth_and_truthfulness(self):
+        from datetime import datetime
+        import sop_clock
+        now=datetime.fromisoformat("2026-12-08T20:50:00+09:00")
+        v=sop_clock.project(now)
+        self.assertEqual(v["actual_execution"],"UNVERIFIED")
+        self.assertEqual(v["current"],[])
+        self.assertEqual(v["next"]["start"],"21:30")
+        v=sop_clock.project(datetime.fromisoformat("2026-12-09T00:30:00+09:00"))
+        self.assertTrue(any("1차" in r["name"] for r in v["current"]))
+        self.assertEqual(self.request("/workspace/sop-clock")[0],401)
+        self.login()
+        status,h,b=self.request("/workspace/sop-clock")
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(b)["actual_execution"],"UNVERIFIED")
+        self.assertIn("no-store",h["Cache-Control"])
+        for space in ("office","field","lab"):
+            page=self.request("/workspace?space="+space)[2]
+            self.assertIn('id="qt-sop-clock"',page)
+            self.assertIn("실제 업무 실행 미확인",page)
     def test_unauthenticated(self):
         for path in ("/","/workspace?space=office","/legacy"):
             self.assertEqual(self.request(path)[0],303)
