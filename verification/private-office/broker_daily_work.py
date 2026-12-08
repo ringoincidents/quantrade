@@ -1,0 +1,67 @@
+"""Local daily review: actual broker + authenticated public reference archive.
+No private data leaves host; incomplete facts remain blocked."""
+import sys,os,json,hashlib,stat
+from pathlib import Path
+from datetime import datetime,timezone
+from decimal import Decimal,localcontext,Context
+import broker_archive as a
+from ips_diagnostic import load
+PUBLIC=Path("/var/lib/qt-operator-reports/daily-reference")
+def require(ok):
+    if not ok:raise ValueError("REVIEW_VALIDATION")
+def read_private(p,key):
+    x=json.loads(a.private_file(p).read_bytes())
+    require(set(x)=={"sha256",key} and hashlib.sha256(a.canon(x[key])).hexdigest()==x["sha256"])
+    return x
+def public_today(day):
+    records=[]
+    for p in PUBLIC.glob("*.json"):
+        st=p.lstat()
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077 and st.st_size<=32768)
+        raw=p.read_bytes()
+        require(hashlib.sha256(raw).hexdigest()==p.stem)
+        if datetime.fromtimestamp(st.st_mtime,a.KST).date().isoformat()!=day:continue
+        x=json.loads(raw)
+        require(x["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and x["decision_authorized"] is False and x["order_authorized"] is False)
+        records.append((st.st_mtime_ns,p.stem,x))
+    return max(records,key=lambda x:x[0]) if records else None
+def review(day,broker,portfolio,market,policy):
+    require(portfolio["source_sha256"]==broker["sha256"])
+    require(portfolio["decision_authorized"] is False and portfolio["order_authorized"] is False)
+    s=broker["observation"];r=portfolio
+    p=market[2].get("price_reference") or {} if market else {}
+    rows=p.get("rows",{});facts=(p.get("assessment") or {}).get("facts",{})
+    positions=[]
+    with localcontext(Context(prec=80)):
+        for acc in s["accounts"]:
+            for h in acc["holdings"]:
+                # Only exact provider symbol/currency matches, never guessed ISIN mappings.
+                key=("KRX:" if h["currency"]=="KRW" else "US:")+h["symbol"]
+                value=Decimal(h["market_value"])
+                cost=None if h["average_purchase_price"] is None else Decimal(h["quantity"])*Decimal(h["average_purchase_price"])
+                positions.append({"symbol":h["symbol"],"currency":h["currency"],"value":str(value),
+                    "unrealized_pnl_provider":h["unrealized_pnl"],"price_cost_return":str(value/cost-1) if cost and cost>0 else None,
+                    "public_reference":facts.get(key),"research_state":"REFERENCE_ONLY" if key in facts else "MISSING_MATCHED_RESEARCH"})
+    blockers=["CASH_NAV_UNRECONCILED","PENDING_ORDERS_UNVERIFIED","VALUATION_AND_ALTERNATIVES_INCOMPLETE","INDEPENDENT_RISK_IC_PENDING"]
+    if not market:blockers.append("DAILY_MARKET_ARCHIVE_MISSING")
+    if any(x["research_state"]!="REFERENCE_ONLY" for x in positions):blockers.append("HOLDING_RESEARCH_INCOMPLETE")
+    return {"schema":"QT-LOCAL-DAILY-WORK-v1","date":day,"broker_sha256":broker["sha256"],
+       "market_sha256":market[1] if market else None,"positions":positions,
+       "market_source_states":{k:v["state"] for k,v in rows.items()},
+       "portfolio_concentration":r["top3_securities_weight_fraction"],"policy_target_bps":policy["allocation_bps"],
+       "state":"REFERENCE_ONLY_BLOCKED_DECISION","blockers":blockers,"decision_authorized":False,"order_authorized":False}
+def main():
+    os.umask(0o077);a.check()
+    day=datetime.now(a.KST).date().isoformat()
+    bp=a.ROOT/(day+".json");a.verify(bp)
+    b=read_private(bp,"observation");p=read_private(a.ROOT/("portfolio-"+day+".json"),"report")
+    m=public_today(day);r=review(day,b,p["report"],m,load())
+    raw=a.canon(r);envelope=a.canon({"sha256":hashlib.sha256(raw).hexdigest(),"review":r})
+    dst=a.ROOT/("daily-work-"+day+"-"+hashlib.sha256(raw).hexdigest()+".json")
+    if not dst.exists():a.atomic(dst,envelope)
+    require(a.private_file(dst).read_bytes()==envelope)
+    print("QT_DAILY_WORK_ARCHIVED INTEGRITY_PASS market_present="+str(m is not None)+" order_authorized=false",flush=True)
+if __name__=="__main__":
+    try:main()
+    except Exception:
+        print("QT_DAILY_WORK_BLOCKED",flush=True);sys.exit(2)
