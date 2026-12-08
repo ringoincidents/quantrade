@@ -13,6 +13,7 @@ from quantrade.workbench import session_calendar as cal
 
 ROOT=Path(__file__).resolve().parents[2]
 INDEX="governance/QT_DEC_20261129_01_06.index.reference.json"
+INDEX_BLOB="5b061bc143d11a4aab1a2ff0e422efe896905165"
 VISION="QUANTRADE_CANONICAL_VISION.md"
 VISION_BLOB="625207f92c8f2c1da5bcacfc9b89a9aca82c1daa"
 SOP="QT-DEC-20261129-02"
@@ -25,7 +26,9 @@ def git_blob(raw):
 
 def load_baseline(root=ROOT):
     root=Path(root)
-    index=json.loads((root/INDEX).read_bytes())
+    raw=(root/INDEX).read_bytes()
+    if git_blob(raw)!=INDEX_BLOB:raise ValueError("INDEX_DRIFT")
+    index=json.loads(raw)
     if index["reference_only"] is not True or index["runtime_activation_authorized"] is not False:
         raise ValueError("POLICY_AUTHORITY_CHANGED")
     if git_blob((root/VISION).read_bytes())!=VISION_BLOB:raise ValueError("VISION_DRIFT")
@@ -240,3 +243,34 @@ def stage_due_references(organization,start_day,end_day,now,*,root=ROOT):
         staged.append({"key":row["key"],"work_order_id":wid,"state":"BLOCKED","schedule_state":row["schedule_state"]})
     return {"policy":SOP,"reference_only":True,"expected":len(rows),"registered":len(staged),"work":staged,
             "verified_completed":0,"runtime_activated":False,"order_authorized":False}
+
+
+def reconcile_schedule(organization,start_day,end_day,now,*,root=ROOT):
+    """Compare the approved reference inventory with actual durable WorkOrder
+    records. A registered reference or elapsed window is never a completion.
+    No private positions or market facts included in this diagnostic."""
+    from collections import Counter
+    load_baseline(root)
+    rows=due_inventory(start_day,end_day,now)
+    actual={}
+    for r in organization.conn.execute("""SELECT work_order_id,status,
+        constraints_json FROM work_orders WHERE issuer_type='SOP_REFERENCE'"""):
+        constraints=json.loads(r["constraints_json"])
+        key=constraints["sop_key"]
+        actual.setdefault(key,[]).append((r,constraints))
+    result=[]
+    for row in rows:
+        matches=actual.get(row["key"],[])
+        expected={k:v for k,v in row.items() if k!="schedule_state"}
+        if not matches:state="NOT_REGISTERED"
+        elif len(matches)!=1 or matches[0][0]["status"]!="BLOCKED" or matches[0][1]["occurrence"]!=expected:
+            state="REFERENCE_CONFLICT"
+        else:state="REGISTERED_BLOCKED"
+        result.append({"key":row["key"],"owner":row["owner"],"receiver":row["receiver"],
+                       "schedule_state":row["schedule_state"],"registration_state":state,
+                       "work_order_id":matches[0][0]["work_order_id"] if len(matches)==1 else None})
+    return {"policy":SOP,"expected_count":len(result),
+        "schedule_counts":dict(Counter(r["schedule_state"] for r in result)),
+        "registration_counts":dict(Counter(r["registration_state"] for r in result)),
+        "work":result,"verified_completed":0,"independent_review_verified":False,
+        "runtime_activated":False,"order_authorized":False}
