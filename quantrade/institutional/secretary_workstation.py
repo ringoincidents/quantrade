@@ -26,6 +26,19 @@ class SecretaryWorkstation:
             market_sessions=market_sessions, issuers=issuers,
             portfolio_session=portfolio_session, as_of=as_of)
 
+    def sop_status(self, args: dict) -> dict:
+        """Read the actual local WorkOrder registry against the approved SOP.
+        No write, no promotion, no invented execution or independent review."""
+        from datetime import date,timedelta
+        from .sop_schedule import reconcile_schedule,KST
+        now=datetime.now(timezone.utc)
+        today=now.astimezone(KST).date()
+        start=date.fromisoformat(args["start_day"]) if "start_day" in args else today-timedelta(days=1)
+        end=date.fromisoformat(args["end_day"]) if "end_day" in args else today
+        if end>today or start<today-timedelta(days=31):
+            raise ValueError("SOP_AUDIT_RANGE")
+        return reconcile_schedule(self.org,start,end,now)
+
     def employee_directory(self, args: dict) -> list[dict]:
         office = args.get("office_id")
         if office:
@@ -97,6 +110,10 @@ def install_secretary_workstation(
 ) -> None:
     workstation = SecretaryWorkstation(organization)
     definitions = [
+        (
+            ToolDefinition("org.sop_status", "Compare approved SOP duties with actual local reference WorkOrders; expose gaps and never infer completion.", {"required": []}, True, "READ_ONLY"),
+            workstation.sop_status,
+        ),
         (
             ToolDefinition(
                 "org.employee_directory",
