@@ -126,7 +126,7 @@ class SecretaryOrchestrationTests(unittest.TestCase):
             t["name"] for t in self.tools.discover(self.secretary)
         ]
         self.assertEqual(
-            ["org.child_status", "org.delegate_work", "org.employee_directory"],
+            ["org.child_status", "org.delegate_work", "org.employee_directory", "org.sop_status"],
             workstation,
         )
         # Directly exercise the same tool the Secretary model would choose.
@@ -168,6 +168,23 @@ class SecretaryOrchestrationTests(unittest.TestCase):
         )
         self.assertEqual(delegated["child_work_order_id"], status[0]["work_order_id"])
         self.assertEqual("OPEN", status[0]["status"])
+
+    def test_secretary_sop_audit_is_read_only(self):
+        from datetime import datetime,date,timezone
+        from unittest.mock import patch
+        from quantrade.institutional.sop_schedule import stage_due_references
+        now=datetime(2026,12,8,11,tzinfo=timezone.utc)
+        day=date(2026,12,8)
+        stage_due_references(self.org,day,day,now)
+        before=self.kernel.conn.execute("SELECT count(*) FROM work_orders").fetchone()[0]
+        with patch("quantrade.institutional.secretary_workstation.datetime") as clock:
+            clock.now.return_value=now
+            result=self.tools.invoke(employee_id=self.secretary,work_order_id=self.intake,
+                tool_name="org.sop_status",arguments={"start_day":day.isoformat(),"end_day":day.isoformat()})
+        self.assertGreater(result["registration_counts"]["REGISTERED_BLOCKED"],0)
+        self.assertEqual(result["verified_completed"],0)
+        self.assertFalse(result["order_authorized"])
+        self.assertEqual(before,self.kernel.conn.execute("SELECT count(*) FROM work_orders").fetchone()[0])
 
     def test_secretary_has_no_execution_capability(self):
         names = [t["name"] for t in self.tools.discover(self.secretary)]
