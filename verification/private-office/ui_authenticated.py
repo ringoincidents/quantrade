@@ -17,6 +17,8 @@ import public_duty_projection
 import stage_a_transport
 import stage_a_pull
 import operations_org_view as ops
+import sop_clock
+from datetime import datetime, timezone
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
 PATHS=ui.ALLOWED|PROTECTED|ops.PATHS
@@ -61,6 +63,7 @@ def render_duty(v,space):
 
 def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,stage_pull=False):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
+    h=h.replace('<h1 class="title">',sop_clock.render(datetime.now(timezone.utc))+'<h1 class="title">',1)
     # Keep provenance adjacent to the relevant data; only relocate generic settings.
     if space=="field":
         v="미확보"
@@ -134,6 +137,28 @@ for(const el of parsed.body.querySelectorAll('*')){for(const at of [...el.attrib
 body.replaceChildren(...parsed.body.childNodes);d.scrollTop=0;}catch{if(current===serial&&d.open)body.textContent='상세 정보를 불러올 수 없습니다.'}}
 document.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const u=new URL(a.href,location.href);if(u.origin===location.origin&&u.pathname==='/workspace/detail'){e.preventDefault();show(u.searchParams.get('path'),a)}});
 d.querySelector('.close').onclick=()=>d.close();d.addEventListener('click',e=>{if(e.target===d)d.close()});d.addEventListener('close',()=>{serial++;document.body.classList.remove('modal');body.replaceChildren();opener?.focus({preventScroll:true});window.scrollTo(0,scroll)});
+
+const sopClock=document.getElementById('qt-sop-clock');
+if(sopClock){
+let sopBusy=false;
+async function refreshSopClock(){
+ if(document.hidden||sopBusy)return;
+ sopBusy=true;
+ try{
+ const r=await fetch('/workspace/sop-clock',{cache:'no-store',credentials:'same-origin'});
+ if(r.status===401){document.getElementById('qt-sop-status').textContent='세션 만료 · 다시 로그인';return}
+ if(!r.ok)throw Error();
+ const v=await r.json();
+ document.getElementById('qt-sop-at').textContent=v.as_of;
+ document.getElementById('qt-sop-current').textContent=v.current;
+ document.getElementById('qt-sop-next').textContent=v.next;
+ document.getElementById('qt-sop-status').textContent='실제 업무 실행 미확인 · SOP v0.4 참고';
+ }catch{document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 마지막 표시 참고'}
+ finally{sopBusy=false}
+}
+setInterval(refreshSopClock,60000);
+document.addEventListener('visibilitychange',refreshSopClock);
+}
 """
 class Handler(legacy.Handler):
     def workspace_send(self,status,body,kind):
@@ -217,7 +242,7 @@ class Handler(legacy.Handler):
             except (ValueError,TypeError,KeyError):
                 return self.send(503,b"Unavailable","text/plain")
         u=urlsplit(self.path)
-        if self.server.stage_source and u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/login","/health"):
+        if self.server.stage_source and u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/workspace/sop-clock","/login","/health"):
             return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
         if u.path=="/chart-lab" or u.path.startswith("/chart-lab/"):
             import chart_lab_frontend
@@ -228,17 +253,21 @@ class Handler(legacy.Handler):
             return manual_journal_office.get(self)
         if u.path == "/assets/manual" and not u.query:
             return manual_office.get(self)
-        if u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/legacy"):
+        if u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/workspace/sop-clock","/legacy"):
             return super().do_GET()
         if not self.preflight():return
         if not self.auth.active(self.session()):
-            if u.path in ("/workspace/detail","/workspace.js"):
+            if u.path in ("/workspace/detail","/workspace.js","/workspace/sop-clock"):
                 return self.send(401,b'{"error":"UNAUTHORIZED"}',"application/json")
             return self.send(303,location="/login")
         q=parse_qs(u.query)
         try:
             if u.path=="/legacy":return self.send(200,legacy.page("/"))
             if u.path=="/workspace.js":return self.workspace_send(200,JS,"application/javascript")
+            if u.path=="/workspace/sop-clock":
+                v=sop_clock.project(datetime.now(timezone.utc))
+                body={"as_of":v["as_of"],"current":sop_clock.line(v),"next":sop_clock.next_line(v),"actual_execution":v["actual_execution"]}
+                return self.workspace_send(200,json.dumps(body,ensure_ascii=False),"application/json")
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
