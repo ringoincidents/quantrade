@@ -66,3 +66,31 @@ class SOPIntegrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):o.complete_employee_work(employee_id=eid,work_order_id=wid,task_id="fake")
             self.assertTrue(k.verify_ledger_chain())
             k.close()
+
+    def test_local_receipt_stays_blocked_and_deduplicates(self):
+        from unittest.mock import patch
+        day=date(2026,12,8)
+        now=datetime(2026,12,8,12,tzinfo=timezone.utc)
+        k=InstitutionalKernel()
+        try:
+            o=OrganizationRuntime(k)
+            occ=next(r for r in s.period_plan(day) if r["sop"]=="EVENING")
+            wid=o.stage_sop_reference(occ)
+            receipt={"schema":"QT-SOP-LOCAL-RECEIPT-v1","review_sha256":"a"*64,
+                "broker_sha256":"b"*64,"market_sha256":"c"*64,
+                "observed_at":"2026-12-08T11:26:46+00:00",
+                "state":"REFERENCE_ONLY_BLOCKED_DECISION"}
+            with patch("quantrade.institutional.organization.datetime",wraps=datetime) as clock:
+                clock.now.return_value=now
+                first=o.record_sop_local_receipt(wid,receipt)
+                self.assertEqual(first,o.record_sop_local_receipt(wid,receipt))
+                with self.assertRaises(ValueError):
+                    o.record_sop_local_receipt(wid,{**receipt,"broker_sha256":"d"*64})
+                with self.assertRaises(ValueError):
+                    o.record_sop_local_receipt(wid,{**receipt,"observed_at":"2026-12-09T11:26:46+00:00"})
+            audit=s.reconcile_schedule(o,day,day,now)
+            self.assertEqual(audit["local_reference_receipts"],1)
+            self.assertEqual(audit["verified_completed"],0)
+            self.assertEqual(k.conn.execute("SELECT status FROM work_orders WHERE work_order_id=?",(wid,)).fetchone()[0],"BLOCKED")
+            self.assertTrue(k.verify_ledger_chain())
+        finally:k.close()
