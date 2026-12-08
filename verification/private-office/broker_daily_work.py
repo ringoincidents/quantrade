@@ -73,9 +73,14 @@ def attach_sop_readback(organization,archive,now):
     a.verify(bp)
     require(read_private(bp,"observation")["sha256"]==r["broker_sha256"])
     if r["market_sha256"] is not None:
+        import re
+        require(isinstance(r["market_sha256"],str) and re.fullmatch("[a-f0-9]{64}",r["market_sha256"]))
         mp=PUBLIC/(r["market_sha256"]+".json")
         require(mp.is_file() and not mp.is_symlink() and mp.stat().st_uid==0 and not mp.stat().st_mode&0o077 and mp.stat().st_size<=32768)
-        require(hashlib.sha256(mp.read_bytes()).hexdigest()==r["market_sha256"])
+        raw=mp.read_bytes()
+        require(hashlib.sha256(raw).hexdigest()==r["market_sha256"])
+        market=json.loads(raw)
+        require(market["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and market["decision_authorized"] is False and market["order_authorized"] is False)
     occurrence=next(x for x in sop.period_plan(day) if x["sop"]=="EVENING")
     require(observed>=datetime.fromisoformat(occurrence["window_start"]))
     wid=organization.stage_sop_reference(occurrence)
