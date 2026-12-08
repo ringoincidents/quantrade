@@ -68,6 +68,44 @@ class OrganizationRuntime:
                 self.conn.execute("BEGIN IMMEDIATE")
             return self._insert_work_order(**kwargs)
 
+    def stage_sop_reference(self, occurrence: dict) -> str:
+        """Durably register a due SOP reference as a blocked WorkOrder.
+
+        Uses the existing work/ledger tables. Never releases to employee
+        dispatcher, never grants runtime activation or financial authority.
+        Repeated scheduling is idempotent across process restarts.
+        """
+        from .sop_schedule import POLICY_BLOB, SOP, ROLES
+        if (occurrence.get("policy_blob") != POLICY_BLOB
+                or occurrence.get("policy_decision") != SOP
+                or occurrence.get("admission") != "BLOCKED_REFERENCE_ONLY"
+                or occurrence.get("order_authorized") is not False
+                or occurrence.get("paid_ai_authorized") is not False
+                or occurrence.get("owner") not in ROLES
+                or not isinstance(occurrence.get("key"), str)
+                or not occurrence["key"].startswith("SOP04:")):
+            raise ValueError("invalid SOP reference")
+        with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            rows = self.conn.execute(
+                """SELECT work_order_id,status,constraints_json FROM work_orders
+                WHERE issuer_type='SOP_REFERENCE'
+                  AND json_extract(constraints_json,'$.sop_key')=?""",
+                (occurrence["key"],),
+            ).fetchall()
+            if rows:
+                if len(rows)!=1 or rows[0]["status"]!="BLOCKED" or json.loads(rows[0]["constraints_json"])["occurrence"]!=occurrence:
+                    raise ValueError("SOP reference conflict")
+                return rows[0]["work_order_id"]
+            return self._insert_work_order(
+                issuer_type="SOP_REFERENCE", issuer_id=SOP,
+                objective=occurrence["objective"], recipient_office=occurrence["owner"],
+                constraints={"sop_key":occurrence["key"],"occurrence":occurrence,
+                             "block_reason":"RUNTIME_ACTIVATION_AND_EVIDENCE_REQUIRED"},
+                authority_scope={"reference_only":True,"execute":False,"order":False,"paid_ai":False},
+                budget={"authorized_usd_cents":0},initial_status="BLOCKED")
+
     def _insert_work_order(
         self,
         *,
@@ -81,7 +119,14 @@ class OrganizationRuntime:
         linked_case_id: str | None = None,
         authority_scope: dict | None = None,
         budget: dict | None = None,
+        initial_status: str = "OPEN",
     ) -> str:
+        if initial_status not in ("OPEN","BLOCKED") or (
+            (issuer_type=="SOP_REFERENCE") != (initial_status=="BLOCKED")
+        ):
+            raise ValueError("invalid work admission")
+        if initial_status=="BLOCKED" and (authority_scope or {}).get("execute") is not False:
+            raise ValueError("invalid blocked authority")
         wid = _id("WO")
         now = _now()
         self.conn.execute(
@@ -94,7 +139,7 @@ class OrganizationRuntime:
                 wid, issuer_type, issuer_id, recipient_office, recipient_employee_id,
                 objective, _json(constraints or {}), urgency, linked_case_id,
                 _json(authority_scope or {}), _json(budget or {}),
-                "OPEN", now, now,
+                initial_status, now, now,
             ),
         )
         self.kernel._ledger(
@@ -105,6 +150,7 @@ class OrganizationRuntime:
                 "recipient_office": recipient_office,
                 "recipient_employee_id": recipient_employee_id,
                 "objective": objective,
+                "initial_status": initial_status,
             },
         )
         return wid
@@ -734,6 +780,9 @@ class OrganizationRuntime:
         summary: str = "",
     ) -> dict:
         """Complete work only when delegated dependencies have reached terminal state."""
+        admitted=self.conn.execute("SELECT issuer_type,status FROM work_orders WHERE work_order_id=?",(work_order_id,)).fetchone()
+        if admitted and admitted["issuer_type"]=="SOP_REFERENCE":
+            raise ValueError("SOP reference is not executable work")
         blockers = self.pending_dependencies(work_order_id)
         now = _now()
         if blockers:
