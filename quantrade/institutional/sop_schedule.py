@@ -177,3 +177,66 @@ def event_candidate(code,scope,event_id,at,source):
     # Stable identity; source must still be authenticated before admission.
     key=hashlib.sha256((scope+"\0"+event_id).encode()).hexdigest()
     return occurrence(code,scope,key,at,None,trigger="EVENT_REFERENCE",source=source)
+
+
+# Ten-stage IC reference sequence. Never a committee decision or permission.
+# Reuse canonical investment_case, portfolio_opportunity, risk_opinion, IC and
+# governed plan gates; no new decision engine or model provider.
+CASE_STAGES=(
+ ("INTAKE","HQ","CLI",("event_evidence","case_dedupe")),
+ ("MANDATE","CLI","STR",("client_facts","mandate","authority")),
+ ("EVIDENCE","FUND","CTR",("filings","macro","technical","source_rights")),
+ ("COUNTER","CTR","PORT",("contrary_evidence","independent_review")),
+ ("ALLOCATION","PORT","RISK",("reconciled_nav","alternatives","costs")),
+ ("RISK","RISK","IC",("exposures","stress","independent_risk")),
+ ("HEARING","IC","DEC",("exact_case","risk_opinion","counter_review")),
+ ("PLAN","DEC","RISK",("committee_decision","price","quantity","expiry")),
+ ("FINAL_VALIDATION","RISK","FOUNDER",("exact_plan","risk_clearance","availability","founder_approval")),
+ ("RECONCILE_LEARN","EXEC","PERF",("manual_execution_evidence","fills","ledger","postmortem")),
+)
+def case_reference(case_id,at):
+    cal.require_aware(at)
+    if not isinstance(case_id,str) or not 1<=len(case_id)<=128:raise ValueError("CASE_ID")
+    key=hashlib.sha256(case_id.encode()).hexdigest()
+    result=[]
+    for stage,owner,receiver,deps in CASE_STAGES:
+        code="IC_"+stage
+        r=occurrence(code,"CASE",key,at,None,task=(stage,owner,receiver,deps),trigger="CASE_STAGE_REFERENCE")
+        r["predecessor_key"]=result[-1]["key"] if result else None
+        result.append(r)
+    return result
+
+def due_inventory(start_day,end_day,now):
+    """Expected obligations; bounded date range, stable IDs, explicit event
+    dependencies. Does not invent a verified close or an actual receipt."""
+    cal.require_aware(now)
+    if not 0<=(end_day-start_day).days<=31:raise ValueError("PLAN_RANGE")
+    rows={}
+    for i in range((end_day-start_day).days+1):
+        for row in plan(start_day+timedelta(days=i)):
+            if row["key"] in rows and rows[row["key"]]!=row:raise ValueError("SCHEDULE_CONFLICT")
+            rows[row["key"]]=row
+    out=[]
+    for row in rows.values():
+        start=row["window_start"];end=row["window_end"]
+        if start is None:state="AWAIT_EVENT_OR_CALENDAR"
+        elif now<datetime.fromisoformat(start):state="FUTURE"
+        elif end is not None and now>datetime.fromisoformat(end):state="WINDOW_ELAPSED"
+        else:state="DUE"
+        out.append({**row,"schedule_state":state})
+    return sorted(out,key=lambda x:x["key"])
+
+def stage_due_references(organization,start_day,end_day,now,*,root=ROOT):
+    """Populate existing WorkOrder ledger with due obligations, not runnable
+    tasks. Expired work remains visible; event-based entries await evidence.
+    No synthetic completions or assumption of runtime policy activation."""
+    load_baseline(root)
+    rows=due_inventory(start_day,end_day,now)
+    staged=[]
+    for row in rows:
+        if row["schedule_state"] not in ("DUE","WINDOW_ELAPSED"):continue
+        occurrence={k:v for k,v in row.items() if k!="schedule_state"}
+        wid=organization.stage_sop_reference(occurrence)
+        staged.append({"key":row["key"],"work_order_id":wid,"state":"BLOCKED","schedule_state":row["schedule_state"]})
+    return {"policy":SOP,"reference_only":True,"expected":len(rows),"registered":len(staged),"work":staged,
+            "verified_completed":0,"runtime_activated":False,"order_authorized":False}
