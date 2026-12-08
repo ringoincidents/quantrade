@@ -75,7 +75,7 @@ def main():
         # Explicit boundary: broker test remains in full office suite with pinned dependency.
         tests = unittest.TestSuite()
         for path in sorted(directory.glob("test_*.py")):
-            if path.name != "test_broker_reader.py":
+            if path.name not in {"test_broker_reader.py", "test_sop_local_cycle.py"}:
                 tests.addTests(unittest.defaultTestLoader.discover(str(directory), pattern=path.name))
     else:
         tests = unittest.defaultTestLoader.discover(str(directory), pattern="test_*.py")
