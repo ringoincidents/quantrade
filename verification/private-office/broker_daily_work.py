@@ -25,12 +25,31 @@ def public_today(day):
         require(x["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and x["decision_authorized"] is False and x["order_authorized"] is False)
         records.append((st.st_mtime_ns,p.stem,x))
     return max(records,key=lambda x:x[0]) if records else None
+def market_assessment(market):
+    """Run the existing departmental analysis on the actual signed archive.
+    The transfer envelope carries fundamental and price inputs, not an
+    embedded assessment. Historical inputs remain dated references.
+    """
+    from reference_assessment import assessment
+    from price_packet import validate
+    if market is None:return assessment({})
+    obj=market[2]
+    require(obj["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1")
+    require(obj["decision_authorized"] is False and obj["order_authorized"] is False)
+    raw=obj.get("price_reference")
+    if raw:
+        validate(raw,datetime.fromisoformat(raw["captured_at"]))
+    fundamental=obj.get("fundamental")
+    report={**fundamental,"state":"REPORT_READY"} if fundamental else {}
+    report["price_reference"]=raw
+    return assessment(report)
+
 def review(day,broker,portfolio,market,policy):
     require(portfolio["source_sha256"]==broker["sha256"])
     require(portfolio["decision_authorized"] is False and portfolio["order_authorized"] is False)
     s=broker["observation"];r=portfolio
     p=market[2].get("price_reference") or {} if market else {}
-    rows=p.get("rows",{});facts=(p.get("assessment") or {}).get("facts",{})
+    rows=p.get("rows",{});research=market_assessment(market);facts=research["facts"]
     positions=[]
     with localcontext(Context(prec=80)):
         for acc in s["accounts"]:
@@ -48,6 +67,8 @@ def review(day,broker,portfolio,market,policy):
     return {"schema":"QT-LOCAL-DAILY-WORK-v1","date":day,"broker_sha256":broker["sha256"],
        "market_sha256":market[1] if market else None,"positions":positions,
        "market_source_states":{k:v["state"] for k,v in rows.items()},
+       "market_facts":facts,"coverage":{"reference_cells":research["reference_cells"],"required_cells":research["required_cells"],"verified_daily_cells":0,"scope_verified":False},
+       "department_preflight":research["departments"],
        "portfolio_concentration":r["top3_securities_weight_fraction"],"policy_target_bps":policy["allocation_bps"],
        "state":"REFERENCE_ONLY_BLOCKED_DECISION","blockers":blockers,"decision_authorized":False,"order_authorized":False}
 def attach_sop_readback(organization,archive,now):
