@@ -4,7 +4,7 @@ Uses the existing institutional kernel, scheduled obligations and actual
 broker/public archives. Only deterministic reference analysis is permitted.
 Official acceptance, order authority and independent review stay blocked.
 """
-import argparse,fcntl,json,os,sys
+import fcntl,json,os,sys
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 import broker_archive as a
@@ -13,7 +13,7 @@ from quantrade.institutional import sop_schedule as sop
 from quantrade.institutional.organization import OrganizationRuntime
 from quantrade.institutional.service import InstitutionalKernel
 
-def cycle(org,now,*,run_daily,archive_dir,attach):
+def cycle(org,now,*,run_daily,archive_dir,attach,market_today=daily.public_today,clock=lambda:datetime.now(timezone.utc)):
     day=now.astimezone(sop.KST).date()
     first=day-timedelta(days=1)
     sop.stage_due_references(org,first,day,now)
@@ -23,13 +23,15 @@ def cycle(org,now,*,run_daily,archive_dir,attach):
     if now>=datetime.fromisoformat(evening["window_start"]):
         if not (archive_dir/(day.isoformat()+".json")).exists() or not (archive_dir/("portfolio-"+day.isoformat()+".json")).exists():
             status="AWAIT_ACTUAL_ACCOUNT_AND_PORTFOLIO"
-        elif daily.public_today(day.isoformat()) is None:
+        elif market_today(day.isoformat()) is None:
             status="AWAIT_PUBLIC_ARCHIVE"
         else:
             # Immutable reports may be updated when new verified inputs arrive.
             # The existing daily work routine reuses archive bytes, not API calls.
             run_daily()
             status="LOCAL_REFERENCE_ANALYZED"
+    checked_at=clock()
+    if checked_at<now or checked_at.astimezone(sop.KST).date()!=day:raise ValueError("CYCLE_CLOCK_CHANGED")
     accepted=0
     for d in (first,day):
         for p in sorted(archive_dir.glob("daily-work-"+d.isoformat()+"-*.json")):
@@ -37,10 +39,10 @@ def cycle(org,now,*,run_daily,archive_dir,attach):
             # remains evidence; its timestamp and hash are validated by adapter.
             if datetime.fromtimestamp(p.stat().st_mtime,sop.KST).date()!=d:continue
             if datetime.fromtimestamp(p.stat().st_mtime,timezone.utc)<datetime.fromisoformat(next(x for x in sop.period_plan(d) if x["sop"]=="EVENING")["window_start"]):continue
-            attach(org,p,now)
+            attach(org,p,checked_at)
             accepted+=1
     report=sop.reconcile_schedule(org,first,day,now)
-    return {"schema":"QT-SOP-LOCAL-CYCLE-v1","as_of":now.isoformat(),"reference_analysis":status,
+    return {"schema":"QT-SOP-LOCAL-CYCLE-v1","as_of":checked_at.isoformat(),"reference_analysis":status,
             "expected":report["expected_count"],"registration":report["registration_counts"],
             "local_reference_receipts":report["local_reference_receipts"],"archive_receipts_seen":accepted,
             "verified_completed":0,"independent_review_verified":False,"order_authorized":False}
