@@ -144,6 +144,9 @@ class ToolRegistry:
         arguments: dict,
         task_id: str | None = None,
     ) -> Any:
+        admission=self.conn.execute("SELECT issuer_type FROM work_orders WHERE work_order_id=?",(work_order_id,)).fetchone()
+        if admission and admission["issuer_type"]=="SOP_REFERENCE":
+            raise ToolPermissionError("SOP reference is not executable work")
         grant = self.conn.execute(
             """SELECT d.input_schema_json,d.side_effect_class
             FROM tool_definitions d
