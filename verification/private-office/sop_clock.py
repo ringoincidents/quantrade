@@ -44,11 +44,30 @@ def next_line(v):
     day="" if x["day"]==v["as_of"][:10] else x["day"][5:]+" "
     return "다음 "+day+x["start"]+" "+x["name"]+" · "+x["owner"]
 
-def render(now):
+def execution_line(duty_view,now):
+    """Existing authenticated public duty projection is a scoped receipt,
+    never proof of all departments or a private portfolio workflow."""
+    if not isinstance(duty_view,dict) or duty_view.get("environment")!="PUBLIC_REFERENCE":
+        return "실제 업무 실행 미확인 · SOP v0.4 참고"
+    try:
+        at=duty_view["generated_at"]
+        age=now.timestamp()-at
+        if not 0<=age<=300:
+            return "실제 공개 업무 기록 지연 · 전체 SOP 미확인"
+        jobs=duty_view["jobs"]
+        running=[label for key,label in (("UST_PAR","국채"),("BLS_V1","물가·고용")) if jobs[key]["state"]=="RUNNING"]
+        stamp=datetime.fromtimestamp(at,s.KST).strftime("%H:%M")
+        if running:
+            return "공개 업무 원장 "+stamp+" · "+", ".join(running)+" 실행 중 기록 · 전체 SOP 미확인"
+        return "공개 업무 원장 "+stamp+" 확인 · 전체 SOP 실행 미확인"
+    except (KeyError,TypeError,ValueError,OverflowError,OSError):
+        return "실제 업무 실행 미확인 · SOP v0.4 참고"
+
+def render(now,duty_view=None):
     v=project(now)
     e=lambda x:escape(str(x),quote=True)
     return ('<aside id="qt-sop-clock" aria-label="현재 일과" style="font-size:11px;line-height:1.5;border-bottom:1px solid #8885;padding:5px 0 7px;margin-bottom:9px;color:inherit">'
             '<div style="display:flex;justify-content:space-between;gap:8px"><span>일과표 · 예정</span><span id="qt-sop-at">'+e(v["as_of"])+'</span></div>'
             '<div id="qt-sop-current" aria-live="polite" style="font-weight:600">'+e(line(v))+'</div>'
             '<div id="qt-sop-next">'+e(next_line(v))+'</div>'
-            '<div id="qt-sop-status">실제 업무 실행 미확인 · SOP v0.4 참고</div></aside>')
+            '<div id="qt-sop-status">'+e(execution_line(duty_view,now))+'</div></aside>')
