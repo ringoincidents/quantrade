@@ -57,10 +57,9 @@ class SecretaryWorkstation:
 
     def delegate_work(self, args: dict) -> dict:
         parent = args["parent_work_order_id"]
-        if not self.conn.execute(
-            "SELECT 1 FROM work_orders WHERE work_order_id=?", (parent,)
-        ).fetchone():
-            raise KeyError(parent)
+        admission=self.conn.execute("SELECT issuer_type FROM work_orders WHERE work_order_id=?",(parent,)).fetchone()
+        if not admission:raise KeyError(parent)
+        if admission["issuer_type"]=="SOP_REFERENCE":raise ValueError("SOP reference cannot delegate executable work")
 
         child = self.org.create_work_order(
             issuer_type="EMPLOYEE",
