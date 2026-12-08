@@ -106,6 +106,53 @@ class OrganizationRuntime:
                 authority_scope={"reference_only":True,"execute":False,"order":False,"paid_ai":False},
                 budget={"authorized_usd_cents":0},initial_status="BLOCKED")
 
+    def record_sop_local_receipt(self, work_order_id: str, receipt: dict) -> str:
+        """Attach a deterministic local archive readback to an existing SOP
+        obligation, atomically and idempotently. No independent acceptance,
+        activation or completion is conferred by this receipt.
+        """
+        import re
+        from .sop_schedule import KST
+        fields={"schema","review_sha256","broker_sha256","market_sha256","observed_at","state"}
+        if set(receipt)!=fields or receipt["schema"]!="QT-SOP-LOCAL-RECEIPT-v1" or receipt["state"]!="REFERENCE_ONLY_BLOCKED_DECISION":
+            raise ValueError("SOP_RECEIPT_SCHEMA")
+        for key in ("review_sha256","broker_sha256","market_sha256"):
+            if key=="market_sha256" and receipt[key] is None:
+                continue
+            if not isinstance(receipt[key],str) or not re.fullmatch(r"[a-f0-9]{64}",receipt[key]):
+                raise ValueError("SOP_RECEIPT_HASH")
+        seen=datetime.fromisoformat(receipt["observed_at"])
+        if seen.utcoffset() is None or seen>datetime.now(timezone.utc):
+            raise ValueError("SOP_RECEIPT_TIME")
+        with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            row=self.conn.execute("""SELECT issuer_type,status,constraints_json
+                FROM work_orders WHERE work_order_id=?""",(work_order_id,)).fetchone()
+            if not row or row["issuer_type"]!="SOP_REFERENCE" or row["status"]!="BLOCKED":
+                raise ValueError("SOP_RECEIPT_WORK")
+            occurrence=json.loads(row["constraints_json"])["occurrence"]
+            if occurrence["sop"]!="EVENING" or occurrence["scope"]!="OFFICE" or occurrence["period"]!=seen.astimezone(KST).date().isoformat():
+                raise ValueError("SOP_RECEIPT_PERIOD")
+            metadata={**receipt,"independent_review":False,"handoff_accepted":False,
+                      "order_authorized":False,"decision_authorized":False,
+                      "window_elapsed":seen>datetime.fromisoformat(occurrence["window_end"])}
+            ref="sha256:"+receipt["review_sha256"]
+            rows=self.conn.execute("""SELECT artifact_id,metadata_json FROM artifacts
+                WHERE work_order_id=? AND artifact_type='SOP_LOCAL_REFERENCE_RECEIPT' AND content_ref=?""",(work_order_id,ref)).fetchall()
+            if rows:
+                if len(rows)!=1 or json.loads(rows[0]["metadata_json"])!=metadata:
+                    raise ValueError("SOP_RECEIPT_CONFLICT")
+                return rows[0]["artifact_id"]
+            aid=_id("ART")
+            self.conn.execute("""INSERT INTO artifacts
+                (artifact_id,work_order_id,task_id,producer_employee_id,artifact_type,title,content_ref,metadata_json,created_at)
+                VALUES (?,?,NULL,NULL,?,?,?,?,?)""",
+                (aid,work_order_id,"SOP_LOCAL_REFERENCE_RECEIPT","Local daily archive readback",ref,_json(metadata),_now()))
+            self.kernel._ledger("WorkOrder",work_order_id,"SOP_LOCAL_REFERENCE_ATTACHED",
+                {"artifact_id":aid,"review_sha256":receipt["review_sha256"],"handoff_accepted":False})
+            return aid
+
     def _insert_work_order(
         self,
         *,
