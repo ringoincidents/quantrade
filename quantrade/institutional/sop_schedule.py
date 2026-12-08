@@ -258,6 +258,10 @@ def reconcile_schedule(organization,start_day,end_day,now,*,root=ROOT):
         constraints=json.loads(r["constraints_json"])
         key=constraints["sop_key"]
         actual.setdefault(key,[]).append((r,constraints))
+    receipts={r["work_order_id"]:r["n"] for r in organization.conn.execute(
+        """SELECT work_order_id,count(*) n FROM artifacts
+           WHERE artifact_type='SOP_LOCAL_REFERENCE_RECEIPT'
+           GROUP BY work_order_id""")}
     result=[]
     for row in rows:
         matches=actual.get(row["key"],[])
@@ -266,11 +270,14 @@ def reconcile_schedule(organization,start_day,end_day,now,*,root=ROOT):
         elif len(matches)!=1 or matches[0][0]["status"]!="BLOCKED" or matches[0][1]["occurrence"]!=expected:
             state="REFERENCE_CONFLICT"
         else:state="REGISTERED_BLOCKED"
+        wid=matches[0][0]["work_order_id"] if len(matches)==1 else None
         result.append({"key":row["key"],"owner":row["owner"],"receiver":row["receiver"],
                        "schedule_state":row["schedule_state"],"registration_state":state,
-                       "work_order_id":matches[0][0]["work_order_id"] if len(matches)==1 else None})
+                       "local_reference_receipts":receipts.get(wid,0) if state=="REGISTERED_BLOCKED" else 0,
+                       "work_order_id":wid})
     return {"policy":SOP,"expected_count":len(result),
         "schedule_counts":dict(Counter(r["schedule_state"] for r in result)),
         "registration_counts":dict(Counter(r["registration_state"] for r in result)),
-        "work":result,"verified_completed":0,"independent_review_verified":False,
+        "work":result,"local_reference_receipts":sum(r["local_reference_receipts"] for r in result),
+        "verified_completed":0,"independent_review_verified":False,
         "runtime_activated":False,"order_authorized":False}
