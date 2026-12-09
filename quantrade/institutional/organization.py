@@ -153,6 +153,66 @@ class OrganizationRuntime:
                 {"artifact_id":aid,"review_sha256":receipt["review_sha256"],"handoff_accepted":False})
             return aid
 
+    def record_sop_attempt(self, work_order_id: str, result: dict) -> str:
+        """Record the bounded scheduled reference computation, not a completed
+        investment duty. The canonical work remains blocked until acceptance.
+        The caller must have authenticated local input archives before compute.
+        """
+        import hashlib,re
+        from .sop_schedule import KST
+        fields={"schema","slot","role","receiver","sop_key","checked_at","state",
+                "facts","missing","evidence","order_authorized","decision_authorized",
+                "handoff_accepted","independent_review"}
+        if set(result)!=fields or result["schema"]!="QT-SOP-ATTEMPT-v1":
+            raise ValueError("ATTEMPT_SCHEMA")
+        if result["state"] not in {"PARTIAL_REFERENCE","BLOCKED","MISSED_WINDOW"}:
+            raise ValueError("ATTEMPT_STATE")
+        if any(result[k] is not False for k in ("order_authorized","decision_authorized","handoff_accepted","independent_review")):
+            raise ValueError("ATTEMPT_AUTHORITY")
+        if not isinstance(result["facts"],dict) or not isinstance(result["missing"],list) or not isinstance(result["evidence"],dict):
+            raise ValueError("ATTEMPT_EVIDENCE")
+        if any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in result["evidence"].values()):
+            raise ValueError("ATTEMPT_HASH")
+        if result["state"]=="MISSED_WINDOW" and (result["facts"] or result["evidence"]):
+            raise ValueError("MISSED_HAS_FACTS")
+        checked=datetime.fromisoformat(result["checked_at"])
+        if checked.utcoffset() is None or checked>datetime.now(timezone.utc):
+            raise ValueError("ATTEMPT_CLOCK")
+        raw=_json(result)
+        if len(raw.encode())>262144:raise ValueError("ATTEMPT_SIZE")
+        with self.conn:
+            if not self.conn.in_transaction:self.conn.execute("BEGIN IMMEDIATE")
+            row=self.conn.execute("SELECT issuer_type,status,constraints_json FROM work_orders WHERE work_order_id=?",(work_order_id,)).fetchone()
+            if not row or row["issuer_type"]!="SOP_REFERENCE" or row["status"]!="BLOCKED":
+                raise ValueError("ATTEMPT_WORK")
+            occ=json.loads(row["constraints_json"])["occurrence"]
+            if (result["role"],result["receiver"],result["sop_key"])!=(occ["owner"],occ["receiver"],occ["key"]):
+                raise ValueError("ATTEMPT_BINDING")
+            if occ["trigger"]!="SCHEDULED" or occ["window_start"] is None:
+                raise ValueError("ATTEMPT_TRIGGER")
+            start=datetime.fromisoformat(occ["window_start"])
+            end=datetime.fromisoformat(occ["window_end"])
+            period=occ["scope"] in ("WEEKLY","MONTHLY","QUARTERLY","ANNUAL_TOPIC")
+            slot=checked.astimezone(KST).date().isoformat() if period and checked<end else "FINAL" if period else "SESSION"
+            if result["slot"]!=slot or checked<start:raise ValueError("ATTEMPT_WINDOW")
+            if result["state"]=="MISSED_WINDOW" and checked<=end+timedelta(minutes=5):
+                raise ValueError("ATTEMPT_PREMATURE_MISS")
+            if result["state"]!="MISSED_WINDOW" and checked>end+timedelta(minutes=5):
+                raise ValueError("ATTEMPT_LATE")
+            ref="sop-attempt:"+slot
+            old=self.conn.execute("SELECT artifact_id FROM artifacts WHERE work_order_id=? AND artifact_type='SOP_REFERENCE_ATTEMPT' AND content_ref=?",(work_order_id,ref)).fetchall()
+            if old:
+                if len(old)!=1:raise ValueError("ATTEMPT_DUPLICATE")
+                return old[0]["artifact_id"]
+            aid=_id("ART")
+            self.conn.execute("""INSERT INTO artifacts
+                (artifact_id,work_order_id,task_id,producer_employee_id,artifact_type,title,content_ref,metadata_json,created_at)
+                VALUES (?,?,NULL,NULL,?,?,?,?,?)""",
+                (aid,work_order_id,"SOP_REFERENCE_ATTEMPT","Scheduled reference computation",ref,raw,_now()))
+            self.kernel._ledger("WorkOrder",work_order_id,"SOP_REFERENCE_ATTEMPT_RECORDED",
+                {"artifact_id":aid,"result_sha256":hashlib.sha256(raw.encode()).hexdigest(),"state":result["state"],"handoff_accepted":False})
+            return aid
+
     def _insert_work_order(
         self,
         *,
