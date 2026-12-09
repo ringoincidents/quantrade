@@ -19,7 +19,7 @@ export PYTHONPATH="$release:$release/verification/private-office:$release/resear
 export PYTHONDONTWRITEBYTECODE=1
 "$python" -B -c 'import broker_archive as a; from quantrade.institutional import sop_schedule as s; a.check(); s.load_baseline(); print("QT_SOP_HOST_PREFLIGHT_PASS")'
 "$python" -B -m unittest discover -s "$release/verification/private-office" -p test_sop_local_cycle.py
-"$python" -B -m unittest discover -s "$release/tests/institutional" -p test_sop_schedule.py"
+"$python" -B -m unittest discover -s "$release/tests/institutional" -p test_sop_schedule.py
 "$python" -B -m unittest discover -s "$release/verification/private-office" -p test_broker_reader.py
 bash -n "$release/verification/private-office/install_sop_local.sh"
 available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
