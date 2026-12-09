@@ -122,6 +122,16 @@ def main():
     bp=a.ROOT/(day+".json");a.verify(bp)
     b=read_private(bp,"observation");p=read_private(a.ROOT/("portfolio-"+day+".json"),"report")
     m=public_today(day);r=review(day,b,p["report"],m,load())
+    # Compare only the immediately preceding available actual observation.
+    # This is inventory movement, never reconciled flow-adjusted performance.
+    prior=sorted(x for x in a.ROOT.glob("????-??-??.json") if x.stem<day)
+    if prior:
+        from local_department_review import compare_observed_securities
+        a.verify(prior[-1])
+        previous=read_private(prior[-1],"observation")
+        r["inventory_movement"]=compare_observed_securities(previous["observation"],b["observation"])
+        r["inventory_movement"]["previous_broker_sha256"]=previous["sha256"]
+    else:r["inventory_movement"]=None
     raw=a.canon(r);envelope=a.canon({"sha256":hashlib.sha256(raw).hexdigest(),"review":r})
     dst=a.ROOT/("daily-work-"+day+"-"+hashlib.sha256(raw).hexdigest()+".json")
     if not dst.exists():a.atomic(dst,envelope)
