@@ -67,6 +67,34 @@ def collect(reader,snapshot,*,now,sleep,limit=10):
             "decision_authorized":False,"order_authorized":False}
 
 
+def research_features(bars):
+    """Reuse canonical indicator formulas for descriptive reference research.
+    Drop the newest provider bar conservatively; no exchange finality claim.
+    No strategy entry, backtest performance, or investment authority.
+    """
+    from indicators import sma,bollinger,ma_geometry,price_geometry,cmf
+    if len(bars)<2:return None
+    bars=bars[:-1]
+    times=[datetime.fromisoformat(x["timestamp"]) for x in bars]
+    require(all(t.utcoffset() is not None for t in times) and all(a<b for a,b in zip(times,times[1:])),"RESEARCH_BAR_ORDER")
+    o,h,l,c,v=([float(b[k]) for b in bars] for k in ("open","high","low","close","volume"))
+    bb=bollinger(c);g=ma_geometry(c,(5,20,25,60,120,200));pg=price_geometry(o,h,l,c)
+    lo,hi=bb["lower"][-1],bb["upper"][-1]
+    widths=[x for x in bb["width"][-121:-1] if x is not None]
+    w=bb["width"][-1];avg25=sma(c,25)[-1]
+    return {"bars_used":len(c),"last_used":bars[-1]["timestamp"],"newest_bar_excluded":True,
+        "bollinger_mid20":bb["mid"][-1],"bollinger_upper20":hi,"bollinger_lower20":lo,
+        "bollinger_percent_b":(c[-1]-lo)/(hi-lo) if lo is not None and hi>lo else None,
+        "bollinger_width20":w,"width_percentile_prior120":sum(x<=w for x in widths)/120 if w is not None and len(widths)==120 else None,
+        "ma25_deviation":c[-1]/avg25-1 if avg25 is not None else None,
+        "ma_width":g["width"][-1],"ma_width_change5":g["width_change"][-1],
+        "ma_slopes5":{str(n):x[-1] for n,x in g["slopes"].items()},
+        "ma_pair_gaps":{n:x[-1] for n,x in g["pair_gaps"].items()},
+        "prior20_high":pg["prior_high"][-1],"prior20_low":pg["prior_low"][-1],
+        "distance_to_prior20_high":pg["distance_to_prior_high"][-1],
+        "distance_to_prior20_low":pg["distance_to_prior_low"][-1],
+        "cmf20":cmf(h,l,c,v)[-1],"finality_verified":False,"strategy_validated":False}
+
 def features(packet):
     """Compute reproducible indicators on observed bars, not verified closes.
     Incomplete history stays null; minute bars are not relabeled as live."""
@@ -82,7 +110,8 @@ def features(packet):
             frames[label]={"bars":len(bars),"first":bars[0]["timestamp"],"last":bars[-1]["timestamp"],
                 "close":closes[-1],"sma":{str(n):sma(closes,n)[-1] for n in (5,20,60,120,200)},
                 "rsi14":rsi_wilder(closes)[-1],"atr14":atr_wilder(highs,lows,closes)[-1],
-                "macd":m["line"][-1],"macd_signal":m["signal"][-1],"volume_ratio20":volume_ratio(vol)[-1]}
+                "macd":m["line"][-1],"macd_signal":m["signal"][-1],"volume_ratio20":volume_ratio(vol)[-1],
+                "research_features":research_features(bars)}
         results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,"state":r["state"]})
     return {"source":"TOSS_HELD_CANDLES","observed_at":packet["observed_at"],"rows":results,
             "finality_verified":False,"order_authorized":False}
