@@ -64,6 +64,8 @@ def main():
             if not kernel.verify_ledger_chain():raise ValueError("LEDGER_INTEGRITY")
             result=cycle(OrganizationRuntime(kernel),datetime.now(timezone.utc),run_daily=daily.main,
                 archive_dir=a.ROOT,attach=daily.attach_sop_readback)
+            from sop_due_runner import run
+            result["scheduled_attempts"]=run(OrganizationRuntime(kernel),datetime.now(timezone.utc))
             if not kernel.verify_ledger_chain():raise ValueError("LEDGER_INTEGRITY")
             # Status only; never holdings, account IDs, credentials or amounts.
             print("QT_SOP_LOCAL_CYCLE",json.dumps(result,sort_keys=True),flush=True)
