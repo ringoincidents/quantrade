@@ -62,3 +62,21 @@ class LocalCycleTest(unittest.TestCase):
         self.assertEqual(r["PERF"]["facts"]["unrealized_pnl_native"]["USD"],"10")
         self.assertEqual(r["IC"]["state"],"BLOCKED")
         self.assertTrue(all(not x["accepted"] and not x["order_authorized"] for x in r.values()))
+
+    def test_inventory_movement_not_performance(self):
+        from local_department_review import compare_observed_securities
+        from decimal import Decimal
+        def snap(at,positions):
+            return {"finished_at":at,"source":"TOSS_REST","accounts":[{"holdings":[
+                {"currency":"USD","symbol":symbol,"quantity":q,"market_value":v}
+                for symbol,q,v in positions]}]}
+        p=snap("2026-12-08T10:35:00+00:00",[("A","2","100"),("B","1","20")])
+        n=snap("2026-12-09T10:35:00+00:00",[("A","3","180"),("C","1","40")])
+        r=compare_observed_securities(p,n);rows={x["symbol"]:x for x in r["positions"]}
+        self.assertEqual(Decimal(rows["A"]["mark_effect_native"]),Decimal(20))
+        self.assertEqual(Decimal(rows["A"]["quantity_effect_native"]),Decimal(60))
+        self.assertIsNone(rows["B"]["mark_effect_native"])
+        self.assertIsNone(rows["C"]["quantity_effect_native"])
+        self.assertIsNone(r["total_return"])
+        self.assertFalse(r["account_scope_reconciled"])
+        with self.assertRaises(ValueError):compare_observed_securities(n,p)
