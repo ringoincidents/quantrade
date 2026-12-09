@@ -15,7 +15,7 @@ import urllib3
 
 from portfolio_projection import ALLOWED, collect, Blocked
 
-READ_RESEARCH={"/api/v1/candles"}
+READ_RESEARCH={"/api/v1/candles","/api/v1/orders"}
 BASE="https://openapi.tossinvest.com"
 EGRESS_URL="https://api.ipify.org"
 EXPECTED_IP="141.164.41.178"
@@ -152,6 +152,7 @@ class BrokerReader:
         self.next_issue=0
         self.deadline=0
         self.fatal=None
+        self.account_ids=()
 
     def _request(self,*a,**kw):
         if self.clock()>=self.deadline:
@@ -217,11 +218,18 @@ class BrokerReader:
             if self._request("GET","EGRESS")!=EXPECTED_IP:
                 raise Blocked("EGRESS_MISMATCH")
             self._ensure_token()
-            snapshot=collect(self._read,self.wall)
+            self.account_ids=()
+            ids=[]
+            def read(path,account=None,params=None):
+                result=self._read(path,account=account,params=params)
+                if path=="/api/v1/accounts":ids.extend(str(a["accountSeq"]) for a in result)
+                return result
+            snapshot=collect(read,self.wall)
             if self.fatal:
                 raise Blocked(self.fatal)
             if self.clock()>=self.deadline:
                 raise Blocked("REFRESH_DEADLINE")
+            self.account_ids=tuple(sorted(ids))
             return snapshot
         finally:
             self.lock.release()
