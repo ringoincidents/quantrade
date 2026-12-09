@@ -38,7 +38,9 @@ def market_assessment(market,*,held_issuers=None):
     require(obj["decision_authorized"] is False and obj["order_authorized"] is False)
     raw=obj.get("price_reference")
     if raw:
-        # The signed transfer adds a derived assessment; the underlying packet\n        # has a stricter schema. Recompute rather than trust that derived field.\n        raw={k:v for k,v in raw.items() if k!="assessment"}\n        validate(raw,datetime.fromisoformat(raw["captured_at"]))
+        # Validate the underlying packet and recompute the transfer assessment.
+        raw={k:v for k,v in raw.items() if k!="assessment"}
+        validate(raw,datetime.fromisoformat(raw["captured_at"]))
     fundamental=obj.get("fundamental")
     report={**fundamental,"state":"REPORT_READY"} if fundamental else {}
     report["price_reference"]=raw
