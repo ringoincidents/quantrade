@@ -262,6 +262,11 @@ def reconcile_schedule(organization,start_day,end_day,now,*,root=ROOT):
         """SELECT work_order_id,count(*) n FROM artifacts
            WHERE artifact_type='SOP_LOCAL_REFERENCE_RECEIPT'
            GROUP BY work_order_id""")}
+    attempts={}
+    for a in organization.conn.execute("""SELECT work_order_id,metadata_json FROM artifacts
+        WHERE artifact_type='SOP_REFERENCE_ATTEMPT' ORDER BY created_at,artifact_id"""):
+        item=json.loads(a["metadata_json"])
+        attempts.setdefault(a["work_order_id"],[]).append(item)
     result=[]
     for row in rows:
         matches=actual.get(row["key"],[])
@@ -271,13 +276,17 @@ def reconcile_schedule(organization,start_day,end_day,now,*,root=ROOT):
             state="REFERENCE_CONFLICT"
         else:state="REGISTERED_BLOCKED"
         wid=matches[0][0]["work_order_id"] if len(matches)==1 else None
+        history=attempts.get(wid,[]) if state=="REGISTERED_BLOCKED" else []
+        latest=max(history,key=lambda x:datetime.fromisoformat(x["checked_at"])) if history else None
         result.append({"key":row["key"],"owner":row["owner"],"receiver":row["receiver"],
                        "schedule_state":row["schedule_state"],"registration_state":state,
                        "local_reference_receipts":receipts.get(wid,0) if state=="REGISTERED_BLOCKED" else 0,
+                       "attempt_count":len(history),"last_attempt":None if latest is None else {k:latest[k] for k in ("state","checked_at","missing")},
                        "work_order_id":wid})
     return {"policy":SOP,"expected_count":len(result),
         "schedule_counts":dict(Counter(r["schedule_state"] for r in result)),
         "registration_counts":dict(Counter(r["registration_state"] for r in result)),
         "work":result,"local_reference_receipts":sum(r["local_reference_receipts"] for r in result),
+        "reference_attempt_count":sum(r["attempt_count"] for r in result),
         "verified_completed":0,"independent_review_verified":False,
         "runtime_activated":False,"order_authorized":False}
