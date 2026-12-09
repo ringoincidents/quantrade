@@ -1,0 +1,101 @@
+"""Read-only research handoff admission and task-specific input audit.
+Existing SOP WorkOrder/Artifact ledger only; no active dispatch or acceptance.
+Run only under the existing local-cycle lock; dry-run is default.
+"""
+from datetime import datetime, timezone, timedelta
+import hashlib
+import json
+from pathlib import Path
+from quantrade.institutional import sop_schedule as sop
+
+MANIFEST="governance/operations/QT_OPERATIONAL_RESEARCH_HANDOFF_20261209.reference.json"
+IDS={f"HO-{i:02}" for i in range(1,22)}
+# Only task-specific evidence, not a generic departmental success.
+# Values are restricted to count/status fields, not account identifiers or amounts.
+def audit_task(t, report, schedule):
+    h=t["id"]
+    facts={}
+    missing=["ORIGINAL_RESEARCH_ARTIFACT_RECONCILIATION","TASK_SPECIFIC_INDEPENDENT_ACCEPTANCE"]
+    d=(report or {}).get("departmental_outputs",{})
+    cov=(report or {}).get("coverage",{})
+    if h=="HO-11" and cov:
+        required=cov["required_cells"];reference=cov["reference_cells"];verified=cov["verified_daily_cells"]
+        if not 0<=verified<=reference<=required:raise ValueError("COVERAGE_COUNTS")
+        facts={"required_cells":required,"reference_cells":reference,"verified_daily_cells":verified,
+               "missing_reference_cells":required-reference,"issuer_count":cov["issuer_count"]}
+        missing += ["OFFICIAL_CLOSE_FINALITY","SOURCE_PARITY","TEN_SESSIONS"]
+    elif h=="HO-12" and schedule:
+        facts={"expected":schedule["expected_count"],"registration":schedule["registration_counts"],
+               "verified_completed":schedule["verified_completed"]}
+        missing += ["EIGHT_LIVE_DRILLS","24H_72H_7D_RECEIPTS"]
+    elif h=="HO-13" and d.get("EXEC",{}).get("facts"):
+        x=d["EXEC"]["facts"]
+        facts={k:x[k] for k in ("ordinary_open_query_complete","closed_window_query_complete","conditional_orders_verified") if k in x}
+        missing += ["BROKER_CASH","FILLS_RECONCILIATION","CONDITIONAL_ORDERS"]
+    elif h=="HO-04" and "held_symbols_with_bars" in d.get("TECH",{}).get("facts",{}):
+        facts={"held_symbols_with_bars":d["TECH"]["facts"]["held_symbols_with_bars"]}
+        missing += ["FINAL_BARS","ALL_TIMEFRAMES","MA_PARITY","HOLDOUT"]
+    elif h=="HO-14" and d.get("PERF",{}).get("facts"):
+        x=d["PERF"]["facts"]
+        facts={"unrealized_pnl_missing_count":sum(x["missing_pnl_positions"].values()),"total_return_available":x["total_return"] is not None}
+        missing += ["CASH_FLOWS","DIVIDENDS","FILLS","FX","TWR_RECONCILIATION"]
+    elif h=="HO-18" and d.get("CLI",{}).get("facts"):
+        x=d["CLI"]["facts"]
+        facts={"observed_accounts":x["accounts"],"observed_holdings":x["holdings"]}
+        missing += ["EXPLICIT_FOUNDER_AVAILABILITY","MANDATE","RECONCILED_NAV"]
+    elif h=="HO-20" and "securities_stress_native" in d.get("RISK",{}).get("facts",{}):
+        x=d["RISK"]["facts"]
+        facts={"securities_stress_computed":True,"nav_stress_available":x["actual_nav_stress"] is not None}
+        missing += ["EXACT_PLAN","INDEPENDENT_RISK","LIQUIDITY","FULL_EXPOSURE"]
+    else:
+        missing += ["TASK_SPECIFIC_HANDLER_OR_INPUTS_NOT_VERIFIED"]
+    return {"state":"PARTIAL_INPUT_AUDIT" if facts else "BLOCKED","facts":facts,
+            "missing":missing,"required_inputs":t["inputs"],"required_method":t["work"],
+            "acceptance_criteria":t["acceptance"],"independent_review":False,
+            "handoff_accepted":False,"decision_authorized":False,"order_authorized":False}
+
+def manifest(root):
+    raw=(Path(root)/MANIFEST).read_bytes()
+    obj=json.loads(raw);tasks=obj["tasks"]
+    if obj["schema"]!="QT_OPERATIONAL_RESEARCH_HANDOFF_V1" or obj["status"]!="PROPOSED_REFERENCE_NOT_ACTIVE":
+        raise ValueError("HANDOFF_MANIFEST")
+    if len(tasks)!=21 or {t["id"] for t in tasks}!=IDS or {t["owner"] for t in tasks}!=set(sop.ROLES):
+        raise ValueError("HANDOFF_SCOPE")
+    for t in tasks:
+        if t["receiver"] not in sop.ROLES or t["owner"]==t["receiver"] or any(t[k] is not False for k in ("independently_accepted","decision_authorized","order_authorized")):
+            raise ValueError("HANDOFF_AUTHORITY")
+    return obj,hashlib.sha256(raw).hexdigest()
+
+def run(org,now,report=None,report_sha=None,*,root=sop.ROOT,commit=False):
+    sop.load_baseline(root)
+    if now.utcoffset() is None:raise ValueError("CLOCK")
+    m,digest=manifest(root)
+    if report is not None:
+        if not isinstance(report_sha,str) or len(report_sha)!=64 or any(c not in "0123456789abcdef" for c in report_sha):
+            raise ValueError("REPORT_HASH")
+        if report["decision_authorized"] is not False or report["order_authorized"] is not False:
+            raise ValueError("REPORT_AUTHORITY")
+    day=now.astimezone(sop.KST).date()
+    schedule=sop.reconcile_schedule(org,day-timedelta(days=1),day,now,root=root)
+    rows=[]
+    for t in m["tasks"]:
+        result=audit_task(t,report,schedule)
+        result.update({"package_id":t["id"],"manifest_sha256":digest,"report_sha256":report_sha,
+                       "owner":t["owner"],"receiver":t["receiver"],"source":t["source"]})
+        # Versioned reference only; not a second active queue or scheduled duty.
+        occ=sop.occurrence("RESEARCH","HANDOFF",t["id"]+":"+digest,None,None,
+            task=(t["title"],t["owner"],t["receiver"],(t["inputs"],)),
+            trigger="EVENT_REFERENCE",source=t["source"])
+        if commit:
+            wid=org.stage_sop_reference(occ)
+            ref="sha256:"+hashlib.sha256(json.dumps(result,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+            old=org.conn.execute("SELECT artifact_id,metadata_json FROM artifacts WHERE work_order_id=? AND artifact_type='RESEARCH_HANDOFF_INPUT_AUDIT' AND content_ref=?",(wid,ref)).fetchall()
+            if old:
+                if len(old)!=1 or json.loads(old[0]["metadata_json"])!=result:raise ValueError("HANDOFF_ARTIFACT_CONFLICT")
+            else:
+                org.create_artifact(wid,"RESEARCH_HANDOFF_INPUT_AUDIT",t["title"],content_ref=ref,metadata=result)
+        rows.append(result)
+    return {"schema":"QT-HANDOFF-INPUT-AUDIT-v1","manifest_sha256":digest,"packages":len(rows),
+            "registered":len(rows) if commit else 0,"partial_input_audits":sum(r["state"]=="PARTIAL_INPUT_AUDIT" for r in rows),
+            "blocked":sum(r["state"]=="BLOCKED" for r in rows),"accepted":0,
+            "order_authorized":False,"decision_authorized":False,"rows":rows}
