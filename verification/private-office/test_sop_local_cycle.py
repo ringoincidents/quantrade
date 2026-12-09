@@ -129,3 +129,25 @@ class LocalCycleTest(unittest.TestCase):
             self.assertIn("event_calendar",us["missing"])
             self.assertFalse(us["handoff_accepted"])
         finally:k.close()
+
+    def test_read_only_extensions_provider_contract(self):
+        from held_candles import parse_page,features
+        from ordinary_order_read import parse_page as order_page
+        now=datetime.fromisoformat("2026-12-08T10:35:00+00:00")
+        data={"candles":[{"timestamp":"2026-12-08T00:00:00+09:00","currency":"USD",
+                         "openPrice":"100","highPrice":"102","lowPrice":"99","closePrice":"101","volume":"1000"}],
+              "nextBefore":None}
+        rows,cursor=parse_page(data,"USD",now)
+        self.assertEqual(rows[0]["close"],"101");self.assertIsNone(cursor)
+        result=features({"observed_at":now.isoformat(),"rows":[{"currency":"USD","symbol":"AAPL","daily":rows,"minute":[],"state":"OBSERVED_REFERENCE"}]})
+        self.assertEqual(result["rows"][0]["frames"]["daily"]["close"],101)
+        self.assertIsNone(result["rows"][0]["frames"]["daily"]["sma"]["200"])
+        with self.assertRaises(ValueError):parse_page(data,"KRW",now)
+        order={"orderId":"fixture-order","symbol":"AAPL","side":"BUY","status":"PARTIAL_FILLED",
+               "currency":"USD","quantity":"10","price":"100","orderAmount":None,
+               "orderedAt":"2026-12-08T08:00:00+09:00",
+               "execution":{"filledQuantity":"2","filledAmount":"200","commission":"1","tax":"0","filledAt":"2026-12-08T08:01:00+09:00"}}
+        p,cursor=order_page({"orders":[order],"hasNext":False,"nextCursor":None},"OPEN",now)
+        self.assertEqual(p[0]["filled_quantity"],"2")
+        self.assertNotIn("orderId",p[0]);self.assertNotIn("fixture-order",str(p))
+        with self.assertRaises(ValueError):order_page({"orders":[order],"hasNext":True,"nextCursor":"x"},"OPEN",now)
