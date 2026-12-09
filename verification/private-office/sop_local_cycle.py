@@ -66,6 +66,15 @@ def main():
                 archive_dir=a.ROOT,attach=daily.attach_sop_readback)
             from sop_due_runner import run
             result["scheduled_attempts"]=run(OrganizationRuntime(kernel),datetime.now(timezone.utc))
+            # Reference admission is explicit opt-in, not runtime policy activation.
+            # No new timer; reuse the existing lock, archive and ledger.
+            if os.environ.get("QT_RESEARCH_HANDOFF_REFERENCE_ENABLED")=="1":
+                if result["reference_analysis"]=="LOCAL_REFERENCE_ANALYZED":
+                    from research_handoff_audit import run_archived
+                    handoff=run_archived(OrganizationRuntime(kernel),datetime.now(timezone.utc),commit=True)
+                    result["research_handoff"]={k:v for k,v in handoff.items() if k!="rows"}
+                else:
+                    result["research_handoff"]={"state":"AWAIT_CURRENT_ARCHIVE","accepted":0,"order_authorized":False}
             if not kernel.verify_ledger_chain():raise ValueError("LEDGER_INTEGRITY")
             # Status only; never holdings, account IDs, credentials or amounts.
             print("QT_SOP_LOCAL_CYCLE",json.dumps(result,sort_keys=True),flush=True)
