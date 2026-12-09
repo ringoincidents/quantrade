@@ -77,6 +77,57 @@ def review(day,broker,portfolio,market,policy):
        "department_preflight":research["departments"],"departmental_outputs":departmental_outputs,
        "portfolio_concentration":r["top3_securities_weight_fraction"],"policy_target_bps":policy["allocation_bps"],
        "state":"REFERENCE_ONLY_BLOCKED_DECISION","blockers":blockers,"decision_authorized":False,"order_authorized":False}
+def read_extensions(day,broker,*,as_of=None):
+    """Load only verified local extension archives bound to the same snapshot.
+    No order identifiers or values leave the encrypted local archive.
+    """
+    as_of=as_of or datetime.now(timezone.utc)
+    result={}
+    for prefix,key,schema in (("held-candles-","candles","QT-HELD-CANDLES-v1"),
+                              ("ordinary-orders-","orders","QT-ORDINARY-ORDER-OBSERVATION-v1")):
+        path=a.ROOT/(prefix+day+".json")
+        if not path.exists():continue
+        obj=read_private(path,key);p=obj[key]
+        require(p["schema"]==schema and p["broker_sha256"]==broker["sha256"])
+        require(p["order_authorized"] is False and p["decision_authorized"] is False)
+        at=datetime.fromisoformat(p["observed_at"])
+        started=datetime.fromisoformat(broker["observation"]["finished_at"])
+        require(at.utcoffset() is not None and started<=at<=as_of and at.astimezone(a.KST).date().isoformat()==day)
+        if key=="candles":
+            from held_candles import features
+            universe={(h["currency"],h["symbol"]) for acc in broker["observation"]["accounts"] for h in acc["holdings"] if Decimal(h["quantity"])>0}
+            rows=p["rows"]
+            require(len(rows)==len(universe) and {(r["currency"],r["symbol"]) for r in rows}==universe and p["finality_verified"] is False)
+            result[key]={"sha256":obj["sha256"],"reference":features(p)}
+        else:
+            require(p["conditional_orders_verified"] is False and p["cash_reconciled"] is False)
+            require(len(p["accounts"])==len(broker["observation"]["accounts"]))
+            result[key]={"sha256":obj["sha256"],"reference":p}
+    return result
+
+def extend_departments(report,extensions):
+    departments=report["departmental_outputs"]
+    if "candles" in extensions:
+        c=extensions["candles"]["reference"];tech=departments["TECH"]
+        observed=sum(bool(x["frames"]) for x in c["rows"])
+        tech["facts"]["held_chart_reference"]=c
+        tech["facts"]["held_symbols_with_bars"]=observed
+        if observed:tech["state"]="PARTIAL_REFERENCE"
+        # Distinguish observed chart references from accepted chart coverage.
+        # Existing canonical coverage cells are not promoted by this adapter.
+    if "orders" in extensions:
+        p=extensions["orders"]["reference"];ex=departments["EXEC"]
+        ex["facts"]={"ordinary_open_query_complete":p["ordinary_open_scope_complete"],
+                     "closed_window_query_complete":p["closed_window_complete"],
+                     "ordinary_open_count":sum(len(x["OPEN"]["orders"]) for x in p["accounts"]) if p["ordinary_open_scope_complete"] else None,
+                     "conditional_orders_verified":False,"observed_at":p["observed_at"]}
+        if p["ordinary_open_scope_complete"] or p["closed_window_complete"]:ex["state"]="PARTIAL_REFERENCE"
+        departments["RISK"]["facts"]["ordinary_open_reference"]=ex["facts"].copy()
+        departments["PERF"]["facts"]["closed_order_reference"]={"window_complete":p["closed_window_complete"],
+          "basis":p["closed_window_basis"],"realized_pnl":None}
+    report["read_extensions"]=extensions
+    return report
+
 def attach_sop_readback(organization,archive,now):
     """Local-only adapter for the existing institutional ledger, called by
     the reviewed host runtime. No new data acquisition or remote disclosure.
@@ -122,6 +173,7 @@ def main():
     bp=a.ROOT/(day+".json");a.verify(bp)
     b=read_private(bp,"observation");p=read_private(a.ROOT/("portfolio-"+day+".json"),"report")
     m=public_today(day);r=review(day,b,p["report"],m,load())
+    r=extend_departments(r,read_extensions(day,b))
     # Compare only the immediately preceding available actual observation.
     # This is inventory movement, never reconciled flow-adjusted performance.
     prior=sorted(x for x in a.ROOT.glob("????-??-??.json") if x.stem<day)
