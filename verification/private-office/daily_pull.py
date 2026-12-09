@@ -56,6 +56,15 @@ def fetch(key):
     if canonical(p)!=body or set(p)!={"schema","status","fundamental","price_reference","decision_authorized","order_authorized","independent_review_verified"} or p["schema"]!="QT-DAILY-REFERENCE-TRANSFER-v1" or any(p[k] is not False for k in ("decision_authorized","order_authorized","independent_review_verified")):raise ValueError("REPORT_SCHEMA")
     if p["status"]!="PARTIAL" or not(p["fundamental"] or p["price_reference"]):raise ValueError("NO_CURRENT_REFERENCE")
     return body,p
+def fetch_ready(key,*,reader=fetch,sleep=time.sleep):
+    # Retry only an authenticated, schema-valid but not-yet-ready reply.
+    # Each fetch signs a new nonce. Auth/network/schema errors fail closed.
+    for attempt in range(3):
+        try:return reader(key)
+        except ValueError as exc:
+            if str(exc)!="NO_CURRENT_REFERENCE" or attempt==2:raise
+            sleep(5)
+
 def archive(root,body):
     root=Path(root)
     if not root.is_dir() or root.is_symlink() or root.stat().st_mode & 0o077 or root.stat().st_uid!=os.getuid():raise ValueError("ARCHIVE_ROOT")
@@ -81,7 +90,7 @@ def main():
     key=Path("/etc/quantrade-verify/daily-pull.key")
     root=Path("/var/lib/qt-operator-reports/daily-reference")
     if key.is_symlink() or key.stat().st_mode & 0o077 or key.stat().st_uid!=os.getuid():raise ValueError("KEY_FILE")
-    body,p=fetch(key.read_text().strip());sha,state=archive(root,body)
+    body,p=fetch_ready(key.read_text().strip());sha,state=archive(root,body)
     print("QT_DAILY_PULL",state,sha,"price",bool(p["price_reference"]),"filing",bool(p["fundamental"]),"decision_authorized=false",flush=True)
 def selftest():
     import tempfile
@@ -95,6 +104,17 @@ def selftest():
         b=canonical(envelope({}))
         assert archive(t,b)[1]=="ARCHIVED"
         assert archive(t,b)[1]=="ALREADY_PRESENT"
+    calls=[];waits=[]
+    def delayed(key):
+        calls.append(key)
+        if len(calls)<3:raise ValueError("NO_CURRENT_REFERENCE")
+        return b"fixture",{}
+    assert fetch_ready(k,reader=delayed,sleep=waits.append)==(b"fixture",{})
+    assert len(calls)==3 and waits==[5,5]
+    def invalid(key):raise ValueError("RESPONSE_AUTH")
+    try:fetch_ready(k,reader=invalid,sleep=lambda _: (_ for _ in ()).throw(AssertionError("retry")))
+    except ValueError as e:assert str(e)=="RESPONSE_AUTH"
+    else:raise AssertionError("auth accepted")
     print("QT_DAILY_PULL_OFFLINE_PASS",flush=True)
 if __name__=="__main__":
     import sys
