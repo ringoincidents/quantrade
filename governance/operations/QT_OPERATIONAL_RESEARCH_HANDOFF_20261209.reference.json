@@ -276,6 +276,34 @@
       "independently_accepted": false,
       "decision_authorized": false,
       "order_authorized": false
+    },
+    {
+      "id": "HO-20",
+      "owner": "RISK",
+      "receiver": "IC",
+      "title": "Independent exact-plan risk and emergency review",
+      "source": "QT-REG/SOP; QT-IC; #176; #174",
+      "state": "BLOCKED",
+      "inputs": "Reconciled actual holdings, cash, orders, FX, stress and liquidity, exact proposal hash and independent identity",
+      "work": "Quantify risk and compare hold/reduction; veto or return blockers; separate actual drawdown and hypothetical stress",
+      "acceptance": "Independent signed risk opinion tied to exact plan; no veto override or automatic liquidation",
+      "independently_accepted": false,
+      "decision_authorized": false,
+      "order_authorized": false
+    },
+    {
+      "id": "HO-21",
+      "owner": "IC",
+      "receiver": "DEC",
+      "title": "Committee decision dossier and conditional review",
+      "source": "QT-IC v0.2; QT-REG/SOP; #174",
+      "state": "BLOCKED",
+      "inputs": "Versioned case, CTR challenge, independent RISK opinion, eligible authority and decision quorum",
+      "work": "Produce research-only docket, record dissent, decision/defer/reject and expiry; separate from real authority",
+      "acceptance": "Actual independently accepted exact case and explicit authorized decision; no synthetic vote, order or approval",
+      "independently_accepted": false,
+      "decision_authorized": false,
+      "order_authorized": false
     }
   ]
 }
