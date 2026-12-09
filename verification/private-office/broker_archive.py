@@ -3,7 +3,7 @@ Credentials and snapshots are isolated from Chart Lab on the existing LUKS mount
 """
 import os, sys, stat, json, hashlib, fcntl, getpass, tempfile, subprocess
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime,timezone
 from zoneinfo import ZoneInfo
 from broker_reader import BrokerReader, TLSDirectTransport, Blocked
 MOUNT=Path("/mnt/qt-chart-lab")
@@ -85,13 +85,28 @@ def run():
         atomic(marker,canon({"date":day,"state":"ATTEMPT_STARTED"}))
         transport=TLSDirectTransport()
         try:
-            result=BrokerReader(transport,creds["client_id"],creds["client_secret"]).refresh()
+            reader=BrokerReader(transport,creds["client_id"],creds["client_secret"])
+            result=reader.refresh()
+            require(result["source"]=="TOSS_REST" and result["decision_authorized"] is False and result["order_authorized"] is False)
+            body=canon(result);source_sha=hashlib.sha256(body).hexdigest()
+            atomic(archive,canon({"sha256":source_sha,"observation":result}))
+            verify(archive)
+            print("QT_BROKER_ARCHIVED INTEGRITY_PASS order_authorized=false",flush=True)
+            # Optional bounded extension; failure never invalidates the
+            # already archived account snapshot, no token reissue or retry.
+            if os.getenv("QT_HELD_CANDLES_ENABLED")=="1":
+                try:
+                    import time
+                    from held_candles import collect
+                    packet=collect(reader,result,now=datetime.now(timezone.utc),sleep=time.sleep)
+                    packet["broker_sha256"]=source_sha
+                    require(datetime.fromisoformat(packet["observed_at"]).astimezone(KST).date().isoformat()==day)
+                    raw=canon(packet)
+                    atomic(ROOT/("held-candles-"+day+".json"),canon({"sha256":hashlib.sha256(raw).hexdigest(),"candles":packet}))
+                    print("QT_HELD_CANDLES_ARCHIVED REFERENCE_ONLY order_authorized=false",flush=True)
+                except Exception:
+                    print("QT_HELD_CANDLES_BLOCKED snapshot_retained=true",flush=True)
         finally:transport.close()
-        require(result["source"]=="TOSS_REST" and result["decision_authorized"] is False and result["order_authorized"] is False)
-        body=canon(result)
-        atomic(archive,canon({"sha256":hashlib.sha256(body).hexdigest(),"observation":result}))
-        verify(archive)
-        print("QT_BROKER_ARCHIVED INTEGRITY_PASS order_authorized=false")
 
 def verify(path):
     check()
