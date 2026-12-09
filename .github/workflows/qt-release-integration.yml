@@ -1,7 +1,7 @@
 name: QuanTrade 1.0 integration offline regression
 on:
   pull_request:
-    branches: [main]
+    branches: [main, integration/quantrade-1.0-20261129]
     paths:
       - 'quantrade/**'
       - 'research/**'
@@ -141,3 +141,17 @@ jobs:
           private=$(mktemp -d "$RUNNER_TEMP/qt-fx.XXXXXX")
           trap 'rm -rf "$private"' EXIT
           python verification/private-office/official_archive.py --db "$private/reference.sqlite"
+
+  handoff-offline:
+    if: github.head_ref == 'research/qt-operational-handoff-20261209' && github.base_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run isolated handoff and existing office public offline regression
+        run: python scripts/qt_release_offline.py office-public
