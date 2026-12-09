@@ -97,7 +97,10 @@ installed=1
 install -m 0644 "$tmp/qt-sop-local.service" "$service"
 install -m 0644 "$tmp/qt-sop-local.timer" "$timer"
 systemctl daemon-reload
-if ! systemctl start qt-sop-local.service || [[ "$(systemctl show qt-sop-local.service -p ConditionResult --value)" != yes ]] || [[ "$(systemctl show qt-sop-local.service -p Result --value)" != success ]]; then
+# A successful oneshot may be unloaded before systemctl show returns.
+# Require a fresh run receipt as well as successful start and mount gate.
+started=$(date +%s)
+if ! systemctl start qt-sop-local.service || ! journalctl -u qt-sop-local.service --since "@$started" --no-pager -o cat | grep -q '^QT_SOP_LOCAL_CYCLE {'; then
     systemctl disable --now qt-sop-local.timer || true
     rm -f "$service" "$timer"
     systemctl daemon-reload
