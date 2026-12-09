@@ -32,9 +32,18 @@ def audit_task(t, report, schedule):
         x=d["EXEC"]["facts"]
         facts={k:x[k] for k in ("ordinary_open_query_complete","closed_window_query_complete","conditional_orders_verified") if k in x}
         missing += ["BROKER_CASH","FILLS_RECONCILIATION","CONDITIONAL_ORDERS"]
-    elif h=="HO-04" and "held_symbols_with_bars" in d.get("TECH",{}).get("facts",{}):
-        facts={"held_symbols_with_bars":d["TECH"]["facts"]["held_symbols_with_bars"]}
-        missing += ["FINAL_BARS","ALL_TIMEFRAMES","MA_PARITY","HOLDOUT"]
+    elif h in {"HO-03","HO-04","HO-05"}:
+        chart=d.get("TECH",{}).get("facts",{}).get("held_chart_reference",{})
+        key={"HO-03":"bollinger_percent_b","HO-04":"ma_width","HO-05":"ma25_deviation"}[h]
+        frames=[f["research_features"] for row in chart.get("rows",[]) for f in row.get("frames",{}).values() if f.get("research_features")]
+        daily_frames=[row["frames"]["daily"]["research_features"] for row in chart.get("rows",[]) if row.get("frames",{}).get("daily",{}).get("research_features")]
+        # BNF25 denotes daily bars, not 25 minutes. Other two count
+        # individual observed frame calculations, not issuer acceptance.
+        selected=daily_frames if h=="HO-05" else frames
+        observed=sum(f.get(key) is not None for f in selected)
+        if observed:
+            facts={"computed_reference_frames":observed,"metric":key,"finality_verified":False,"strategy_validated":False}
+        missing += {"HO-03":["ORIGINAL_FOUR_METHODS","FINAL_BARS","OOS_BACKTEST"],"HO-04":["FINAL_BARS","ALL_TIMEFRAMES","MA_PARITY","HOLDOUT"],"HO-05":["PIT_UNIVERSE","DELISTINGS","COSTS","OOS_BACKTEST"]}[h]
     elif h=="HO-14" and d.get("PERF",{}).get("facts"):
         x=d["PERF"]["facts"]
         facts={"unrealized_pnl_missing_count":sum(x["missing_pnl_positions"].values()),"total_return_available":x["total_return"] is not None}
