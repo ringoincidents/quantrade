@@ -82,7 +82,7 @@ def features(packet):
             frames[label]={"bars":len(bars),"first":bars[0]["timestamp"],"last":bars[-1]["timestamp"],
                 "close":closes[-1],"sma":{str(n):sma(closes,n)[-1] for n in (5,20,60,120,200)},
                 "rsi14":rsi_wilder(closes)[-1],"atr14":atr_wilder(highs,lows,closes)[-1],
-                "macd":m["macd"][-1] if "macd" in m else None,"volume_ratio20":volume_ratio(vol)[-1]}
+                "macd":m["line"][-1],"macd_signal":m["signal"][-1],"volume_ratio20":volume_ratio(vol)[-1]}
         results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,"state":r["state"]})
     return {"source":"TOSS_HELD_CANDLES","observed_at":packet["observed_at"],"rows":results,
             "finality_verified":False,"order_authorized":False}
