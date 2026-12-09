@@ -94,7 +94,19 @@ def run():
             print("QT_BROKER_ARCHIVED INTEGRITY_PASS order_authorized=false",flush=True)
             # Optional bounded extension; failure never invalidates the
             # already archived account snapshot, no token reissue or retry.
-            if os.getenv("QT_HELD_CANDLES_ENABLED")=="1":
+            if os.getenv("QT_ORDER_READ_ENABLED")=="1":
+                try:
+                    import time
+                    from ordinary_order_read import collect
+                    packet=collect(reader,reader.account_ids,now=datetime.now(timezone.utc),sleep=time.sleep)
+                    packet["broker_sha256"]=source_sha
+                    require(datetime.fromisoformat(packet["observed_at"]).astimezone(KST).date().isoformat()==day)
+                    raw=canon(packet)
+                    atomic(ROOT/("ordinary-orders-"+day+".json"),canon({"sha256":hashlib.sha256(raw).hexdigest(),"orders":packet}))
+                    print("QT_ORDINARY_ORDERS_ARCHIVED REFERENCE_ONLY order_authorized=false",flush=True)
+                except Exception:
+                    print("QT_ORDINARY_ORDERS_BLOCKED snapshot_retained=true",flush=True)
+            if os.getenv("QT_HELD_CANDLES_ENABLED")=="1" and not reader.fatal:
                 try:
                     import time
                     from held_candles import collect
