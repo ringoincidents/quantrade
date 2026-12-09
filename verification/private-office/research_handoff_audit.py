@@ -12,6 +12,33 @@ MANIFEST="governance/operations/QT_OPERATIONAL_RESEARCH_HANDOFF_20261209.referen
 IDS={f"HO-{i:02}" for i in range(1,22)}
 # Only task-specific evidence, not a generic departmental success.
 # Values are restricted to count/status fields, not account identifiers or amounts.
+
+def portfolio_scenarios(positions):
+    """Observed securities only: compare unmodified exposure to hypothetical
+    proportional reductions, with symmetric price stress. Not a trade plan;
+    no assumption that cash, NAV, liquidity, FX or transaction costs are known.
+    """
+    from decimal import Decimal, localcontext, Context
+    if not isinstance(positions,list) or not positions:return None
+    with localcontext(Context(prec=50)):
+        by={}
+        for p in positions:
+            c=p["currency"];v=Decimal(p["value"])
+            if c not in ("KRW","USD") or not v.is_finite() or v<0:raise ValueError("SCENARIO_VALUE")
+            by[c]=by.get(c,Decimal(0))+v
+        result={}
+        for c,total in sorted(by.items()):
+            if total<=0:continue
+            rows=[]
+            for fraction in (Decimal("0"),Decimal("0.10"),Decimal("0.20")):
+                exposed=total*(1-fraction)
+                rows.append({"hypothetical_removed_fraction":str(fraction),
+                    "down20_native":str(-exposed*Decimal(".20")),
+                    "up20_native":str(exposed*Decimal(".20")),
+                    "exposure_removed_native":str(total*fraction)})
+            result[c]=rows
+        return result or None
+
 def audit_task(t, report, schedule):
     h=t["id"]
     facts={}
@@ -24,6 +51,15 @@ def audit_task(t, report, schedule):
         facts={"required_cells":required,"reference_cells":reference,"verified_daily_cells":verified,
                "missing_reference_cells":required-reference,"issuer_count":cov["issuer_count"]}
         missing += ["OFFICIAL_CLOSE_FINALITY","SOURCE_PARITY","TEN_SESSIONS"]
+    elif h=="HO-10" and (report or {}).get("positions"):
+        scenarios=portfolio_scenarios(report["positions"])
+        if scenarios:
+            # Actual values remain in the encrypted report; only metadata in
+            # the handoff receipt. No candidate, execution or expected return.
+            facts={"securities_scenarios_computed":True,"currency_groups":len(scenarios),
+                   "scenario_count_per_currency":3,"scenario_sha256":hashlib.sha256(json.dumps(scenarios,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
+                   "nav_reconciled":False,"replacement_ranked":False}
+        missing += ["RECONCILED_CASH_NAV","FUNDED_ALTERNATIVES","VALUATION","COSTS","INDEPENDENT_RISK"]
     elif h=="HO-12" and schedule:
         facts={"expected":schedule["expected_count"],"registration":schedule["registration_counts"],
                "verified_completed":schedule["verified_completed"]}
