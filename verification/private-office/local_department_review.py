@@ -42,3 +42,44 @@ def build(broker,portfolio,coverage,positions,market_facts,source_states):
         rows["AUD"]=out("BLOCKED",{},["INDEPENDENT_AUDIT","RECOVERY_TEST"])
         rows["HQ"]=out("PARTIAL_REFERENCE",{"partial_roles":sorted(k for k,v in rows.items() if v["state"]=="PARTIAL_REFERENCE"),"blocked_roles":sorted(k for k,v in rows.items() if v["state"]=="BLOCKED")},["RECEIVER_ACCEPTANCE","FULL_SOP_ACTIVATION"])
         return rows
+
+
+def compare_observed_securities(previous,current):
+    """Daily inventory movement, not returns or flow-adjusted performance.
+    Holdings aggregate across observed accounts; no identity or flow inference.
+    Price/quantity attribution uses observed unit marks V/Q, not exchange quotes.
+    """
+    from datetime import datetime
+    a=datetime.fromisoformat(previous["finished_at"]);b=datetime.fromisoformat(current["finished_at"])
+    if a.utcoffset() is None or b.utcoffset() is None or a>=b:raise ValueError("OBSERVATION_ORDER")
+    if previous["source"]!="TOSS_REST" or current["source"]!="TOSS_REST":
+        raise ValueError("SOURCE")
+    with localcontext(Context(prec=80)):
+        def group(s):
+            out={}
+            for account in s["accounts"]:
+                for h in account["holdings"]:
+                    key=(h["currency"],h["symbol"])
+                    q=Decimal(h["quantity"]);v=Decimal(h["market_value"])
+                    if q<0 or v<0 or (q==0 and v!=0):raise ValueError("HOLDING_VALUE")
+                    x,y=out.get(key,(Decimal(0),Decimal(0)))
+                    out[key]=(x+q,y+v)
+            return out
+        p,n=group(previous),group(current)
+        rows=[]
+        for key in sorted(set(p)|set(n)):
+            q0,v0=p.get(key,(Decimal(0),Decimal(0)));q1,v1=n.get(key,(Decimal(0),Decimal(0)))
+            change=v1-v0
+            # Quantity/mark split only when both observations have a positive quantity.
+            # Removed/new holdings, transfers, corporate actions and account scope changes
+            # are not inferred as trades.
+            mark_effect=quantity_effect=None
+            if q0>0 and q1>0:
+                mark_effect=q0*(v1/q1-v0/q0)
+                quantity_effect=change-mark_effect
+            rows.append({"currency":key[0],"symbol":key[1],"quantity_change":str(q1-q0),
+                "value_change_native":str(change),"mark_effect_native":None if mark_effect is None else str(mark_effect),
+                "quantity_effect_native":None if quantity_effect is None else str(quantity_effect)})
+        return {"schema":"QT-OBSERVED-INVENTORY-MOVEMENT-v1","previous_as_of":a.isoformat(),"current_as_of":b.isoformat(),
+                "positions":rows,"total_return":None,"realized_pnl":None,"account_scope_reconciled":False,
+                "decision_authorized":False,"order_authorized":False}
