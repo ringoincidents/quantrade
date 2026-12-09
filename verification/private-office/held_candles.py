@@ -65,3 +65,24 @@ def collect(reader,snapshot,*,now,sleep,limit=10):
     return {"schema":"QT-HELD-CANDLES-v1","observed_at":now.isoformat(),"calls":calls,
             "holdings_scope":len(universe),"rows":results,"finality_verified":False,
             "decision_authorized":False,"order_authorized":False}
+
+
+def features(packet):
+    """Compute reproducible indicators on observed bars, not verified closes.
+    Incomplete history stays null; minute bars are not relabeled as live."""
+    from indicators import sma,rsi_wilder,macd,atr_wilder,volume_ratio
+    results=[]
+    for r in packet["rows"]:
+        frames={}
+        for label in ("daily","minute"):
+            bars=r[label]
+            if not bars:continue
+            closes=[float(b["close"]) for b in bars];highs=[float(b["high"]) for b in bars];lows=[float(b["low"]) for b in bars];vol=[float(b["volume"]) for b in bars]
+            m=macd(closes)
+            frames[label]={"bars":len(bars),"first":bars[0]["timestamp"],"last":bars[-1]["timestamp"],
+                "close":closes[-1],"sma":{str(n):sma(closes,n)[-1] for n in (5,20,60,120,200)},
+                "rsi14":rsi_wilder(closes)[-1],"atr14":atr_wilder(highs,lows,closes)[-1],
+                "macd":m["macd"][-1] if "macd" in m else None,"volume_ratio20":volume_ratio(vol)[-1]}
+        results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,"state":r["state"]})
+    return {"source":"TOSS_HELD_CANDLES","observed_at":packet["observed_at"],"rows":results,
+            "finality_verified":False,"order_authorized":False}
