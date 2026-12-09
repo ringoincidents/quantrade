@@ -4,9 +4,16 @@ from daily_routing import owner_map, REQUIREMENTS, DENIED
 from quantrade.capabilities.research_preflight import DependencyCheck, ResearchPreflightInput, evaluate_research_preflight
 from datetime import datetime, timezone
 
-def assessment(r):
+def assessment(r, *, held_issuers=None):
     routes=owner_map()
     subjects={"MARKET":("KRX","US"),"ISSUER":("KRX:005930","US:AAPL","US:IBM"),"PORTFOLIO":("PORTFOLIO",)}
+    if held_issuers is not None:
+        import re
+        if not isinstance(held_issuers,(list,tuple)) or len(held_issuers)>10000:
+            raise ValueError("HOLDING_SCOPE")
+        if any(not isinstance(x,str) or not re.fullmatch(r"(KRX|US):[^\x00-\x1f]{1,40}",x) for x in held_issuers):
+            raise ValueError("HOLDING_SCOPE")
+        subjects["ISSUER"]=tuple(sorted(set(held_issuers)))
     evidence={}
     p=r.get("price_reference") or {}
     sessions=p.get("sessions",{})
@@ -73,7 +80,7 @@ def assessment(r):
             "required_cells":sum(x["owner"]==owner for x in cells),
             "blockers":[x["dependency_id"] for x in preflight.blockers]}
     return {"schema":"QT-REFERENCE-ASSESSMENT-v1","scope_verified":False,"status":"BLOCKED_LIVE_DECISION",
-            "slot_types":len(routes),"required_cells":len(cells),"reference_cells":len(evidence),
+            "slot_types":len(routes),"scope_kind":"ACTUAL_HOLDINGS_OBSERVED" if held_issuers is not None else "FIXED_REFERENCE_SAMPLE","issuer_count":len(subjects["ISSUER"]),"required_cells":len(cells),"reference_cells":sum(x["state"]=="REFERENCE_ONLY" for x in cells),
             "verified_daily_cells":0,"facts":facts,"cells":cells,"departments":departments,"decision_authorized":False,"order_authorized":False}
 def selftest():
     x=assessment({})
