@@ -66,13 +66,15 @@ def review(day,broker,portfolio,market,policy):
     blockers=["CASH_NAV_UNRECONCILED","PENDING_ORDERS_UNVERIFIED","VALUATION_AND_ALTERNATIVES_INCOMPLETE","INDEPENDENT_RISK_IC_PENDING"]
     if not market:blockers.append("DAILY_MARKET_ARCHIVE_MISSING")
     if any(x["research_state"]!="REFERENCE_ONLY" for x in positions):blockers.append("HOLDING_RESEARCH_INCOMPLETE")
+    from local_department_review import build
+    departmental_outputs=build(s,r,research,positions,facts,{k:v["state"] for k,v in rows.items()})
     return {"schema":"QT-LOCAL-DAILY-WORK-v1","date":day,"broker_sha256":broker["sha256"],
        "market_sha256":market[1] if market else None,"positions":positions,
        "market_source_states":{k:v["state"] for k,v in rows.items()},
        "market_facts":{k:v for k,v in facts.items() if k.startswith("MARKET:") or k in held},
        "coverage":{"scope_kind":research["scope_kind"],"issuer_count":research["issuer_count"],"reference_cells":research["reference_cells"],"required_cells":research["required_cells"],"verified_daily_cells":0,"scope_verified":False},
        "coverage_cells":research["cells"],
-       "department_preflight":research["departments"],
+       "department_preflight":research["departments"],"departmental_outputs":departmental_outputs,
        "portfolio_concentration":r["top3_securities_weight_fraction"],"policy_target_bps":policy["allocation_bps"],
        "state":"REFERENCE_ONLY_BLOCKED_DECISION","blockers":blockers,"decision_authorized":False,"order_authorized":False}
 def attach_sop_readback(organization,archive,now):
