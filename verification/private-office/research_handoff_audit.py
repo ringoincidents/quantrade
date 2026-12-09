@@ -102,3 +102,28 @@ def run(org,now,report=None,report_sha=None,*,root=sop.ROOT,commit=False):
             "registered":len(rows) if commit else 0,"partial_input_audits":sum(r["state"]=="PARTIAL_INPUT_AUDIT" for r in rows),
             "blocked":sum(r["state"]=="BLOCKED" for r in rows),"accepted":0,
             "order_authorized":False,"decision_authorized":False,"rows":rows}
+
+def run_archived(org,now,*,root=sop.ROOT,commit=False):
+    """Select a same-day report bound to independently hash-checked local
+    source archives. Called under the existing encrypted SOP cycle lock.
+    Never fetches credentials, market quotes, or orders."""
+    import broker_archive as a
+    import broker_daily_work as daily
+    from sop_due_runner import load_inputs
+    a.check()
+    broker,market=load_inputs(now)
+    if broker is None or market is None:raise ValueError("HANDOFF_SOURCE_MISSING")
+    day=now.astimezone(sop.KST).date().isoformat()
+    candidates=[]
+    for p in a.ROOT.glob("daily-work-"+day+"-*.json"):
+        observed=datetime.fromtimestamp(p.stat().st_mtime,timezone.utc)
+        if observed>now or observed.astimezone(sop.KST).date().isoformat()!=day:continue
+        candidates.append((observed,p))
+    for observed,p in sorted(candidates,reverse=True):
+        x=daily.read_private(p,"review");r=x["review"]
+        if r["date"]!=day or r["schema"]!="QT-LOCAL-DAILY-WORK-v1":raise ValueError("HANDOFF_REPORT_SCHEMA")
+        if p.name!="daily-work-"+day+"-"+x["sha256"]+".json":raise ValueError("HANDOFF_REPORT_FILENAME")
+        if r["broker_sha256"]!=broker["sha256"] or r["market_sha256"]!=market[1]:continue
+        if datetime.fromisoformat(broker["observation"]["finished_at"]).astimezone(sop.KST).date().isoformat()!=day:raise ValueError("HANDOFF_STALE_BROKER")
+        return run(org,now,r,x["sha256"],root=root,commit=commit)
+    raise ValueError("HANDOFF_MATCHED_ARCHIVE_MISSING")
