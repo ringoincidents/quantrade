@@ -17,10 +17,10 @@ def cycle(org,now,*,run_daily,archive_dir,attach,market_today=daily.public_today
     day=now.astimezone(sop.KST).date()
     first=day-timedelta(days=1)
     sop.stage_due_references(org,first,day,now)
-    # Before the evening reporting window, never run today's review early.
+    # Preserve installed collection and portfolio cadence; run after 19:55.
     evening=next(x for x in sop.period_plan(day) if x["sop"]=="EVENING")
     status="AWAIT_EVENING"
-    if now>=datetime.fromisoformat(evening["window_start"]):
+    if now>=sop.local(day,19,55):
         if not (archive_dir/(day.isoformat()+".json")).exists() or not (archive_dir/("portfolio-"+day.isoformat()+".json")).exists():
             status="AWAIT_ACTUAL_ACCOUNT_AND_PORTFOLIO"
         elif market_today(day.isoformat()) is None:
@@ -32,7 +32,7 @@ def cycle(org,now,*,run_daily,archive_dir,attach,market_today=daily.public_today
             status="LOCAL_REFERENCE_ANALYZED"
     checked_at=clock()
     if checked_at<now or checked_at.astimezone(sop.KST).date()!=day:raise ValueError("CYCLE_CLOCK_CHANGED")
-    accepted=0
+    receipts_seen=0
     for d in (first,day):
         for p in sorted(archive_dir.glob("daily-work-"+d.isoformat()+"-*.json")):
             # No backdated manufactured events. An actual earlier local report
@@ -40,11 +40,11 @@ def cycle(org,now,*,run_daily,archive_dir,attach,market_today=daily.public_today
             if datetime.fromtimestamp(p.stat().st_mtime,sop.KST).date()!=d:continue
             if datetime.fromtimestamp(p.stat().st_mtime,timezone.utc)<datetime.fromisoformat(next(x for x in sop.period_plan(d) if x["sop"]=="EVENING")["window_start"]):continue
             attach(org,p,checked_at)
-            accepted+=1
+            receipts_seen+=1
     report=sop.reconcile_schedule(org,first,day,now)
     return {"schema":"QT-SOP-LOCAL-CYCLE-v1","as_of":checked_at.isoformat(),"reference_analysis":status,
             "expected":report["expected_count"],"registration":report["registration_counts"],
-            "local_reference_receipts":report["local_reference_receipts"],"archive_receipts_seen":accepted,
+            "local_reference_receipts":report["local_reference_receipts"],"archive_receipts_seen":receipts_seen,
             "verified_completed":0,"independent_review_verified":False,"order_authorized":False}
 
 def main():
