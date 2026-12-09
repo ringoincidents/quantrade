@@ -67,6 +67,26 @@ class AuthUI(unittest.TestCase):
             page=self.request("/workspace?space="+space)[2]
             self.assertIn('id="qt-sop-clock"',page)
             self.assertIn("실제 업무 실행 미확인",page)
+    def test_actual_status_remains_owner_authenticated(self):
+        import time
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from sop_status_transport import ROLES,SCHEMA
+        self.server.chart_lab=SimpleNamespace()
+        p={"schema":SCHEMA,"generated_at":int(time.time()),"report_at":int(time.time())-1,
+           "issuer_count":2,"reference_cells":4,"required_cells":99,"roles":{r:"BLOCKED" for r in ROLES},
+           "attempt_count":3,"accepted":0,"order_authorized":False}
+        with patch("sop_status_transport.fetch",return_value=p) as fetch:
+            self.assertEqual(self.request("/workspace/sop-clock")[0],401)
+            fetch.assert_not_called()
+            self.login()
+            result=json.loads(self.request("/workspace/sop-clock")[2])
+            self.assertEqual(result["actual_execution"],"LOCAL_REFERENCE_RECEIPT")
+            self.assertEqual(result["local_status"],p)
+            self.assertIn("실제 기관 연구 원장",self.request("/workspace?space=office")[2])
+        with patch("sop_status_transport.fetch",side_effect=OSError):
+            self.assertIsNone(json.loads(self.request("/workspace/sop-clock")[2])["local_status"])
+
     def test_unauthenticated(self):
         for path in ("/","/workspace?space=office","/legacy"):
             self.assertEqual(self.request(path)[0],303)
