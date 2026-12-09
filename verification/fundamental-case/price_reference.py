@@ -92,7 +92,11 @@ def collect(at):
             status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+start+"/"+us_day+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
             if data is None:out[label]={"state":status};continue
             out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start)}
-        except Exception:out[label]={"state":"VALIDATION_BLOCKED"}
+        except Exception as exc:
+            allowed={"AGGREGATE_CONTRACT","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER"}
+            reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else type(exc).__name__
+            print("QT_PRICE_VALIDATION",label,reason,flush=True)
+            out[label]={"state":"VALIDATION_BLOCKED"}
     for label,row in out.items():
         print("QT_PRICE_REFERENCE",label,row["state"],"bars",row.get("bars",0),
               "features",len(row.get("features",{})),flush=True)
