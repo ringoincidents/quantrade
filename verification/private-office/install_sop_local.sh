@@ -4,6 +4,8 @@
 set -euo pipefail
 umask 077
 sha="${1:-}"
+mode="${2:-}"
+[[ "$mode" = "" || "$mode" = "--with-read-extensions" ]] || { echo "MODE_INVALID"; exit 2; }
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "PIN_REQUIRED"; exit 2; }
 [[ "$(id -u)" = 0 ]] || { echo "ROOT_REQUIRED"; exit 2; }
 release="/opt/quantrade-sop/$sha"
@@ -17,7 +19,9 @@ export PYTHONPATH="$release:$release/verification/private-office:$release/resear
 export PYTHONDONTWRITEBYTECODE=1
 "$python" -B -c 'import broker_archive as a; from quantrade.institutional import sop_schedule as s; a.check(); s.load_baseline(); print("QT_SOP_HOST_PREFLIGHT_PASS")'
 "$python" -B -m unittest discover -s "$release/verification/private-office" -p test_sop_local_cycle.py
-"$python" -B -m unittest discover -s "$release/tests/institutional" -p test_sop_schedule.py
+"$python" -B -m unittest discover -s "$release/tests/institutional" -p test_sop_schedule.py"
+"$python" -B -m unittest discover -s "$release/verification/private-office" -p test_broker_reader.py
+bash -n "$release/verification/private-office/install_sop_local.sh"
 available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
 [[ "$available" -ge 307200 ]] || { echo "MEMORY_HEADROOM_BLOCKED"; exit 2; }
 for unit in qt-broker-read.timer qt-daily-pull.timer qt-portfolio-review.timer qt-daily-work.timer; do
@@ -28,8 +32,34 @@ timer=/etc/systemd/system/qt-sop-local.timer
 for p in "$service" "$timer"; do
     [[ ! -e "$p" && ! -L "$p" ]] || { echo "EXISTING_UNIT_REVIEW_REQUIRED"; exit 2; }
 done
+dropdir=/etc/systemd/system/qt-broker-read.service.d
+drop="$dropdir/50-qt-reviewed-read-extensions.conf"
+if [[ "$mode" = "--with-read-extensions" ]]; then
+    [[ "$(systemctl show qt-broker-read.service -p FragmentPath --value)" = /etc/systemd/system/qt-broker-read.service ]]
+    [[ -z "$(systemctl show qt-broker-read.service -p DropInPaths --value)" ]]
+    [[ ! -e "$drop" && ! -L "$drop" && ! -L "$dropdir" ]]
+    [[ "$(systemctl show qt-broker-read.service -p ExecStart --value)" = *"/opt/qt-broker-read/broker_archive.py --run"* ]]
+    ! systemctl is-active --quiet qt-broker-read.service
+fi
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+installed=0
+extension=0
+success=0
+cleanup() {
+    rc=$?
+    trap - EXIT
+    if [[ "$success" = 0 ]]; then
+        if [[ "$extension" = 1 ]]; then rm -f "$drop"; fi
+        if [[ "$installed" = 1 ]]; then
+            systemctl disable --now qt-sop-local.timer >/dev/null 2>&1 || true
+            rm -f "$service" "$timer"
+        fi
+        systemctl daemon-reload || true
+    fi
+    rm -rf "$tmp"
+    exit "$rc"
+}
+trap cleanup EXIT
 cat > "$tmp/qt-sop-local.service" <<EOF
 [Unit]
 Description=QuanTrade local SOP reference analysis and work registry
@@ -63,6 +93,7 @@ Persistent=true
 WantedBy=timers.target
 EOF
 systemd-analyze verify "$tmp/qt-sop-local.service" "$tmp/qt-sop-local.timer"
+installed=1
 install -m 0644 "$tmp/qt-sop-local.service" "$service"
 install -m 0644 "$tmp/qt-sop-local.timer" "$timer"
 systemctl daemon-reload
@@ -76,4 +107,23 @@ fi
 systemctl enable --now qt-sop-local.timer
 systemctl is-active --quiet qt-sop-local.timer
 journalctl -u qt-sop-local.service -n 6 --no-pager
+if [[ "$mode" = "--with-read-extensions" ]]; then
+    mkdir -p "$dropdir"
+    cat > "$tmp/read-extensions.conf" <<EOF
+[Service]
+Environment=PYTHONPATH=$PYTHONPATH
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=QT_HELD_CANDLES_ENABLED=1
+Environment=QT_ORDER_READ_ENABLED=1
+ExecStart=
+ExecStart=$python -B $release/verification/private-office/broker_archive.py --run
+EOF
+    extension=1
+    install -m 0644 "$tmp/read-extensions.conf" "$drop"
+    systemctl daemon-reload
+    [[ "$(systemctl show qt-broker-read.service -p ExecStart --value)" = *"$release/verification/private-office/broker_archive.py --run"* ]]
+    systemctl is-active --quiet qt-broker-read.timer
+    echo "QT_READ_EXTENSIONS_CONFIGURED NEXT_EXISTING_BROKER_TIMER"
+fi
+success=1
 echo "QT_SOP_REFERENCE_INSTALL_PASS"
