@@ -24,7 +24,8 @@ RUN python -B price_packet.py && python -B daily_pull.py --test && python -B ref
 COPY quantrade/institutional/sop_schedule.py /app/quantrade/institutional/
 COPY QUANTRADE_CANONICAL_VISION.md /app/
 COPY governance/ /app/governance/
-COPY verification/private-office/sop_clock.py ./
+COPY verification/private-office/sop_clock.py verification/private-office/sop_status_transport.py ./
+RUN python -B sop_status_transport.py
 RUN python -m unittest -v test_ui_authenticated test_manual_portfolio test_manual_office test_treasury_archive test_manual_journal test_ips_diagnostic test_manual_accounting test_bls_archive test_official_archive test_benchmark_reference test_operating_cost
 COPY quantrade/institutional/daily_analysis_coverage.py /app/quantrade/institutional/
 COPY verification/private-office/daily_coverage_smoke.py /app/
