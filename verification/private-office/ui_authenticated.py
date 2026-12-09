@@ -18,6 +18,7 @@ import stage_a_transport
 import stage_a_pull
 import operations_org_view as ops
 import sop_clock
+import sop_status_transport as sop_status
 from datetime import datetime, timezone
 
 PROTECTED={"/","/assets","/cases","/risk","/market","/market/bls","/market/macro/D","/market/macro/M","/market/rates","/market/sources","/inbox","/inbox/live","/reports","/reports/fundamental/live/005930","/records"}
@@ -94,9 +95,13 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
                 _,s=manual_office.read_current(manual_db)
                 content='<p class="muted">수동 스냅샷 미입력</p>' if s is None else '<p class="muted">소유자 수동 입력 · '+ui.E(s["as_of"])+'</p><div class="metric">'+ui.E(s["nav_krw"] if s["nav_krw"] is not None else "미확정")+' KRW</div>'
             except Exception:content='<p class="notice">개인 저장소 접근 또는 검증 실패</p>'
+        content+='<p id="qt-actual-scope" class="muted">실제 계좌 기반 연구 상태 조회 중 · 자산 금액은 미연결</p>'
         content+='<a class="item" href="/assets/manual">수동 포트폴리오 ›</a><a class="item" href="/assets/manual/transactions">거래 원장 ›</a><a class="item" href="/assets/manual/performance">성과 대조 ›</a>'+detail("/performance","성과 실험","합성 검증")
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
+    if space=="office" and not stage_pull:
+        rows="".join('<div class="row"><span>'+r+'</span><strong id="qt-role-'+r+'">미확인</strong></div>' for r in sop_status.ROLES)
+        h=h.replace("</main>",ui.section("실제 기관 연구 원장",'<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows)+"</main>",1)
     if stage_pull and space=="field":
         h=h.replace("<h2>경제 일정</h2>","<h2>경제 일정 (기존 참고 스냅샷)</h2><p class=\"notice\">실제 갱신 상태는 아래 공개 업무 원장 참조</p>")
     if duty_view is not None and space=="lab":
@@ -111,7 +116,7 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         h=h.replace("</main>",ui.section("연구 업무 원장",content)+"</main>")
     if duty_view is not None and space in ("field","office"):
         h=h.replace("</main>",ui.section("공개 업무 원장",render_duty(duty_view,space))+"</main>")
-    h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
+    h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 금액 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
     return h
 
 def fragment(path):
@@ -153,9 +158,18 @@ async function refreshSopClock(){
  document.getElementById('qt-sop-current').textContent=v.current;
  document.getElementById('qt-sop-next').textContent=v.next;
  document.getElementById('qt-sop-status').textContent=v.execution_text;
+ const scope=document.getElementById('qt-actual-scope'), report=document.getElementById('qt-actual-report');
+ const p=v.local_status;
+ if(scope)scope.textContent=p?'실제 보유종목 '+p.issuer_count+'개 · 참고 '+p.reference_cells+'/'+p.required_cells+'개 항목 · 금액 미연결':'실제 연구 상태 미확인';
+ if(report)report.textContent=p?'분석 기록 '+(p.report_at?new Date(p.report_at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'없음')+' KST · 누적 참고 업무 시도 '+p.attempt_count+'건 · 정식 인수 0건':'실제 원장 미연결 또는 기록 지연';
+ const labels={PARTIAL_REFERENCE:'참고 분석',BLOCKED:'차단',UNAVAILABLE:'미확인'};
+ for(const r of ['HQ','CLI','STR','DATA','MACRO','FUND','TECH','CTR','PORT','RISK','IC','DEC','EXEC','PERF','AUD']){
+ const el=document.getElementById('qt-role-'+r);if(el)el.textContent=p?(labels[p.roles[r]]||'미확인'):'미확인';
+ }
  }catch{document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 마지막 표시 참고'}
  finally{sopBusy=false}
 }
+refreshSopClock();
 setInterval(refreshSopClock,60000);
 document.addEventListener('visibilitychange',refreshSopClock);
 }
@@ -268,6 +282,14 @@ class Handler(legacy.Handler):
                 now=datetime.now(timezone.utc)
                 v=sop_clock.project(now)
                 body={"as_of":v["as_of"],"current":sop_clock.line(v),"next":sop_clock.next_line(v),"actual_execution":v["actual_execution"],"execution_text":sop_clock.execution_line(self.server.duty_view(),now)}
+                body["local_status"]=None
+                if self.server.chart_lab and not self.server.stage_source:
+                    try:
+                        p=sop_status.fetch(self.server.chart_lab)
+                        body["local_status"]=p
+                        body["actual_execution"]="LOCAL_REFERENCE_RECEIPT"
+                        body["execution_text"]=sop_status.summary(p)
+                    except (ValueError,TypeError,KeyError,OSError):pass
                 return self.workspace_send(200,json.dumps(body,ensure_ascii=False),"application/json")
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
