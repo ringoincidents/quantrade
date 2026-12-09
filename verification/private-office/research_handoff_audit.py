@@ -73,6 +73,8 @@ def run(org,now,report=None,report_sha=None,*,root=sop.ROOT,commit=False):
     if report is not None:
         if not isinstance(report_sha,str) or len(report_sha)!=64 or any(c not in "0123456789abcdef" for c in report_sha):
             raise ValueError("REPORT_HASH")
+        if hashlib.sha256(json.dumps(report,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()!=report_sha:
+            raise ValueError("REPORT_HASH_MISMATCH")
         if report["decision_authorized"] is not False or report["order_authorized"] is not False:
             raise ValueError("REPORT_AUTHORITY")
     day=now.astimezone(sop.KST).date()
@@ -81,7 +83,8 @@ def run(org,now,report=None,report_sha=None,*,root=sop.ROOT,commit=False):
     for t in m["tasks"]:
         result=audit_task(t,report,schedule)
         result.update({"package_id":t["id"],"manifest_sha256":digest,"report_sha256":report_sha,
-                       "owner":t["owner"],"receiver":t["receiver"],"source":t["source"]})
+                       "owner":t["owner"],"receiver":t["receiver"],"source":t["source"],
+                       "broker_sha256":(report or {}).get("broker_sha256"),"market_sha256":(report or {}).get("market_sha256")})
         # Versioned reference only; not a second active queue or scheduled duty.
         occ=sop.occurrence("RESEARCH","HANDOFF",t["id"]+":"+digest,None,None,
             task=(t["title"],t["owner"],t["receiver"],(t["inputs"],)),
