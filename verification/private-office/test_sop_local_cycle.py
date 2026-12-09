@@ -80,3 +80,52 @@ class LocalCycleTest(unittest.TestCase):
         self.assertIsNone(r["total_return"])
         self.assertFalse(r["account_scope_reconciled"])
         with self.assertRaises(ValueError):compare_observed_securities(n,p)
+
+    def test_due_runner_executes_reference_not_backdated_or_accepted(self):
+        from sop_due_runner import run
+        from quantrade.institutional.sop_schedule import KST
+        import json
+        now=datetime.fromisoformat("2026-12-08T21:31:00+09:00")
+        k=InstitutionalKernel()
+        try:
+            org=OrganizationRuntime(k)
+            loader=Mock(return_value=(None,None))
+            r=run(org,now,input_loader=loader)
+            loader.assert_called_once_with(now)
+            self.assertGreater(r["new_attempts"],0)
+            self.assertGreater(r["missed_window"],0)
+            self.assertEqual(r["accepted"],0)
+            rows=[json.loads(x[0]) for x in k.conn.execute("SELECT metadata_json FROM artifacts WHERE artifact_type='SOP_REFERENCE_ATTEMPT'")]
+            us=next(x for x in rows if x["sop_key"]=="SOP04:PRECHECK:XNYS:2026-12-08")
+            self.assertEqual(us["state"],"BLOCKED")
+            self.assertIn("event_calendar",us["missing"])
+            self.assertEqual(us["checked_at"],now.isoformat())
+            self.assertTrue(all(not x["decision_authorized"] and not x["handoff_accepted"] for x in rows))
+            self.assertTrue(all(not x["facts"] for x in rows if x["state"]=="MISSED_WINDOW"))
+            self.assertEqual(run(org,now,input_loader=loader)["new_attempts"],0)
+            self.assertTrue(k.verify_ledger_chain())
+        finally:k.close()
+
+    def test_due_runner_uses_dated_actual_market_reference(self):
+        from sop_due_runner import run
+        import json
+        now=datetime.fromisoformat("2026-12-08T21:31:00+09:00")
+        at=datetime.fromisoformat("2026-12-08T10:30:00+00:00")
+        price=pack({k:{"state":"KEY_MISSING"} for k in LABELS},at,
+            {"DGS2":{"state":"OBSERVED","date":"2026-12-07","value":4.0},
+             "DGS10":{"state":"OBSERVED","date":"2026-12-07","value":4.5},
+             "DEXKOUS":{"state":"UNAVAILABLE"}})
+        envelope={"schema":"QT-DAILY-REFERENCE-TRANSFER-v1","fundamental":None,
+            "price_reference":price,"decision_authorized":False,"order_authorized":False}
+        k=InstitutionalKernel()
+        try:
+            org=OrganizationRuntime(k)
+            run(org,now,input_loader=lambda _: (None,(int(at.timestamp()*1e9),"a"*64,envelope)))
+            rows=[json.loads(x[0]) for x in k.conn.execute("SELECT metadata_json FROM artifacts WHERE artifact_type='SOP_REFERENCE_ATTEMPT'")]
+            us=next(x for x in rows if x["sop_key"]=="SOP04:PRECHECK:XNYS:2026-12-08")
+            self.assertEqual(us["state"],"PARTIAL_REFERENCE")
+            self.assertEqual(us["facts"]["reference_output"]["market_facts"]["MARKET:US"]["yield_10y_2y_bp"],50)
+            self.assertEqual(us["evidence"]["market"],"a"*64)
+            self.assertIn("event_calendar",us["missing"])
+            self.assertFalse(us["handoff_accepted"])
+        finally:k.close()
