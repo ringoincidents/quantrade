@@ -49,8 +49,12 @@ def krx_report(data, symbol=None, *, day=DAY):
             "breadth_fraction":sum(x>0 for x in valid)/len(valid)}
 
 def us_report(data,symbol,*,day=DAY,start=START):
-    if data.get("status")!="OK" or data.get("ticker")!=symbol or data.get("adjusted") is not True or data.get("next_url"):
-        raise ValueError("AGGREGATE_CONTRACT")
+    # The provider documents DELAYED as a successful REST aggregate status.
+    # This function only returns dated historical references, never live quotes.
+    if data.get("status") not in {"OK","DELAYED"}:raise ValueError("AGGREGATE_STATUS")
+    if data.get("ticker")!=symbol:raise ValueError("AGGREGATE_SYMBOL")
+    if data.get("adjusted") is not True:raise ValueError("AGGREGATE_ADJUSTMENT")
+    if data.get("next_url"):raise ValueError("AGGREGATE_PAGE_INCOMPLETE")
     rows=data["results"]
     if not isinstance(rows,list) or not 205<=len(rows)<=370:raise ValueError("HISTORY_COVERAGE")
     dates=[];o=[];h=[];l=[];c=[];v=[]
@@ -92,8 +96,9 @@ def collect(at):
             status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+start+"/"+us_day+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
             if data is None:out[label]={"state":status};continue
             out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start)}
+            print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY",flush=True)
         except Exception as exc:
-            allowed={"AGGREGATE_CONTRACT","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER"}
+            allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER"}
             reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else type(exc).__name__
             print("QT_PRICE_VALIDATION",label,reason,flush=True)
             out[label]={"state":"VALIDATION_BLOCKED"}
@@ -126,6 +131,11 @@ def selftest():
         d+=timedelta(days=1)
     report=us_report(dict(status="OK",ticker="AAPL",adjusted=True,results=rows),"AAPL")
     assert len(report["features"])==19 and report["last"]==DAY
+    assert us_report(dict(status="DELAYED",ticker="AAPL",adjusted=True,results=rows),"AAPL")==report
+    for patch in ({"status":"NOT_AUTHORIZED"},{"ticker":"IBM"},{"adjusted":False},{"next_url":"https://example.invalid"}):
+        try:us_report({**dict(status="OK",ticker="AAPL",adjusted=True,results=rows),**patch},"AAPL")
+        except ValueError:continue
+        raise AssertionError("invalid aggregate accepted")
     print("QT_PRICE_REFERENCE_OFFLINE_PASS",flush=True)
 
 if __name__=="__main__":
