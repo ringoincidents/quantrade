@@ -44,13 +44,17 @@ def load_inputs(now):
         if broker is not None and market is not None:break
     return broker,market
 
-def inputs_projection(broker,market):
+def inputs_projection(broker,market,now,*,extension_loader=daily.read_extensions):
     evidence={};outputs={};as_of={}
     if broker is not None:
         s=broker["observation"];evidence["broker"]=broker["sha256"];as_of["broker"]=s["finished_at"]
         p=assess(s,load());p["source_sha256"]=broker["sha256"]
         report=daily.review(datetime.fromisoformat(s["finished_at"]).astimezone(sop.KST).date().isoformat(),
                             broker,p,market,load())
+        day=datetime.fromisoformat(s["finished_at"]).astimezone(sop.KST).date().isoformat()
+        extensions=extension_loader(day,broker,as_of=now)
+        report=daily.extend_departments(report,extensions)
+        for key,x in extensions.items():evidence[key]=x["sha256"]
         outputs=report["departmental_outputs"]
     if market is not None:
         evidence["market"]=market[1];as_of["market_archive"]=datetime.fromtimestamp(market[0]/1e9,timezone.utc).isoformat()
@@ -109,7 +113,7 @@ def run(org,now,*,input_loader=load_inputs):
         # Report is produced separately after the existing 19:55 batch.
         if row["sop"]=="EVENING" and now<sop.local(day,19,55) and now<=end:continue
         if now<=end+timedelta(minutes=5) and not loaded:
-            projection=inputs_projection(*input_loader(now));loaded=True
+            projection=inputs_projection(*input_loader(now),now);loaded=True
         result=evaluate(row,now,projection)
         org.record_sop_attempt(wid,result)
         selected.append(result["state"])
