@@ -15,6 +15,7 @@ import urllib3
 
 from portfolio_projection import ALLOWED, collect, Blocked
 
+READ_RESEARCH={"/api/v1/candles"}
 BASE="https://openapi.tossinvest.com"
 EGRESS_URL="https://api.ipify.org"
 EXPECTED_IP="141.164.41.178"
@@ -80,7 +81,7 @@ class TLSProxyTransport:
     def request(self,method,path,*,headers=None,fields=None):
         if method=="GET" and path=="EGRESS":
             url=EGRESS_URL
-        elif (method=="GET" and path in ALLOWED) or (method=="POST" and path=="/oauth2/token"):
+        elif (method=="GET" and path in ALLOWED|READ_RESEARCH) or (method=="POST" and path=="/oauth2/token"):
             url=BASE+path
         else:
             raise TransportFailure("METHOD_NOT_ALLOWED")
@@ -183,7 +184,7 @@ class BrokerReader:
         self.token=token
 
     def _read(self,path,account=None,params=None):
-        if path not in ALLOWED:
+        if path not in ALLOWED|READ_RESEARCH:
             raise Blocked("METHOD_NOT_ALLOWED")
         if not self.token or self.clock()>=self.expiry:
             self.fatal="TOKEN_EXPIRED"
