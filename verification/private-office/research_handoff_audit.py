@@ -79,6 +79,16 @@ def audit_task(t, report, schedule):
         observed=sum(f.get(key) is not None for f in selected)
         if observed:
             facts={"computed_reference_frames":observed,"metric":key,"finality_verified":False,"strategy_validated":False}
+        if h == "HO-04":
+            counts = {frame: 0 for frame in ("W", "M", "Y")}
+            for row in chart.get("rows", []):
+                daily = row.get("frames", {}).get("daily", {})
+                for frame, summary in daily.get("multiframe", {}).get("frames", {}).items():
+                    counts[frame] += len(summary["periods"])
+            if any(counts.values()):
+                facts.update(observed_period_counts=counts, calendar_verified=False,
+                             corporate_actions_verified=False, finality_verified=False)
+                missing += ["TRADING_SESSION_COVERAGE", "CORPORATE_ACTION_PARITY"]
         missing += {"HO-03":["ORIGINAL_FOUR_METHODS","FINAL_BARS","OOS_BACKTEST"],"HO-04":["FINAL_BARS","ALL_TIMEFRAMES","MA_PARITY","HOLDOUT"],"HO-05":["PIT_UNIVERSE","DELISTINGS","COSTS","OOS_BACKTEST"]}[h]
     elif h=="HO-14" and d.get("PERF",{}).get("facts"):
         x=d["PERF"]["facts"]
