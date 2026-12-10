@@ -59,6 +59,10 @@ def build(report,market_facts):
     # Separate existing-portfolio review, available even when external price
     # history is missing. Exact native security exposure, no FX/NAV mixing.
     held_cases=[]
+    tech=report.get("departmental_outputs",{}).get("TECH",{}).get("facts",{}).get("held_chart_reference",{})
+    charts={("KRX:" if r["currency"]=="KRW" else "US:")+r["symbol"]:r for r in tech.get("rows",[])}
+    extensions=report.get("read_extensions",{})
+    orders=report.get("departmental_outputs",{}).get("EXEC",{}).get("facts",{})
     with localcontext(Context(prec=50)):
         totals={currency:sum((v for k,v in held.items() if k.startswith(venue+":")),Decimal(0))
                 for currency,venue in (("KRW","KRX"),("USD","US"))}
@@ -68,8 +72,19 @@ def build(report,market_facts):
             stages=[]
             stage("DATA","PORT","REFERENCE_ONLY",{"broker_sha256":report["broker_sha256"],"asset":asset,"currency":currency,
                   "observed_security_value":str(value)},["CASH","ACCOUNT_SCOPE_RECONCILIATION"])
+            chart=charts.get(asset,{}).get("frames",{})
+            if chart:
+                # Exact symbol match and hash-bound extension already checked
+                # by the local archive adapter. Never imply finality or a signal.
+                stage("TECH","PORT","REFERENCE_ONLY",{"frames":chart,
+                      "candle_sha256":extensions.get("candles",{}).get("sha256"),
+                      "finality_verified":False},["FINALITY","VALIDATED_STRATEGY","MULTIFRAME_COVERAGE"])
             stage("PORT","RISK","REFERENCE_ONLY",{"native_securities_share":str(share),"baseline":"NO_CHANGE"},["FX_NAV","ALTERNATIVES","COSTS"])
-            stage("RISK","CTR","REFERENCE_ONLY",{"hypothetical_down20_native":str(-value*Decimal(".20"))},["INDEPENDENT_RISK","ACTUAL_DRAWDOWN","LIQUIDITY"])
+            risk={"hypothetical_down20_native":str(-value*Decimal(".20"))}
+            if "orders" in extensions:
+                risk["ordinary_order_scope_reference"]={k:orders.get(k) for k in ("ordinary_open_query_complete","closed_window_query_complete","conditional_orders_verified")}
+                risk["order_sha256"]=extensions["orders"]["sha256"]
+            stage("RISK","CTR","REFERENCE_ONLY",risk,["INDEPENDENT_RISK","ACTUAL_DRAWDOWN","LIQUIDITY","RECONCILED_CASH_AND_CONDITIONAL_ORDERS"])
             stage("CTR","IC","REFERENCE_ONLY",{"mechanical_challenge_flags":["SECURITIES_ONLY_NOT_NAV","NO_VALIDATED_FAIR_VALUE"]},["INDEPENDENT_REVIEW","EXACT_CASE"])
             stage("IC","HQ","BLOCKED",{"disposition":"DEFER_INSUFFICIENT_EVIDENCE"},["INDEPENDENT_ACCEPTANCE","AUTHORIZED_QUORUM"])
             held_cases.append({"asset":asset,"stages":stages,"terminal_sha256":stages[-1]["sha256"]})
@@ -118,3 +133,16 @@ def reconcile_held_coverage(report,c):
         "required":sum(x["owner"]=="TECH" for x in cells),
         "missing":[{"subject":x["subject"],"slot":x["slot"]} for x in cells if x["owner"]=="TECH" and x["state"]!="REFERENCE_ONLY"]}
     return report
+
+def refresh_held_cases(report):
+    """Attach real same-snapshot extensions to existing held cases without
+    losing externally researched sample cases or accepting any handoff."""
+    chain=report["reference_case_chain"]
+    verify(chain)
+    updated=build(report,{})
+    if any(chain[k]!=updated[k] for k in ("broker_sha256","market_sha256","held_count")):
+        raise ValueError("CASE_SOURCE_CHANGED")
+    result={**chain,"held_cases":updated["held_cases"]}
+    verify(result)
+    report["reference_case_chain"]=result
+    return result
