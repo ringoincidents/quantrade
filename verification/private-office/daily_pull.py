@@ -34,6 +34,19 @@ class Verifier:
         return "PASS"
     def verify(self,stamp,nonce,sig):
         return self.check(stamp,nonce,sig)=="PASS"
+def legacy_archive_report(report):
+    """Existing signed v1 archive readers require exact target session.
+    Keep older observations available to the authenticated Office, but do not
+    send them to an older local validator until its release is upgraded.
+    """
+    price=report.get("price_reference")
+    if not price:return report
+    target=price["sessions"]["US"]
+    rows={k:({"state":"VALIDATION_BLOCKED"} if k.startswith("MASSIVE_") and
+        r.get("state")=="OBSERVED_FEATURES" and r.get("last")!=target else r)
+        for k,r in price["rows"].items()}
+    return {**report,"price_reference":{**price,"rows":rows}}
+
 def envelope(report):
     # Strict allowlist; never forward account data, arbitrary prose or workflow contents.
     fund=None
@@ -115,6 +128,14 @@ def selftest():
     try:fetch_ready(k,reader=invalid,sleep=lambda _: (_ for _ in ()).throw(AssertionError("retry")))
     except ValueError as e:assert str(e)=="RESPONSE_AUTH"
     else:raise AssertionError("auth accepted")
+    q={"price_reference":{"sessions":{"US":"2026-12-09"},"rows":{
+        "MASSIVE_AAPL":{"state":"OBSERVED_FEATURES","last":"2026-12-08"},
+        "MASSIVE_IBM":{"state":"OBSERVED_FEATURES","last":"2026-12-09"},
+        "KRX_KOSPI":{"state":"OBSERVED_BREADTH"}}}}
+    x=legacy_archive_report(q)
+    assert x["price_reference"]["rows"]["MASSIVE_AAPL"]=={"state":"VALIDATION_BLOCKED"}
+    assert x["price_reference"]["rows"]["MASSIVE_IBM"]==q["price_reference"]["rows"]["MASSIVE_IBM"]
+    assert q["price_reference"]["rows"]["MASSIVE_AAPL"]["last"]=="2026-12-08"
     print("QT_DAILY_PULL_OFFLINE_PASS",flush=True)
 if __name__=="__main__":
     import sys
