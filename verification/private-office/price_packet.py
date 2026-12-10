@@ -5,6 +5,17 @@ from zoneinfo import ZoneInfo
 KST=ZoneInfo("Asia/Seoul")
 ET=ZoneInfo("America/New_York")
 from quantrade.workbench.session_calendar import price_reference_candidates as candidates
+def allowed_us_last(target,last):
+    # Latest requested session remains the target. Accept only up to two
+    # prior scheduled US sessions as explicitly dated historical references.
+    # Never substitute the target date for the provider's actual last bar.
+    from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED,US_2027_CLOSED
+    t=date.fromisoformat(target);d=date.fromisoformat(last)
+    if not 0<=(t-d).days<=7 or d.weekday()>=5 or d in ANNUAL_US_CLOSED|US_2027_CLOSED:return False
+    if d.year not in (2026,2027) or t.year not in (2026,2027):return False
+    sessions=sum((d+timedelta(days=i)).weekday()<5 and (d+timedelta(days=i)) not in ANNUAL_US_CLOSED|US_2027_CLOSED for i in range(1,(t-d).days+1))
+    return sessions<=2
+
 def start_for(day):return (date.fromisoformat(day)-timedelta(days=364)).isoformat()
 LABELS=("KRX_KOSPI","KRX_KOSDAQ","MASSIVE_AAPL","MASSIVE_IBM","MASSIVE_SPY")
 MACRO=("DGS2","DGS10","DEXKOUS")
@@ -54,7 +65,7 @@ def validate(p,now=None):
             require(type(row["breadth_fraction"]) is float and abs(row["breadth_fraction"]-row["up"]/row["eligible"])<1e-12)
         else:
             require(state=="OBSERVED_FEATURES" and set(row)=={"state","bars","first","last","features"})
-            require(type(row["bars"]) is int and 205<=row["bars"]<=370 and row["last"]==p["sessions"]["US"] and start_for(p["sessions"]["US"])<=row["first"]<p["sessions"]["US"])
+            require(type(row["bars"]) is int and 205<=row["bars"]<=370 and allowed_us_last(p["sessions"]["US"],row["last"]) and start_for(p["sessions"]["US"])<=row["first"]<row["last"])
             f=row["features"];require(isinstance(f,dict) and set(f)==FEATURES and all(type(v) in (int,float) and math.isfinite(v) for v in f.values()))
             require(f["close"]>0 and f["return20"]>-1 and f["return60"]>-1 and f["volatility20"]>=0 and -1<f["drawdown60"]<=0 and f["sma200_slope5"]>-1)
             require(0<=f["rsi14"]<=100 and f["atr14"]>=0 and f["volume_ratio20"]>=0 and f["ma_width"]>=0 and all(f[f"sma{n}"]>0 for n in (5,10,20,60,120,200)))
@@ -88,5 +99,12 @@ def selftest():
     p=pack({"KRX_KOSPI":breadth(q),"KRX_KOSDAQ":breadth(None),
         **{"MASSIVE_"+k:dict(state="OBSERVED_FEATURES",bars=251,first="2025-12-05",last="2026-12-04",features=f.copy()) for k in ("AAPL","IBM","SPY")}},at)
     assert validate(p,at)==p
+    q=copy.deepcopy(p);q["rows"]["MASSIVE_AAPL"]["last"]="2026-12-03"
+    assert validate(q,at)==q
+    for last in ("2026-12-05","2026-12-01","2026-11-27"):
+        q=copy.deepcopy(p);q["rows"]["MASSIVE_AAPL"]["last"]=last
+        try:validate(q,at)
+        except ValueError:continue
+        raise AssertionError("unsupported session accepted")
     print("QT_PRICE_PACKET_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()
