@@ -55,6 +55,9 @@ def envelope(report):
     if fund is not None and "cash_flow_reference" in report:
         from research_link import validate_cash_flow
         fund["cash_flow_reference"]=validate_cash_flow(report["cash_flow_reference"],fund["filing_ref"],fund["period"])
+    if fund is not None and "comparative_reference" in report:
+        from research_link import validate_comparative
+        fund["comparative_reference"]=validate_comparative(report["comparative_reference"],fund["filing_ref"],fund["period"],fund["publication_date_eod"])
     price=report.get("price_reference")
     return {"schema":"QT-DAILY-REFERENCE-TRANSFER-v1","status":"PARTIAL" if fund or price else "UNAVAILABLE",
         "fundamental":fund,"price_reference":price,"decision_authorized":False,"order_authorized":False,
