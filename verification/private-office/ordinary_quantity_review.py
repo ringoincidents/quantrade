@@ -6,7 +6,7 @@ import re
 
 from manual_accounting import CCY, ZERO, fmt
 from ordinary_order_read import OPEN, CLOSED, KST
-from portfolio_projection import number, require
+from portfolio_projection import Blocked, number, require
 
 
 def clock(value):
@@ -29,7 +29,8 @@ def interval_fill(order, opening_start, opening_end, closing_start, closing_end,
     quantity = order["quantity"]
     if quantity is not None:
         quantity = number(Decimal(quantity), nonnegative=True)
-        if filled > quantity or (order["status"] == "FILLED" and quantity != filled):
+        if (filled > quantity or (order["status"] == "FILLED" and quantity != filled) or
+                (order["status"] == "PARTIAL_FILLED" and filled == quantity)):
             return ZERO, "INCONSISTENT_FILL"
     if filled == 0:
         if order["status"] in ("FILLED", "PARTIAL_FILLED") or filled_at is not None:
@@ -81,7 +82,6 @@ def quantity_review(previous, current, movement, packet, as_of):
     if previous is None or packet is None:
         result["reason"] = "OPENING_SNAPSHOT_MISSING" if previous is None else "ORDER_ARCHIVE_MISSING"
         return result
-    from portfolio_projection import Blocked
     try:
         a, b = (clock(previous[k]) for k in ("started_at", "finished_at"))
         c, d = (clock(current[k]) for k in ("started_at", "finished_at"))
@@ -94,7 +94,7 @@ def quantity_review(previous, current, movement, packet, as_of):
                 "INVENTORY_WINDOW_MISMATCH")
         require(packet["closed_window_basis"] == "orderedAt KST" and
                 date.fromisoformat(packet["closed_from"]) <= b.astimezone(KST).date() and
-                c.astimezone(KST).date() <= date.fromisoformat(packet["closed_to"]) <= observed.astimezone(KST).date(),
+                d.astimezone(KST).date() <= date.fromisoformat(packet["closed_to"]) <= observed.astimezone(KST).date(),
                 "ORDER_WINDOW_INCOMPLETE")
         indices = list(range(1, len(current["accounts"])+1))
         require(indices and all(sorted(a["snapshot_account_index"] for a in snap["accounts"]) == indices
@@ -102,7 +102,8 @@ def quantity_review(previous, current, movement, packet, as_of):
         orders, duplicates = unique_orders(packet, indices)
         statuses = Counter()
         issues = defaultdict(set)
-        net = defaultdict(lambda: ZERO)
+        buys = defaultdict(lambda: ZERO)
+        sells = defaultdict(lambda: ZERO)
         with localcontext() as context:
             context.prec = 80
             deltas = {(p["currency"], p["symbol"]): Decimal(p["quantity_change"])
@@ -113,15 +114,22 @@ def quantity_review(previous, current, movement, packet, as_of):
                 qty, reason = interval_fill(row, a, b, c, d, observed)
                 if reason:
                     issues[key].add(reason)
-                if qty:
-                    net[key] += qty
+                if qty > 0:
+                    buys[key] += qty
+                elif qty < 0:
+                    sells[key] -= qty
             positions = []
-            for key in sorted(deltas.keys() | net.keys() | issues.keys()):
-                residual = deltas.get(key, ZERO) - net[key]
-                state = ("BLOCKED_FILL_EVIDENCE" if issues[key] else
-                         "BLOCKED_UNEXPLAINED_QUANTITY" if residual else "OBSERVED_QUANTITY_MATCH")
+            for key in sorted(deltas.keys() | buys.keys() | sells.keys() | issues.keys()):
+                net = buys[key] - sells[key]
+                residual = deltas.get(key, ZERO) - net
+                state = "OBSERVED_QUANTITY_MATCH"
+                if issues[key]:
+                    state = "BLOCKED_FILL_EVIDENCE"
+                elif residual:
+                    state = "BLOCKED_UNEXPLAINED_QUANTITY"
                 positions.append({"currency": key[0], "symbol": key[1], "state": state,
-                                  "quantity_change": fmt(deltas.get(key, ZERO)), "timed_net_fill": fmt(net[key]),
+                                  "quantity_change": fmt(deltas.get(key, ZERO)), "timed_net_fill": fmt(net),
+                                  "buy_fill_quantity": fmt(buys[key]), "sell_fill_quantity": fmt(sells[key]),
                                   "unexplained_quantity": fmt(residual), "blockers": sorted(issues[key])})
     except Blocked as exc:
         result["reason"] = str(exc)

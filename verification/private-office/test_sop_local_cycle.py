@@ -149,6 +149,22 @@ class LocalCycleTest(unittest.TestCase):
             result = daily.read_extensions("2026-01-02",broker,as_of=cutoff.replace(second=1))
             self.assertEqual(result["candles"]["reference"]["rows"], [])
 
+    def test_order_quantity_reference_reaches_departments_and_blocks_without_opening(self):
+        from test_ordinary_quantity_review import snapshot, stamp
+        current = {"observation":snapshot(11,"3","5"), "sha256":"fixture"}
+        previous = {"observation":snapshot(10,"3","5"), "sha256":"opening"}
+        report = {"read_extensions":{}, "departmental_outputs":{r:{"facts":{}} for r in ("EXEC","PERF","RISK")}}
+        as_of = datetime.fromisoformat(stamp(11,"10"))
+        daily.attach_quantity_review(report,None,current,as_of=as_of)
+        for dept in report["departmental_outputs"].values():
+            self.assertEqual(dept["facts"]["quantity_comparison"]["reason"],"OPENING_SNAPSHOT_MISSING")
+        daily.attach_quantity_review(report,previous,current,as_of=as_of)
+        self.assertIsNotNone(report["inventory_movement"])
+        self.assertEqual(report["departmental_outputs"]["PERF"]["facts"]["quantity_comparison"]["reason"],
+                         "ORDER_ARCHIVE_MISSING")
+        with self.assertRaises(ValueError):
+            daily.attach_quantity_review(report,previous,current,as_of=datetime.fromisoformat(stamp(11,"00")))
+
     def test_read_only_extensions_provider_contract(self):
         from held_candles import parse_page,features
         from ordinary_order_read import parse_page as order_page
