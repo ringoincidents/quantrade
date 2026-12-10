@@ -35,14 +35,14 @@ def build(report,market_facts):
             "above_sma200":f.get("above_sma200")})
     eligible.sort(key=lambda r:(-r["relative_spy20_pct"],r["asset"]))
     # Research priority only, not expected return or advice. Keep all sample rows.
+    def stage(owner,receiver,state,facts,missing):
+        node={"owner":owner,"receiver":receiver,"state":state,"facts":facts,"missing":missing,
+              "predecessor_sha256":stages[-1]["sha256"] if stages else None,
+              "independent_review":False,"handoff_accepted":False,"decision_authorized":False,"order_authorized":False}
+        stages.append({**node,"sha256":digest(node)})
     cases=[]
     for row in eligible:
         stages=[]
-        def stage(owner,receiver,state,facts,missing):
-            node={"owner":owner,"receiver":receiver,"state":state,"facts":facts,"missing":missing,
-                  "predecessor_sha256":stages[-1]["sha256"] if stages else None,
-                  "independent_review":False,"handoff_accepted":False,"decision_authorized":False,"order_authorized":False}
-            stages.append({**node,"sha256":digest(node)})
         stage("DATA","TECH","REFERENCE_ONLY",{"session":session,"market_sha256":report["market_sha256"]},["CLOSE_PARITY","FULL_UNIVERSE"])
         stage("TECH","STR","REFERENCE_ONLY",row,["POINT_IN_TIME_UNIVERSE","VALIDATED_STRATEGY","SECTOR_FLOWS"])
         stage("STR","FUND","REFERENCE_ONLY",{"research_priority":"RELATIVE_STRENGTH_SAMPLE_ONLY"},["OOS_NET_PERFORMANCE"])
