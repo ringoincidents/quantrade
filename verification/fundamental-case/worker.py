@@ -2,7 +2,7 @@
 import json,os,socket,threading
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-from case_pilot import Transport,analyze,KEYS,DartFundamentalObservationProvider,DartProviderConfig,FundamentalQuery
+from case_pilot import Transport,analyze,KEYS,CASH_KEYS,DartFundamentalObservationProvider,DartProviderConfig,FundamentalQuery
 from research_link import Verifier,PATH,PORT,mac,response_message,validate
 from work_lifecycle import Lifecycle
 
@@ -49,7 +49,7 @@ class Work:
             if not key:raise ValueError("MISSING_KEY")
             now=datetime.now(timezone.utc)
             p=DartFundamentalObservationProvider(api_key=key,transport=t,config=DartProviderConfig(statement_scope="CFS",allow_ofs_fallback=False,max_list_pages=4,report_codes=("11011",)),now=lambda:now,corp_code_overrides={"005930":"00126380"})
-            r=analyze(p.query(FundamentalQuery(asset_id="KRX:005930",as_of=now.isoformat(),metric_keys=tuple(KEYS.values()),fiscal_period_end_from="2025-12-31",fiscal_period_end_to="2025-12-31")).observations)
+            r=analyze(p.query(FundamentalQuery(asset_id="KRX:005930",as_of=now.isoformat(),metric_keys=tuple(KEYS.values())+tuple(CASH_KEYS.values()),fiscal_period_end_from="2025-12-31",fiscal_period_end_to="2025-12-31")).observations)
             r["observed_at"]=datetime.now(timezone.utc).isoformat()
             validate(r)
         except Exception:
