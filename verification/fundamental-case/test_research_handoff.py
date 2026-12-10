@@ -53,6 +53,18 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"COMPARATIVE_IDENTITY"):validate(r)
         c["available_at"]=r["publication_date_eod"];c["historical_pit_verified"]=True
         with self.assertRaisesRegex(ValueError,"COMPARATIVE_AUTHORITY"):validate(r)
+    def test_inventory_reference_validation(self):
+        from research_link import validate_comparative
+        r=fixture()
+        c={"basis":"CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"prior_period":"2024-12-31","available_at":r["publication_date_eod"],"metrics":{"revenue":"125.000","operating_income":"10.000","net_income":"-5.000"},"historical_pit_verified":False,"industry_cycle_verified":False,"valuation_authorized":False,"inventory_metrics":{"current_year_end":"20.000","prior_year_end":"25.000"}}
+        r["comparative_reference"]=c
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        self.assertEqual(fetch(KEY,connection_factory=self.conn)["comparative_reference"],c)
+        c["inventory_metrics"]["current_year_end"]="301.000"
+        with self.assertRaisesRegex(ValueError,"INVENTORY_ASSETS"):validate(r)
+        c["inventory_metrics"]["current_year_end"]="-1.000"
+        with self.assertRaisesRegex(ValueError,"INVENTORY_NUMBER"):validate(r)
     def test_wrong_key(self):
         self.assertEqual(fetch("b"*64,connection_factory=self.conn)["state"],"WORKER_PENDING_OR_REJECTED")
     def test_unsigned(self):
