@@ -104,13 +104,20 @@ def assessment(r, *, held_issuers=None):
             add("ISSUER","KRX:005930",["cash_flow"],"DART same annual filing CFO and tangible capex only; not full FCF or owner earnings")
         if "comparative_reference" in r:
             from research_link import validate_comparative
-            c=validate_comparative(r["comparative_reference"],r["filing_ref"],r["period"],r["publication_date_eod"])
+            c=validate_comparative(r["comparative_reference"],r["filing_ref"],r["period"],r["publication_date_eod"],current_assets=m["assets"])
             prior={k:Decimal(v) for k,v in c["metrics"].items()}
             def growth(k):return str(((m[k]/prior[k]-1)*100).quantize(Decimal(".01"))) if prior[k]>0 else None
             def transition(k):return "LOSS_TO_PROFIT" if prior[k]<0<m[k] else "PROFIT_TO_LOSS" if m[k]<0<prior[k] else "NO_SIGN_CROSSING"
             margin_now=m["operating_income"]/m["revenue"]*100
             margin_prior=prior["operating_income"]/prior["revenue"]*100
             facts["KRX:005930"]["operating_cycle_inputs"]={**c,"revenue_growth_pct":growth("revenue"),"operating_income_growth_pct":growth("operating_income"),"net_income_growth_pct":growth("net_income"),"operating_margin_change_pp":str((margin_now-margin_prior).quantize(Decimal(".01"))),"operating_income_transition":transition("operating_income"),"net_income_transition":transition("net_income"),"cycle_state":"INSUFFICIENT_HISTORY","sector_cycle":None,"growth_revisions_verified":False}
+            if "inventory_metrics" in c:
+                inv={k:Decimal(v) for k,v in c["inventory_metrics"].items()}
+                current,previous=inv["current_year_end"],inv["prior_year_end"]
+                inv_growth=(current/previous-1)*100 if previous>0 else None
+                sales_growth=(m["revenue"]/prior["revenue"]-1)*100
+                def pct(x):return str(x.quantize(Decimal(".01"))) if x is not None else None
+                facts["KRX:005930"]["operating_cycle_inputs"]["inventory_diagnostics"]={"inventory_growth_pct":pct(inv_growth),"inventory_minus_sales_growth_pp":pct(inv_growth-sales_growth) if inv_growth is not None else None,"year_end_inventory_to_annual_revenue_pct":pct(current/m["revenue"]*100),"prior_year_end_inventory_to_annual_revenue_pct":pct(previous/prior["revenue"]*100),"inventory_days":None,"sector_inventory_verified":False,"cycle_turning_point":None}
         if quote:facts["KRX:005930"].update({"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]})
         if r.get("publication_date_eod") and r.get("filing_ref"):
             facts["KRX:005930"]["valuation_reference"]=valuation_inputs(r,quote,sessions.get("KRX"))
@@ -197,5 +204,12 @@ def selftest():
     assert valuation_inputs(fund,q,"2026-03-10")["rows"]==[]
     assert valuation_inputs(fund,{**q,"asset_id":"KRX:000660"},"2026-12-04")["rows"]==[]
     assert valuation_inputs(fund,None,None)["rows"]==[]
+    fund["comparative_reference"]["inventory_metrics"]={"current_year_end":"20.000","prior_year_end":"25.000"}
+    d=assessment(fund)["facts"]["KRX:005930"]["operating_cycle_inputs"]["inventory_diagnostics"]
+    assert d["inventory_growth_pct"]=="-20.00" and d["inventory_minus_sales_growth_pp"]=="-40.00"
+    assert d["year_end_inventory_to_annual_revenue_pct"]=="13.33" and d["prior_year_end_inventory_to_annual_revenue_pct"]=="20.00"
+    assert d["inventory_days"] is None and d["cycle_turning_point"] is None
+    fund["comparative_reference"]["inventory_metrics"]["prior_year_end"]="0.000"
+    assert assessment(fund)["facts"]["KRX:005930"]["operating_cycle_inputs"]["inventory_diagnostics"]["inventory_growth_pct"] is None
     print("QT_REFERENCE_ASSESSMENT_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()
