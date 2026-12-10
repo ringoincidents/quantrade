@@ -53,6 +53,30 @@ class HandoffTests(unittest.TestCase):
         flat=[{**b,"open":"100","close":"100","high":"100","low":"100"} for b in bars]
         self.assertIsNone(research_features(flat)["bollinger_percent_b"])
         self.assertIsNone(research_features(bars[:10])["ma25_deviation"])
+    def test_candle_partial_page_preserved_and_safe_failure(self):
+        from held_candles import collect
+        from portfolio_projection import Blocked
+        from datetime import datetime,timezone
+        now=datetime(2026,12,10,10,35,tzinfo=timezone.utc)
+        class Reader:
+            deadline=100
+            def __init__(self):self.calls=0
+            def clock(self):return 0
+            def _read(self,path,params):
+                self.calls+=1
+                if self.calls==2:raise Blocked("BROKER_HTTP_429")
+                return {"candles":[{"timestamp":"2026-12-09T00:00:00+00:00","currency":"USD","openPrice":"100","highPrice":"101","lowPrice":"99","closePrice":"100","volume":"100"}],"nextBefore":"2026-12-09T00:00:00+00:00"}
+        reader=Reader()
+        snap={"accounts":[{"holdings":[{"currency":"USD","symbol":"A","quantity":"1"},{"currency":"USD","symbol":"B","quantity":"1"}]}]}
+        p=collect(reader,snap,now=now,sleep=lambda _:None)
+        self.assertEqual(p["calls"],2)
+        self.assertEqual(p["collection_stop_reason"],"BROKER_HTTP_429")
+        self.assertEqual(p["rows"][0]["state"],"PARTIAL_ERROR")
+        self.assertEqual(len(p["rows"][0]["daily"]),1)
+        self.assertEqual(p["rows"][1]["state"],"NOT_COLLECTED")
+        self.assertFalse(p["order_authorized"])
+        from held_candles import failure_code
+        self.assertEqual(failure_code(Blocked("private response text")),"CANDLE_UNCLASSIFIED_FAILURE")
     def test_daily_bnf_not_minute(self):
         d={"departmental_outputs":{"TECH":{"facts":{"held_chart_reference":{"rows":[{"frames":{"minute":{"research_features":{"ma25_deviation":.2,"bollinger_percent_b":.3}}}}]}}}}}
         self.assertEqual(a.audit_task(self.tasks["HO-05"],d,None)["state"],"BLOCKED")
