@@ -29,6 +29,19 @@ class Tests(unittest.TestCase):
         self.assertFalse(r["trade_authority"])
         self.assertEqual(r["workflow"]["state"],"REVIEW_BLOCKED")
         self.assertFalse(r["workflow"]["approved"])
+    def test_optional_cash_flow_signed(self):
+        r=fixture()
+        cash={"basis":"CFS_ANNUAL_EXACT_CFO_PPE_ONLY","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"metrics":{"operating_cash_flow":"50.000","ppe_cash_purchase":"20.000"},"full_fcf_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
+        r["cash_flow_reference"]=cash
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        out=fetch(KEY,connection_factory=self.conn)
+        self.assertEqual(out["cash_flow_reference"],cash)
+        r["cash_flow_reference"]["filing_ref"]="20260310002821"
+        with self.assertRaisesRegex(ValueError,"CASH_FLOW_IDENTITY"):validate(r)
+        r["cash_flow_reference"]["filing_ref"]=r["filing_ref"]
+        r["cash_flow_reference"]["valuation_authorized"]=True
+        with self.assertRaisesRegex(ValueError,"CASH_FLOW_AUTHORITY"):validate(r)
     def test_wrong_key(self):
         self.assertEqual(fetch("b"*64,connection_factory=self.conn)["state"],"WORKER_PENDING_OR_REJECTED")
     def test_unsigned(self):
