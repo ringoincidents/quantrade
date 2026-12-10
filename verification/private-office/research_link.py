@@ -44,15 +44,21 @@ def validate_cash_flow(cash,filing_ref,period):
     if Decimal(m["ppe_cash_purchase"])<0:raise ValueError("CASH_FLOW_SIGN")
     return {**cash,"metrics":dict(m)}
 
-def validate_comparative(c,filing_ref,period,published):
+def validate_comparative(c,filing_ref,period,published,*,current_assets=None):
     fields={"basis","metric_unit","filing_ref","period","prior_period","available_at","metrics","historical_pit_verified","industry_cycle_verified","valuation_authorized"}
-    if not isinstance(c,dict) or set(c)!=fields:raise ValueError("COMPARATIVE_SCHEMA")
+    if not isinstance(c,dict) or set(c) not in (fields,fields|{"inventory_metrics"}):raise ValueError("COMPARATIVE_SCHEMA")
     if (c["basis"],c["metric_unit"],c["filing_ref"],c["period"],c["prior_period"],c["available_at"])!=("CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","KRW_TRILLION",filing_ref,period,"2024-12-31",published) or period!="2025-12-31":raise ValueError("COMPARATIVE_IDENTITY")
     if any(c[k] is not False for k in ("historical_pit_verified","industry_cycle_verified","valuation_authorized")):raise ValueError("COMPARATIVE_AUTHORITY")
     m=c["metrics"]
     if not isinstance(m,dict) or set(m)!={"revenue","operating_income","net_income"} or any(not isinstance(v,str) or not re.fullmatch(r"-?[0-9]{1,12}\.[0-9]{3}",v) for v in m.values()):raise ValueError("COMPARATIVE_NUMBER")
     if Decimal(m["revenue"])<=0:raise ValueError("COMPARATIVE_REVENUE")
-    return {**c,"metrics":dict(m)}
+    result={**c,"metrics":dict(m)}
+    if "inventory_metrics" in c:
+        inv=c["inventory_metrics"]
+        if not isinstance(inv,dict) or set(inv)!={"current_year_end","prior_year_end"} or any(not isinstance(v,str) or not re.fullmatch(r"[0-9]{1,12}\.[0-9]{3}",v) for v in inv.values()):raise ValueError("INVENTORY_NUMBER")
+        if current_assets is None or Decimal(inv["current_year_end"])>Decimal(current_assets):raise ValueError("INVENTORY_ASSETS")
+        result["inventory_metrics"]=dict(inv)
+    return result
 
 def validate(obj,clock=time.time):
     if not isinstance(obj,dict) or obj.get("state")!="REPORT_READY":raise ValueError("REPORT_NOT_READY")
@@ -77,7 +83,7 @@ def validate(obj,clock=time.time):
     expected={"operating_margin_pct":m["operating_income"]/m["revenue"]*100,"net_margin_pct":m["net_income"]/m["revenue"]*100,"liabilities_to_equity_pct":m["liabilities"]/m["equity"]*100}
     if any(abs(Decimal(clean["ratios"][k])-v)>Decimal("0.02") for k,v in expected.items()):raise ValueError("RATIO")
     if "cash_flow_reference" in obj:clean["cash_flow_reference"]=validate_cash_flow(obj["cash_flow_reference"],clean["filing_ref"],clean["period"])
-    if "comparative_reference" in obj:clean["comparative_reference"]=validate_comparative(obj["comparative_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"])
+    if "comparative_reference" in obj:clean["comparative_reference"]=validate_comparative(obj["comparative_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"],current_assets=clean["metrics"]["assets"])
     clean["handoff"]="AUTHENTICATED_INTERNAL_REPORT"
     clean["durable_storage"]=False
     clean["raw_retained"]=False
