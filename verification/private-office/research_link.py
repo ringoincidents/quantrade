@@ -34,6 +34,16 @@ class Verifier:
             self.used[nonce]=int(stamp)+SKEW
         return True
 
+def validate_cash_flow(cash,filing_ref,period):
+    expected={"basis","metric_unit","filing_ref","period","metrics","full_fcf_verified","owner_cash_flow_verified","valuation_authorized"}
+    if not isinstance(cash,dict) or set(cash)!=expected:raise ValueError("CASH_FLOW_SCHEMA")
+    if (cash["basis"],cash["metric_unit"],cash["filing_ref"],cash["period"])!=("CFS_ANNUAL_EXACT_CFO_PPE_ONLY","KRW_TRILLION",filing_ref,period):raise ValueError("CASH_FLOW_IDENTITY")
+    if any(cash[k] is not False for k in ("full_fcf_verified","owner_cash_flow_verified","valuation_authorized")):raise ValueError("CASH_FLOW_AUTHORITY")
+    m=cash["metrics"]
+    if not isinstance(m,dict) or set(m)!={"operating_cash_flow","ppe_cash_purchase"} or any(not isinstance(v,str) or not re.fullmatch(r"-?[0-9]{1,12}\.[0-9]{3}",v) for v in m.values()):raise ValueError("CASH_FLOW_NUMBER")
+    if Decimal(m["ppe_cash_purchase"])<0:raise ValueError("CASH_FLOW_SIGN")
+    return {**cash,"metrics":dict(m)}
+
 def validate(obj,clock=time.time):
     if not isinstance(obj,dict) or obj.get("state")!="REPORT_READY":raise ValueError("REPORT_NOT_READY")
     if obj.get("asset_id")!="KRX:005930" or obj.get("period")!="2025-12-31" or obj.get("metric_unit")!="KRW_TRILLION":raise ValueError("IDENTITY")
@@ -56,6 +66,7 @@ def validate(obj,clock=time.time):
     # Rounded source amounts: verify reported ratios to bounded display tolerance.
     expected={"operating_margin_pct":m["operating_income"]/m["revenue"]*100,"net_margin_pct":m["net_income"]/m["revenue"]*100,"liabilities_to_equity_pct":m["liabilities"]/m["equity"]*100}
     if any(abs(Decimal(clean["ratios"][k])-v)>Decimal("0.02") for k,v in expected.items()):raise ValueError("RATIO")
+    if "cash_flow_reference" in obj:clean["cash_flow_reference"]=validate_cash_flow(obj["cash_flow_reference"],clean["filing_ref"],clean["period"])
     clean["handoff"]="AUTHENTICATED_INTERNAL_REPORT"
     clean["durable_storage"]=False
     clean["raw_retained"]=False
