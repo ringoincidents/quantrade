@@ -90,3 +90,31 @@ def verify(chain):
             prev=node["sha256"]
         if prev!=case["terminal_sha256"]:raise ValueError("CHAIN_TERMINAL")
     return True
+
+def reconcile_held_coverage(report,c):
+    tech=report['departmental_outputs']['TECH']
+    # Reconcile observed reference cells to the exact held universe.
+    # Do not promote any to VERIFIED or count incomplete minute sessions.
+    by={("KRX:" if r["currency"]=="KRW" else "US:")+r["symbol"]:r for r in c["rows"]}
+    cells=report["coverage_cells"]
+    for cell in cells:
+        if cell["scope"]!="ISSUER" or cell["state"]!="BLOCKED":continue
+        frames=by.get(cell["subject"],{}).get("frames",{})
+        d=frames.get("daily",{});m=frames.get("minute",{})
+        r=d.get("research_features") or {}
+        slot=cell["slot"]
+        valid=(slot=="chart_daily" and bool(d.get("bars")) or
+               slot=="chart_minute" and bool(m.get("bars")) or
+               slot=="ma_geometry" and r.get("ma_width") is not None or
+               slot=="momentum" and d.get("rsi14") is not None or
+               slot=="volume_liquidity" and d.get("volume_ratio20") is not None)
+        if valid:
+            cell["state"]="REFERENCE_ONLY"
+            cell["source"]="Toss held provider observation; finality, completeness and parity pending"
+    report["coverage"]["reference_cells"]=sum(x["state"]=="REFERENCE_ONLY" for x in cells)
+    for owner,entry in report["department_preflight"].items():
+        entry["reference_cells"]=sum(x["owner"]==owner and x["state"]=="REFERENCE_ONLY" for x in cells)
+    tech["facts"]["coverage"]={"reference":sum(x["owner"]=="TECH" and x["state"]=="REFERENCE_ONLY" for x in cells),
+        "required":sum(x["owner"]=="TECH" for x in cells),
+        "missing":[{"subject":x["subject"],"slot":x["slot"]} for x in cells if x["owner"]=="TECH" and x["state"]!="REFERENCE_ONLY"]}
+    return report
