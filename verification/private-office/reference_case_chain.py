@@ -4,7 +4,7 @@ Consumes the existing hash-checked daily archive inputs. All detailed outputs
 stay in the private report. This is not a new work queue, strategy activation,
 recommendation, capital allocation or a synthetic vote.
 """
-from decimal import Decimal
+from decimal import Decimal,localcontext,Context
 import hashlib,json,math
 
 def digest(obj):
@@ -56,14 +56,32 @@ def build(report,market_facts):
         stage("RISK","IC","BLOCKED",{},["EXACT_PLAN","INDEPENDENT_RISK","ACTUAL_NAV_DRAWDOWN"])
         stage("IC","HQ","BLOCKED",{"disposition":"DEFER_INSUFFICIENT_EVIDENCE"},["INDEPENDENT_ACCEPTANCE","AUTHORIZED_QUORUM"])
         cases.append({"asset":row["asset"],"stages":stages,"terminal_sha256":stages[-1]["sha256"]})
+    # Separate existing-portfolio review, available even when external price
+    # history is missing. Exact native security exposure, no FX/NAV mixing.
+    held_cases=[]
+    with localcontext(Context(prec=50)):
+        totals={currency:sum((v for k,v in held.items() if k.startswith(venue+":")),Decimal(0))
+                for currency,venue in (("KRW","KRX"),("USD","US"))}
+        for asset,value in sorted(held.items()):
+            currency="KRW" if asset.startswith("KRX:") else "USD"
+            share=value/totals[currency]
+            stages=[]
+            stage("DATA","PORT","REFERENCE_ONLY",{"broker_sha256":report["broker_sha256"],"asset":asset,"currency":currency,
+                  "observed_security_value":str(value)},["CASH","ACCOUNT_SCOPE_RECONCILIATION"])
+            stage("PORT","RISK","REFERENCE_ONLY",{"native_securities_share":str(share),"baseline":"NO_CHANGE"},["FX_NAV","ALTERNATIVES","COSTS"])
+            stage("RISK","CTR","REFERENCE_ONLY",{"hypothetical_down20_native":str(-value*Decimal(".20"))},["INDEPENDENT_RISK","ACTUAL_DRAWDOWN","LIQUIDITY"])
+            stage("CTR","IC","REFERENCE_ONLY",{"mechanical_challenge_flags":["SECURITIES_ONLY_NOT_NAV","NO_VALIDATED_FAIR_VALUE"]},["INDEPENDENT_REVIEW","EXACT_CASE"])
+            stage("IC","HQ","BLOCKED",{"disposition":"DEFER_INSUFFICIENT_EVIDENCE"},["INDEPENDENT_ACCEPTANCE","AUTHORIZED_QUORUM"])
+            held_cases.append({"asset":asset,"stages":stages,"terminal_sha256":stages[-1]["sha256"]})
     return {"schema":"QT-REFERENCE-CASE-CHAIN-v1","broker_sha256":report["broker_sha256"],"market_sha256":report["market_sha256"],
-        "scope":"DATED_US_PROVIDER_SAMPLE_NOT_FULL_UNIVERSE","sample_count":len(eligible),"held_count":len(held),"cases":cases,
+        "scope":"DATED_US_PROVIDER_SAMPLE_NOT_FULL_UNIVERSE","sample_count":len(eligible),"held_count":len(held),"cases":cases,"held_cases":held_cases,
         "independent_acceptance_count":0,"decision_authorized":False,"order_authorized":False}
 
 def verify(chain):
     if chain["decision_authorized"] is not False or chain["order_authorized"] is not False or chain["independent_acceptance_count"]!=0:
         raise ValueError("CHAIN_AUTHORITY")
-    for case in chain["cases"]:
+    if chain["sample_count"]!=len(chain["cases"]) or chain["held_count"]!=len(chain["held_cases"]):raise ValueError("CHAIN_SCOPE")
+    for case in chain["cases"]+chain["held_cases"]:
         prev=None
         for node in case["stages"]:
             raw={k:v for k,v in node.items() if k!="sha256"}
