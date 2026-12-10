@@ -85,6 +85,8 @@ def comparative_reference(transport,report):
     if payload.get("status")!="000" or not isinstance(rows,list):return None
     keys={"revenue":"ifrs-full_Revenue","operating_income":"dart_OperatingIncomeLoss","net_income":"ifrs-full_ProfitLoss"}
     out={}
+    fiscal_ordinals=None
+    inventory=None
     def amount(raw):
         if not isinstance(raw,str):raise ValueError("COMPARATIVE_AMOUNT")
         text=raw.strip()
@@ -108,16 +110,35 @@ def comparative_reference(transport,report):
                 a=re.fullmatch(r"제\s*(\d{1,4})\s*기",current_label.strip())
                 b=re.fullmatch(r"제\s*(\d{1,4})\s*기",prior_label.strip())
                 if not a or not b or int(a[1])!=int(b[1])+1:return None
+                ordinals=(int(a[1]),int(b[1]))
+                if fiscal_ordinals is not None and ordinals!=fiscal_ordinals:return None
+                fiscal_ordinals=ordinals
                 current=amount(r.get("thstrm_amount"));prior=amount(r.get("frmtrm_amount"))
                 unit=Decimal(10**12)
                 if abs(current/unit-Decimal(report["metrics"][name]))>Decimal(".0005"):return None
                 out[name]=str((prior/unit).quantize(Decimal(".001")))
             if Decimal(out["revenue"])<=0:return None
+            # Optional exact consolidated inventory row from the same accepted filing.
+            # Missing/ambiguous inventory must not erase the existing earnings comparison.
+            try:
+                inv=[r for r in rows if isinstance(r,dict) and r.get("account_id")=="ifrs-full_Inventories" and r.get("sj_div")=="BS" and str(r.get("account_detail","")).strip() in ("","-")]
+                if len(inv)==1:
+                    r=inv[0]
+                    a=re.fullmatch(r"제\\s*(\\d{1,4})\\s*기(?:말)?",str(r.get("thstrm_nm","")).strip())
+                    b=re.fullmatch(r"제\\s*(\\d{1,4})\\s*기(?:말)?",str(r.get("frmtrm_nm","")).strip())
+                    identity=(r.get("rcept_no")==report["filing_ref"] and r.get("currency")=="KRW" and str(r.get("bsns_year","2025"))=="2025" and str(r.get("reprt_code","11011"))=="11011" and r.get("fs_div","CFS")=="CFS")
+                    if identity and a and b and (int(a[1]),int(b[1]))==fiscal_ordinals:
+                        current=amount(r.get("thstrm_amount"))/unit;prior=amount(r.get("frmtrm_amount"))/unit
+                        if 0<=current<=Decimal(report["metrics"]["assets"])+Decimal(".0005") and prior>=0:
+                            inventory={"current_year_end":str(current.quantize(Decimal(".001"))),"prior_year_end":str(prior.quantize(Decimal(".001")))}
+            except (ValueError,ArithmeticError,KeyError,TypeError):pass
     except (ValueError,ArithmeticError,KeyError,TypeError):return None
-    return {"basis":"CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","metric_unit":"KRW_TRILLION",
+    result={"basis":"CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","metric_unit":"KRW_TRILLION",
         "filing_ref":report["filing_ref"],"period":report["period"],"prior_period":"2024-12-31",
         "available_at":report["publication_date_eod"],"metrics":out,"historical_pit_verified":False,
         "industry_cycle_verified":False,"valuation_authorized":False}
+    if inventory is not None:result["inventory_metrics"]=inventory
+    return result
 
 def query_report(provider,transport,now):
     base=dict(asset_id="KRX:005930",as_of=now.isoformat(),
@@ -217,6 +238,23 @@ class Tests(unittest.TestCase):
         self.assertIsNone(comparative_reference(transport,report))
         rows[0]["frmtrm_nm"]="제 56 기";rows[0]["thstrm_amount"]="1"
         self.assertIsNone(comparative_reference(transport,report))
+    def test_inventory_comparative_exact_receipt_and_optional(self):
+        report=analyze(self.fixture());t=Transport()
+        keys=tuple(sorted({"corp_code":"00126380","bsns_year":"2025","reprt_code":"11011","fs_div":"CFS"}.items()))
+        rows=[dict(account_id=k,sj_div="IS",account_detail="-",rcept_no=report["filing_ref"],currency="KRW",
+            thstrm_nm="제 57 기",frmtrm_nm="제 56 기",thstrm_amount=str(c*10**12),frmtrm_amount=str(p*10**12))
+            for k,c,p in zip(("ifrs-full_Revenue","dart_OperatingIncomeLoss","ifrs-full_ProfitLoss"),(150,30,15),(125,10,-5))]
+        inv={**rows[0],"account_id":"ifrs-full_Inventories","sj_div":"BS","thstrm_nm":"제 57 기말","frmtrm_nm":"제 56 기말","thstrm_amount":"20000000000000","frmtrm_amount":"25000000000000"}
+        rows.append(inv)
+        t.cache[("fnlttSinglAcntAll.json",keys)]={"status":"000","list":rows}
+        self.assertEqual(comparative_reference(t,report)["inventory_metrics"],{"current_year_end":"20.000","prior_year_end":"25.000"})
+        self.assertEqual(t.calls,0)
+        inv["rcept_no"]="20260301000002"
+        self.assertNotIn("inventory_metrics",comparative_reference(t,report))
+        inv["rcept_no"]=report["filing_ref"];inv["thstrm_amount"]="301000000000000"
+        self.assertNotIn("inventory_metrics",comparative_reference(t,report))
+        inv["thstrm_amount"]="20000000000000";rows.append(dict(inv))
+        self.assertNotIn("inventory_metrics",comparative_reference(t,report))
     def test_missing(self):self.assertEqual(analyze(self.fixture()[:-1])["state"],"BLOCKED_METRIC")
     def test_duplicate(self):
         r=self.fixture()
