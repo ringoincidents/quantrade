@@ -1,0 +1,46 @@
+import unittest
+from copy import deepcopy
+from reference_case_chain import build,verify
+
+class ReferenceCaseChainTests(unittest.TestCase):
+    def setup_inputs(self):
+        report={"positions":[{"currency":"USD","symbol":"A","value":"100"}],"broker_sha256":"a"*64,"market_sha256":"b"*64,"decision_authorized":False,"order_authorized":False}
+        fact={"session":"2026-12-08","relative_spy20_pct":3,"relative_spy60_pct":-2,"rsi14":75,"annualized_volatility20_pct":30,"distance_from_60bar_peak_pct":-12,"above_sma200":False}
+        facts={"MARKET:US":{"spy_session":"2026-12-08"},"US:A":fact,"US:B":{**fact,"relative_spy20_pct":1},"US:C":{**fact,"session":"2026-12-07"}}
+        return report,facts
+    def test_full_reference_path(self):
+        r,f=self.setup_inputs()
+        c=build(r,f)
+        self.assertTrue(verify(c))
+        self.assertEqual(c["sample_count"],2)
+        a=c["cases"][0]
+        self.assertEqual(a["asset"],"US:A")
+        self.assertEqual(len(a["stages"]),8)
+        self.assertEqual(a["stages"][4]["facts"]["mechanical_challenge_flags"],["NEGATIVE_60BAR_RELATIVE_RETURN","BELOW_SMA200","RSI_GE_70"])
+        self.assertEqual(a["stages"][-1]["facts"]["disposition"],"DEFER_INSUFFICIENT_EVIDENCE")
+        self.assertEqual(c["independent_acceptance_count"],0)
+        self.assertEqual(c,build(r,f))
+    def test_digest_tamper_and_authority(self):
+        r,f=self.setup_inputs();c=build(r,f)
+        c["cases"][0]["stages"][1]["facts"]["relative_spy20_pct"]=200
+        with self.assertRaises(ValueError):verify(c)
+        r["order_authorized"]=True
+        with self.assertRaises(ValueError):build(r,f)
+    def test_missing_data_is_not_zero_or_candidate(self):
+        r,f=self.setup_inputs()
+        f["US:A"]["relative_spy20_pct"]=None
+        self.assertEqual(build(r,f)["sample_count"],1)
+        self.assertEqual(build(r,{})["sample_count"],0)
+    def test_held_reference_coverage(self):
+        from broker_daily_work import extend_departments
+        cells=[{"scope":"ISSUER","subject":"US:A","slot":k,"owner":"TECH","state":"BLOCKED","source":None} for k in ("chart_daily","chart_weekly","ma_geometry","momentum","volume_liquidity")]
+        cells.append({"scope":"ISSUER","subject":"US:B","slot":"chart_daily","owner":"TECH","state":"BLOCKED","source":None})
+        report={"coverage_cells":cells,"coverage":{"reference_cells":0,"verified_daily_cells":0},"department_preflight":{"TECH":{"reference_cells":0}},"departmental_outputs":{"TECH":{"facts":{},"state":"BLOCKED"}}}
+        c={"rows":[{"currency":"USD","symbol":"A","frames":{"daily":{"bars":250,"rsi14":55,"volume_ratio20":1.2,"research_features":{"ma_width":.1}}}}]}
+        result=extend_departments(report,{"candles":{"reference":c}})
+        self.assertEqual(result["coverage"]["reference_cells"],4)
+        self.assertEqual(result["coverage"]["verified_daily_cells"],0)
+        self.assertEqual(result["department_preflight"]["TECH"]["reference_cells"],4)
+        self.assertEqual([x["slot"] for x in cells if x["state"]=="BLOCKED"],["chart_weekly","chart_daily"])
+
+if __name__=="__main__":unittest.main()
