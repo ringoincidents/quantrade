@@ -155,3 +155,10 @@ jobs:
           python-version: '3.12'
       - name: Run isolated handoff and existing office public offline regression
         run: python scripts/qt_release_offline.py office-public
+      - name: Verify dated price packet and matched-session reference contracts
+        env:
+          PYTHONPATH: .:verification/private-office:research/market_data_vault:research/qt_mri
+        run: |
+          python verification/private-office/price_packet.py
+          python verification/fundamental-case/price_reference.py --test
+          python verification/private-office/reference_assessment.py
