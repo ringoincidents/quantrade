@@ -133,6 +133,8 @@ def extend_departments(report,extensions):
         departments["PERF"]["facts"]["closed_order_reference"]={"window_complete":p["closed_window_complete"],
           "basis":p["closed_window_basis"],"realized_pnl":None}
     report["read_extensions"]=extensions
+    from reference_case_chain import refresh_held_cases
+    refresh_held_cases(report)
     return report
 
 def attach_sop_readback(organization,archive,now):
