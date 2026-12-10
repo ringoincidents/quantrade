@@ -4,6 +4,55 @@ from daily_routing import owner_map, REQUIREMENTS, DENIED
 from quantrade.capabilities.research_preflight import DependencyCheck, ResearchPreflightInput, evaluate_research_preflight
 from datetime import datetime, timezone
 
+def valuation_inputs(report,quote,quote_session):
+    """Reverse DCF research hurdle, not an estimate of observed cash flow or value.
+    Reuse the canonical DCF arithmetic on one unit of hypothetical cash flow.
+    No probability forecast, capital authority, or safety-margin recommendation.
+    """
+    from dataclasses import asdict
+    from datetime import date
+    from zoneinfo import ZoneInfo
+    from quantrade.capabilities.cash_flow_valuation import CashFlowDCFInput,CashFlowDCFScenario,evaluate_cash_flow_dcf
+    from quantrade.capabilities.valuation_method_applicability import DomainCheck,ValuationMethodApplicabilityInput,evaluate_method_applicability
+    import math,re
+    if report.get("asset_id")!="KRX:005930" or report.get("state")!="REPORT_READY":raise ValueError("VALUATION_SCOPE")
+    receipt=report.get("filing_ref")
+    if not isinstance(receipt,str) or not re.fullmatch(r"[0-9]{14}",receipt):raise ValueError("VALUATION_RECEIPT")
+    published=datetime.fromisoformat(report["publication_date_eod"])
+    if published.utcoffset() is None:raise ValueError("VALUATION_PUBLICATION")
+    # DART publication is conservative end-of-day; same-day quote cannot
+    # prove it was available at market close.
+    valid_quote=bool(isinstance(quote,dict) and quote.get("asset_id")==report["asset_id"] and quote.get("currency")=="KRW"
+        and type(quote.get("close")) in (int,float) and math.isfinite(quote["close"]) and quote["close"]>0
+        and quote_session and date.fromisoformat(quote_session)>published.astimezone(ZoneInfo("Asia/Seoul")).date())
+    gate=evaluate_method_applicability(ValuationMethodApplicabilityInput(
+        case_id="REFERENCE-"+receipt,method_id="OWNER_CASH_FLOW_DCF",
+        semantic_status="MISSING",semantic_artifact_ref="DART:"+receipt,
+        domain_checks=(DomainCheck("dated_quote",valid_quote,"DATED_PRICE_AFTER_PUBLICATION_MISSING"),
+            DomainCheck("owner_cash_flow_per_share",False,"NORMALIZED_OWNER_CASH_FLOW_PER_SHARE_MISSING"),
+            DomainCheck("share_class_and_actions",False,"SHARE_CLASS_AND_CORPORATE_ACTION_PARITY_MISSING"),
+            DomainCheck("assumption_validation",False,"INDEPENDENT_ASSUMPTION_VALIDATION_MISSING"))))
+    result={"schema":"QT-REVERSE-DCF-REFERENCE-v1","state":"BLOCKED_ACTUAL_VALUATION",
+        "filing_ref":receipt,"quote_session":quote_session if valid_quote else None,
+        "quote_krw":quote["close"] if valid_quote else None,"method_gate":asdict(gate),
+        "owner_cash_flow_per_share":None,"fair_value":None,"safety_margin":None,
+        "sensitivity_assumptions":"ILLUSTRATIVE_GRID_NOT_CALIBRATED","rows":[],
+        "independent_review":False,"valuation_authorized":False,"decision_authorized":False,"order_authorized":False}
+    if not valid_quote:return result
+    # Each grid point is standalone arithmetic, not a probability-weighted
+    # scenario. Solve P = CF * DCF(1). A 20% illustrative margin condition
+    # P <= 0.8*V needs a larger anchor; no claim it is achievable.
+    price=float(quote["close"])
+    for discount in (8,10,12):
+        for terminal in (0,2,3):
+            scenario=CashFlowDCFScenario("UNIT","Unit anchor only",1.0,1.0,0.0,float(terminal),float(discount),5,("ILLUSTRATIVE_GRID",))
+            artifact=evaluate_cash_flow_dcf(CashFlowDCFInput("REFERENCE-"+receipt,report["asset_id"],quote_session,price,"KRW",1.0,0.0,(scenario,)))
+            multiplier=artifact.scenarios[0]["fair_value"]
+            result["rows"].append({"discount_rate_pct":discount,"terminal_growth_pct":terminal,"explicit_growth_pct":0,"explicit_years":5,
+                "required_cash_flow_per_share_for_price":round(price/multiplier,6),
+                "required_cash_flow_per_share_for_20pct_margin":round(price/(.8*multiplier),6)})
+    return result
+
 def assessment(r, *, held_issuers=None):
     routes=owner_map()
     subjects={"MARKET":("KRX","US"),"ISSUER":("KRX:005930","US:AAPL","US:IBM"),"PORTFOLIO":("PORTFOLIO",)}
@@ -63,6 +112,8 @@ def assessment(r, *, held_issuers=None):
             margin_prior=prior["operating_income"]/prior["revenue"]*100
             facts["KRX:005930"]["operating_cycle_inputs"]={**c,"revenue_growth_pct":growth("revenue"),"operating_income_growth_pct":growth("operating_income"),"net_income_growth_pct":growth("net_income"),"operating_margin_change_pp":str((margin_now-margin_prior).quantize(Decimal(".01"))),"operating_income_transition":transition("operating_income"),"net_income_transition":transition("net_income"),"cycle_state":"INSUFFICIENT_HISTORY","sector_cycle":None,"growth_revisions_verified":False}
         if quote:facts["KRX:005930"].update({"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]})
+        if r.get("publication_date_eod") and r.get("filing_ref"):
+            facts["KRX:005930"]["valuation_reference"]=valuation_inputs(r,quote,sessions.get("KRX"))
     elif quote:facts["KRX:005930"]={"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]}
     for symbol in ("AAPL","IBM"):
         row=rows.get("MASSIVE_"+symbol,{})
@@ -136,5 +187,15 @@ def selftest():
     assert op["net_income_growth_pct"] is None and op["net_income_transition"]=="LOSS_TO_PROFIT"
     assert op["operating_margin_change_pp"]=="12.00" and op["cycle_state"]=="INSUFFICIENT_HISTORY"
     assert v["reference_cells"]==4 and v["verified_daily_cells"]==0
+    q={"asset_id":"KRX:005930","currency":"KRW","close":100.0}
+    val=valuation_inputs(fund,q,"2026-12-04")
+    assert len(val["rows"])==9 and val["fair_value"] is None and val["safety_margin"] is None
+    assert val["method_gate"]["status"]=="NOT_APPLICABLE" and not val["valuation_authorized"]
+    flat=next(x for x in val["rows"] if x["discount_rate_pct"]==10 and x["terminal_growth_pct"]==0)
+    assert abs(flat["required_cash_flow_per_share_for_price"]-10)<1e-5
+    assert abs(flat["required_cash_flow_per_share_for_20pct_margin"]-12.5)<1e-5
+    assert valuation_inputs(fund,q,"2026-03-10")["rows"]==[]
+    assert valuation_inputs(fund,{**q,"asset_id":"KRX:000660"},"2026-12-04")["rows"]==[]
+    assert valuation_inputs(fund,None,None)["rows"]==[]
     print("QT_REFERENCE_ASSESSMENT_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()
