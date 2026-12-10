@@ -70,9 +70,9 @@ def build(report,market_facts):
             currency="KRW" if asset.startswith("KRX:") else "USD"
             share=value/totals[currency]
             stages=[]
-            stage("DATA","PORT","REFERENCE_ONLY",{"broker_sha256":report["broker_sha256"],"asset":asset,"currency":currency,
-                  "observed_security_value":str(value)},["CASH","ACCOUNT_SCOPE_RECONCILIATION"])
             chart=charts.get(asset,{}).get("frames",{})
+            stage("DATA","TECH" if chart else "PORT","REFERENCE_ONLY",{"broker_sha256":report["broker_sha256"],"asset":asset,"currency":currency,
+                  "observed_security_value":str(value)},["CASH","ACCOUNT_SCOPE_RECONCILIATION"])
             if chart:
                 # Exact symbol match and hash-bound extension already checked
                 # by the local archive adapter. Never imply finality or a signal.
