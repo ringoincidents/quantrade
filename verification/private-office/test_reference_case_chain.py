@@ -20,6 +20,17 @@ class ReferenceCaseChainTests(unittest.TestCase):
         self.assertEqual(a["stages"][-1]["facts"]["disposition"],"DEFER_INSUFFICIENT_EVIDENCE")
         self.assertEqual(c["independent_acceptance_count"],0)
         self.assertEqual(c,build(r,f))
+    def test_held_review_without_market(self):
+        r,_=self.setup_inputs()
+        r["positions"] += [{"currency":"USD","symbol":"A","value":"50"},{"currency":"USD","symbol":"B","value":"50"},{"currency":"KRW","symbol":"123","value":"10000"}]
+        c=build(r,{})
+        self.assertTrue(verify(c))
+        self.assertEqual(c["sample_count"],0)
+        self.assertEqual(c["held_count"],3)
+        a=next(x for x in c["held_cases"] if x["asset"]=="US:A")
+        self.assertEqual(a["stages"][1]["facts"]["native_securities_share"],"0.75")
+        self.assertEqual(float(a["stages"][2]["facts"]["hypothetical_down20_native"]),-30)
+        self.assertFalse(a["stages"][-1]["handoff_accepted"])
     def test_digest_tamper_and_authority(self):
         r,f=self.setup_inputs();c=build(r,f)
         c["cases"][0]["stages"][1]["facts"]["relative_spy20_pct"]=200
