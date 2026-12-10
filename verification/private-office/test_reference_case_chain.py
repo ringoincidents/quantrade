@@ -42,6 +42,30 @@ class ReferenceCaseChainTests(unittest.TestCase):
         f["US:A"]["relative_spy20_pct"]=None
         self.assertEqual(build(r,f)["sample_count"],1)
         self.assertEqual(build(r,{})["sample_count"],0)
+    def test_refresh_held_cases_preserves_external_and_binds_extensions(self):
+        from reference_case_chain import refresh_held_cases
+        r,f=self.setup_inputs()
+        r["positions"].append({"currency":"USD","symbol":"B","value":"50"})
+        r["reference_case_chain"]=build(r,f)
+        original=deepcopy(r["reference_case_chain"])
+        frames={"daily":{"bars":250,"rsi14":55,"research_features":{"ma_width":.1}}}
+        r["departmental_outputs"]={"TECH":{"facts":{"held_chart_reference":{"rows":[
+            {"currency":"USD","symbol":"A","frames":frames}]}}},
+            "EXEC":{"facts":{"ordinary_open_query_complete":True,"closed_window_query_complete":True,"conditional_orders_verified":False}}}
+        r["read_extensions"]={"candles":{"sha256":"c"*64},"orders":{"sha256":"d"*64}}
+        c=refresh_held_cases(r)
+        self.assertEqual(c["cases"],original["cases"])
+        a,b=c["held_cases"]
+        self.assertEqual([n["owner"] for n in a["stages"]],["DATA","TECH","PORT","RISK","CTR","IC"])
+        self.assertEqual(a["stages"][0]["receiver"],"TECH")
+        self.assertEqual(a["stages"][1]["facts"]["candle_sha256"],"c"*64)
+        self.assertEqual(a["stages"][3]["facts"]["order_sha256"],"d"*64)
+        self.assertFalse(a["stages"][3]["facts"]["ordinary_order_scope_reference"]["conditional_orders_verified"])
+        self.assertEqual([n["owner"] for n in b["stages"]],["DATA","PORT","RISK","CTR","IC"])
+        self.assertTrue(verify(c))
+        self.assertEqual(c,refresh_held_cases(r))
+        self.assertEqual(c["independent_acceptance_count"],0)
+        self.assertFalse(c["order_authorized"])
     def test_held_reference_coverage(self):
         from reference_case_chain import reconcile_held_coverage
         cells=[{"scope":"ISSUER","subject":"US:A","slot":k,"owner":"TECH","state":"BLOCKED","source":None} for k in ("chart_daily","chart_weekly","ma_geometry","momentum","volume_liquidity")]
