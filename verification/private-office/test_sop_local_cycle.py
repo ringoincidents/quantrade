@@ -130,6 +130,25 @@ class LocalCycleTest(unittest.TestCase):
             self.assertFalse(us["handoff_accepted"])
         finally:k.close()
 
+    def test_archive_written_after_as_of(self):
+        # Same snapshot and bar timestamps can predate the actual local receipt.
+        from unittest.mock import patch
+        import os
+        cutoff = datetime(2026, 1, 2, tzinfo=timezone.utc)
+        packet = dict(rows=[], observed_at=cutoff.isoformat(), schema="QT-HELD-CANDLES-v1",
+                      broker_sha256="fixture", order_authorized=False, decision_authorized=False,
+                      finality_verified=False)
+        broker = {"sha256":"fixture","observation":{"finished_at":cutoff.isoformat(),"accounts":[]}}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(daily.a, "ROOT", Path(tmp)), \
+             patch.object(daily, "read_private", return_value={"candles":packet,"sha256":"fixture"}):
+            path = Path(tmp)/"held-candles-2026-01-02.json"
+            path.touch()
+            os.utime(path, (cutoff.timestamp()+1, cutoff.timestamp()+1))
+            with self.assertRaises(ValueError):
+                daily.read_extensions("2026-01-02",broker,as_of=cutoff)
+            result = daily.read_extensions("2026-01-02",broker,as_of=cutoff.replace(second=1))
+            self.assertEqual(result["candles"]["reference"]["rows"], [])
+
     def test_read_only_extensions_provider_contract(self):
         from held_candles import parse_page,features
         from ordinary_order_read import parse_page as order_page

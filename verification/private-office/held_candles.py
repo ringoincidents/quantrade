@@ -111,6 +111,8 @@ def features(packet):
     """Compute reproducible indicators on observed bars, not verified closes.
     Incomplete history stays null; minute bars are not relabeled as live."""
     from indicators import sma,rsi_wilder,macd,atr_wilder,volume_ratio
+    from held_multiframe import observed_multiframe
+    cutoff = datetime.fromisoformat(packet["observed_at"])
     results=[]
     for r in packet["rows"]:
         frames={}
@@ -124,6 +126,9 @@ def features(packet):
                 "rsi14":rsi_wilder(closes)[-1],"atr14":atr_wilder(highs,lows,closes)[-1],
                 "macd":m["line"][-1],"macd_signal":m["signal"][-1],"volume_ratio20":volume_ratio(vol)[-1],
                 "research_features":research_features(bars)}
-        results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,"state":r["state"],"failure_code":r.get("failure_code")})
+        if r["daily"]:
+            frames["daily"]["multiframe"] = observed_multiframe(r["daily"], r["currency"], cutoff)
+        results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,
+                        "multiframe_state":"OBSERVED_REFERENCE" if r["daily"] else "NO_DAILY_DATA","state":r["state"],"failure_code":r.get("failure_code")})
     return {"source":"TOSS_HELD_CANDLES","observed_at":packet["observed_at"],"rows":results,
             "finality_verified":False,"order_authorized":False}
