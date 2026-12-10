@@ -17,6 +17,31 @@ KEYS={
  "operating_income":"OPERATING_INCOME:IS:CURRENT_PERIOD",
  "net_income":"NET_INCOME:IS:CURRENT_PERIOD",
 }
+# Exact standardized DART account IDs; no fuzzy label or absolute-value fallback.
+# Optional rows from the same annual consolidated filing, no additional requests.
+CASH_KEYS={
+ "operating_cash_flow":"DART_ACCOUNT:ifrs-full_CashFlowsFromUsedInOperatingActivities:CF:CURRENT_PERIOD",
+ "ppe_cash_purchase":"DART_ACCOUNT:ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities:CF:CURRENT_PERIOD",
+}
+def cash_flow_reference(rows,receipt,published):
+    selected={}
+    for name,key in CASH_KEYS.items():
+        matches=[r for r in rows if r["metric_key"]==key]
+        if len(matches)!=1:return None
+        r=matches[0]
+        if (r["asset_id"],r["currency"],r["fiscal_period_end"],r["source_document_id"],r["published_at"])!=("KRX:005930","KRW","2025-12-31",receipt,published):return None
+        try:v=Decimal(str(r["value"]))
+        except Exception:return None
+        if not v.is_finite() or abs(v)>Decimal("1e24"):return None
+        selected[name]=v
+    # IFRS purchase element is a positive cash outflow amount. Unknown sign
+    # conventions are blocked rather than silently corrected.
+    if selected["ppe_cash_purchase"]<0:return None
+    return {"basis":"CFS_ANNUAL_EXACT_CFO_PPE_ONLY","metric_unit":"KRW_TRILLION",
+        "filing_ref":receipt,"period":"2025-12-31",
+        "metrics":{k:str((v/Decimal(10**12)).quantize(Decimal("0.001"))) for k,v in selected.items()},
+        "full_fcf_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
@@ -65,12 +90,15 @@ def analyze(rows):
         ratios={"operating_margin_pct":a["operating_income"]/a["revenue"]*100,
                 "net_margin_pct":a["net_income"]/a["revenue"]*100,
                 "liabilities_to_equity_pct":a["liabilities"]/a["equity"]*100}
-        return {"state":"REPORT_READY","asset_id":"KRX:005930","period":"2025-12-31",
+        result={"state":"REPORT_READY","asset_id":"KRX:005930","period":"2025-12-31",
                 "filing_ref":receipt,"publication_date_eod":found["assets"]["published_at"],
                 "metrics":{k:str((v/Decimal(10**12)).quantize(Decimal("0.001"))) for k,v in a.items()},
                 "metric_unit":"KRW_TRILLION","ratios":{k:str(v.quantize(Decimal("0.01"))) for k,v in ratios.items()},
                 "accounting_identity_check":"PASS_WITHIN_1000_KRW","independent_review":"PENDING",
                 "valuation_authority":False,"portfolio_authority":False,"trade_authority":False}
+        cash=cash_flow_reference(rows,receipt,result["publication_date_eod"])
+        if cash is not None:result["cash_flow_reference"]=cash
+        return result
 
 class Tests(unittest.TestCase):
     def fixture(self):
@@ -81,6 +109,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(r["ratios"]["operating_margin_pct"],"20.00")
         self.assertEqual(r["ratios"]["liabilities_to_equity_pct"],"50.00")
         self.assertFalse(r["trade_authority"])
+    def test_optional_cash_flow(self):
+        rows=self.fixture()
+        for key,value in zip(CASH_KEYS.values(),(50,20)):
+            rows.append({**rows[0],"metric_key":key,"value":value*10**12})
+        cash=analyze(rows)["cash_flow_reference"]
+        self.assertEqual(cash["metrics"],{"operating_cash_flow":"50.000","ppe_cash_purchase":"20.000"})
+        self.assertFalse(cash["full_fcf_verified"])
+        rows[-1]["value"]=-20*10**12
+        self.assertNotIn("cash_flow_reference",analyze(rows))
+        self.assertEqual(analyze(rows)["state"],"REPORT_READY")
     def test_missing(self):self.assertEqual(analyze(self.fixture()[:-1])["state"],"BLOCKED_METRIC")
     def test_duplicate(self):
         r=self.fixture()
@@ -108,7 +146,7 @@ def main():
             config=DartProviderConfig(statement_scope="CFS",allow_ofs_fallback=False,max_list_pages=4,report_codes=("11011",)),
             now=lambda:now,corp_code_overrides={"005930":"00126380"})
         result=p.query(FundamentalQuery(asset_id="KRX:005930",as_of=now.isoformat(),
-            metric_keys=tuple(KEYS.values()),fiscal_period_end_from="2025-12-31",fiscal_period_end_to="2025-12-31"))
+            metric_keys=tuple(KEYS.values())+tuple(CASH_KEYS.values()),fiscal_period_end_from="2025-12-31",fiscal_period_end_to="2025-12-31"))
         report=analyze(result.observations)
         # No raw response, URLs containing secrets, or exception text. Compact public filing facts only.
         print("CASE_REPORT "+json.dumps(report,sort_keys=True),flush=True)
