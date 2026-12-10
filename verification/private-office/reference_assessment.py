@@ -47,6 +47,12 @@ def assessment(r, *, held_issuers=None):
         m={k:Decimal(v) for k,v in r["metrics"].items()}
         facts["KRX:005930"]={"period":r["period"],"operating_margin_pct":r["ratios"]["operating_margin_pct"],"net_margin_pct":r["ratios"]["net_margin_pct"],"liabilities_to_equity_pct":r["ratios"]["liabilities_to_equity_pct"],
             "net_income_to_year_end_equity_pct":float(m["net_income"]/m["equity"]*100)}
+        if "cash_flow_reference" in r:
+            from research_link import validate_cash_flow
+            cash=validate_cash_flow(r["cash_flow_reference"],r["filing_ref"],r["period"])
+            c={k:Decimal(v) for k,v in cash["metrics"].items()}
+            facts["KRX:005930"]["cash_flow_reference"]={**cash,"cash_after_tangible_capex_krw_trillion":str(c["operating_cash_flow"]-c["ppe_cash_purchase"]),"operating_cash_flow_margin_pct":str((c["operating_cash_flow"]/m["revenue"]*100).quantize(Decimal("0.01"))),"valuation_ready":False}
+            add("ISSUER","KRX:005930",["cash_flow"],"DART same annual filing CFO and tangible capex only; not full FCF or owner earnings")
         if quote:facts["KRX:005930"].update({"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]})
     elif quote:facts["KRX:005930"]={"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]}
     for symbol in ("AAPL","IBM"):
@@ -104,5 +110,14 @@ def selftest():
     assert "relative_spy20_pct" not in stale["facts"]["US:AAPL"]
     r["price_reference"]["macro"]["DGS2"]["date"]="2026-12-02"
     assert "yield_10y_2y_bp" not in assessment(r)["facts"]["MARKET:US"]
+    fund={"state":"REPORT_READY","asset_id":"KRX:005930","period":"2025-12-31","filing_ref":"20260310002820",
+          "metrics":{"assets":"300","liabilities":"100","equity":"200","revenue":"150","operating_income":"30","net_income":"15"},
+          "ratios":{"operating_margin_pct":"20","net_margin_pct":"10","liabilities_to_equity_pct":"50"},
+          "cash_flow_reference":{"basis":"CFS_ANNUAL_EXACT_CFO_PPE_ONLY","metric_unit":"KRW_TRILLION","filing_ref":"20260310002820","period":"2025-12-31","metrics":{"operating_cash_flow":"50.000","ppe_cash_purchase":"20.000"},"full_fcf_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}}
+    v=assessment(fund,held_issuers=["KRX:005930"])
+    assert v["facts"]["KRX:005930"]["cash_flow_reference"]["cash_after_tangible_capex_krw_trillion"]=="30.000"
+    assert v["reference_cells"]==4 and v["verified_daily_cells"]==0
+    assert not v["facts"]["KRX:005930"]["cash_flow_reference"]["valuation_ready"]
+    assert assessment(fund,held_issuers=["US:AAPL"])["reference_cells"]==0
     print("QT_REFERENCE_ASSESSMENT_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()
