@@ -70,7 +70,7 @@ def review(day,broker,portfolio,market,policy):
     if any(x["research_state"]!="REFERENCE_ONLY" for x in positions):blockers.append("HOLDING_RESEARCH_INCOMPLETE")
     from local_department_review import build
     departmental_outputs=build(s,r,research,positions,facts,{k:v["state"] for k,v in rows.items()})
-    return {"schema":"QT-LOCAL-DAILY-WORK-v1","date":day,"broker_sha256":broker["sha256"],
+    report={"schema":"QT-LOCAL-DAILY-WORK-v1","date":day,"broker_sha256":broker["sha256"],
        "market_sha256":market[1] if market else None,"positions":positions,
        "market_source_states":{k:v["state"] for k,v in rows.items()},
        "market_facts":{k:v for k,v in facts.items() if k.startswith("MARKET:") or k in held},
@@ -79,6 +79,11 @@ def review(day,broker,portfolio,market,policy):
        "department_preflight":research["departments"],"departmental_outputs":departmental_outputs,
        "portfolio_concentration":r["top3_securities_weight_fraction"],"policy_target_bps":policy["allocation_bps"],
        "state":"REFERENCE_ONLY_BLOCKED_DECISION","blockers":blockers,"decision_authorized":False,"order_authorized":False}
+    from reference_case_chain import build as build_cases,verify as verify_cases
+    report["reference_case_chain"]=build_cases(report,facts)
+    verify_cases(report["reference_case_chain"])
+    return report
+
 def read_extensions(day,broker,*,as_of=None):
     """Load only verified local extension archives bound to the same snapshot.
     No order identifiers or values leave the encrypted local archive.
