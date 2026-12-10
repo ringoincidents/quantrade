@@ -128,6 +128,7 @@ def features(packet):
                 "research_features":research_features(bars)}
         if r["daily"]:
             frames["daily"]["multiframe"] = observed_multiframe(r["daily"], r["currency"], cutoff)
-        results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,"state":r["state"],"failure_code":r.get("failure_code")})
+        results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,
+                        "multiframe_state":"OBSERVED_REFERENCE" if r["daily"] else "NO_DAILY_DATA","state":r["state"],"failure_code":r.get("failure_code")})
     return {"source":"TOSS_HELD_CANDLES","observed_at":packet["observed_at"],"rows":results,
             "finality_verified":False,"order_authorized":False}

@@ -71,7 +71,7 @@ def observed_multiframe(bars, currency, cutoff):
         sessions.append((day, bar))
     today = cutoff.astimezone(zone).date()
     return {
-        "as_of": cutoff.isoformat(), "timezone": zone.key, "basis": "PROVIDER_ADJUSTED_REQUEST",
+        "observation_cutoff": cutoff.isoformat(), "timezone": zone.key, "basis": "PROVIDER_ADJUSTED_REQUEST",
         "state": "OBSERVED_REFERENCE", "calendar_verified": False, "corporate_actions_verified": False,
         "finality_verified": False, "rights_verified": False, "order_authorized": False,
         "decision_authorized": False,

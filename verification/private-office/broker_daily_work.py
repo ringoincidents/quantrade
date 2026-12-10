@@ -101,6 +101,9 @@ def read_extensions(day,broker,*,as_of=None):
         started=datetime.fromisoformat(broker["observation"]["finished_at"])
         require(at.utcoffset() is not None and started<=at<=as_of and at.astimezone(a.KST).date().isoformat()==day)
         if key=="candles":
+            # observed_at is the collection start. An adjusted historical bar
+            # is only known from this archive once the collection was written.
+            require(datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) <= as_of)
             from held_candles import features
             universe={(h["currency"],h["symbol"]) for acc in broker["observation"]["accounts"] for h in acc["holdings"] if Decimal(h["quantity"])>0}
             rows=p["rows"]
