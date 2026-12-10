@@ -43,12 +43,12 @@ class ReferenceCaseChainTests(unittest.TestCase):
         self.assertEqual(build(r,f)["sample_count"],1)
         self.assertEqual(build(r,{})["sample_count"],0)
     def test_held_reference_coverage(self):
-        from broker_daily_work import extend_departments
+        from reference_case_chain import reconcile_held_coverage
         cells=[{"scope":"ISSUER","subject":"US:A","slot":k,"owner":"TECH","state":"BLOCKED","source":None} for k in ("chart_daily","chart_weekly","ma_geometry","momentum","volume_liquidity")]
         cells.append({"scope":"ISSUER","subject":"US:B","slot":"chart_daily","owner":"TECH","state":"BLOCKED","source":None})
         report={"coverage_cells":cells,"coverage":{"reference_cells":0,"verified_daily_cells":0},"department_preflight":{"TECH":{"reference_cells":0}},"departmental_outputs":{"TECH":{"facts":{},"state":"BLOCKED"}}}
         c={"rows":[{"currency":"USD","symbol":"A","frames":{"daily":{"bars":250,"rsi14":55,"volume_ratio20":1.2,"research_features":{"ma_width":.1}}}}]}
-        result=extend_departments(report,{"candles":{"reference":c}})
+        result=reconcile_held_coverage(report,c)
         self.assertEqual(result["coverage"]["reference_cells"],4)
         self.assertEqual(result["coverage"]["verified_daily_cells"],0)
         self.assertEqual(result["department_preflight"]["TECH"]["reference_cells"],4)
