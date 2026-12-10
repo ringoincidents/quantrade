@@ -5,7 +5,15 @@ Daily and minute observations remain provider references; no finality or signal.
 from datetime import datetime,timezone,timedelta
 from decimal import Decimal
 import re
-from portfolio_projection import number,require
+from portfolio_projection import number,require,Blocked
+
+# Only predefined failure classifications; never persist raw exception messages.
+FAILURE_CODES={"CANDLE_SCHEMA","CANDLE_TIME","CANDLE_CURRENCY","CANDLE_OHLC","CANDLE_CURSOR","CANDLE_CONFLICT","INVALID_NUMBER","NEGATIVE_NUMBER","BROKER_SCHEMA_INVALID","REFRESH_DEADLINE","TOKEN_EXPIRED","TRANSPORT_OR_PARSE_ERROR","RESPONSE_TOO_LARGE","UNEXPECTED_CONTENT_ENCODING","METHOD_NOT_ALLOWED"}
+def failure_code(exc):
+    if isinstance(exc,Blocked):
+        code=str(exc)
+        if code in FAILURE_CODES or re.fullmatch(r"BROKER_HTTP_[1-5][0-9]{2}",code):return code
+    return "CANDLE_UNCLASSIFIED_FAILURE"
 
 def parse_page(body,currency,now):
     require(isinstance(body,dict) and isinstance(body.get("candles"),list) and len(body["candles"])<=200,"CANDLE_SCHEMA")
@@ -54,16 +62,20 @@ def collect(reader,snapshot,*,now,sleep,limit=10):
                         k=b["timestamp"]
                         require(k not in bars or bars[k]==b,"CANDLE_CONFLICT")
                         bars[k]=b
+                    # Preserve already validated pages if a later page or frame fails.
+                    row["daily" if interval=="1d" else "minute"]=sorted(bars.values(),key=lambda b:b["timestamp"])
                     if not page or not nxt or nxt==cursor:break
                     cursor=nxt
                 row["daily" if interval=="1d" else "minute"]=sorted(bars.values(),key=lambda b:b["timestamp"])
             row["state"]="OBSERVED_REFERENCE" if row["daily"] or row["minute"] else "EMPTY"
-        except Exception:
+        except Exception as exc:
             row["state"]="PARTIAL_ERROR" if row["daily"] or row["minute"] else "BLOCKED"
+            row["failure_code"]=failure_code(exc)
             # No retry or further calls after any API/schema failure.
             stopped=True
     return {"schema":"QT-HELD-CANDLES-v1","observed_at":now.isoformat(),"calls":calls,
             "holdings_scope":len(universe),"rows":results,"finality_verified":False,
+            "collection_stop_reason":next((r["failure_code"] for r in results if "failure_code" in r),"CALL_BUDGET" if calls>=limit else "DEADLINE_OR_SCOPE_COMPLETE"),
             "decision_authorized":False,"order_authorized":False}
 
 
@@ -112,6 +124,6 @@ def features(packet):
                 "rsi14":rsi_wilder(closes)[-1],"atr14":atr_wilder(highs,lows,closes)[-1],
                 "macd":m["line"][-1],"macd_signal":m["signal"][-1],"volume_ratio20":volume_ratio(vol)[-1],
                 "research_features":research_features(bars)}
-        results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,"state":r["state"]})
+        results.append({"currency":r["currency"],"symbol":r["symbol"],"frames":frames,"state":r["state"],"failure_code":r.get("failure_code")})
     return {"source":"TOSS_HELD_CANDLES","observed_at":packet["observed_at"],"rows":results,
             "finality_verified":False,"order_authorized":False}
