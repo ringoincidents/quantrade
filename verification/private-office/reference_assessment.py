@@ -53,6 +53,15 @@ def assessment(r, *, held_issuers=None):
             c={k:Decimal(v) for k,v in cash["metrics"].items()}
             facts["KRX:005930"]["cash_flow_reference"]={**cash,"cash_after_tangible_capex_krw_trillion":str(c["operating_cash_flow"]-c["ppe_cash_purchase"]),"operating_cash_flow_margin_pct":str((c["operating_cash_flow"]/m["revenue"]*100).quantize(Decimal("0.01"))),"valuation_ready":False}
             add("ISSUER","KRX:005930",["cash_flow"],"DART same annual filing CFO and tangible capex only; not full FCF or owner earnings")
+        if "comparative_reference" in r:
+            from research_link import validate_comparative
+            c=validate_comparative(r["comparative_reference"],r["filing_ref"],r["period"],r["publication_date_eod"])
+            prior={k:Decimal(v) for k,v in c["metrics"].items()}
+            def growth(k):return str(((m[k]/prior[k]-1)*100).quantize(Decimal(".01"))) if prior[k]>0 else None
+            def transition(k):return "LOSS_TO_PROFIT" if prior[k]<0<m[k] else "PROFIT_TO_LOSS" if m[k]<0<prior[k] else "NO_SIGN_CROSSING"
+            margin_now=m["operating_income"]/m["revenue"]*100
+            margin_prior=prior["operating_income"]/prior["revenue"]*100
+            facts["KRX:005930"]["operating_cycle_inputs"]={**c,"revenue_growth_pct":growth("revenue"),"operating_income_growth_pct":growth("operating_income"),"net_income_growth_pct":growth("net_income"),"operating_margin_change_pp":str((margin_now-margin_prior).quantize(Decimal(".01"))),"operating_income_transition":transition("operating_income"),"net_income_transition":transition("net_income"),"cycle_state":"INSUFFICIENT_HISTORY","sector_cycle":None,"growth_revisions_verified":False}
         if quote:facts["KRX:005930"].update({"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]})
     elif quote:facts["KRX:005930"]={"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]}
     for symbol in ("AAPL","IBM"):
@@ -119,5 +128,13 @@ def selftest():
     assert v["reference_cells"]==4 and v["verified_daily_cells"]==0
     assert not v["facts"]["KRX:005930"]["cash_flow_reference"]["valuation_ready"]
     assert assessment(fund,held_issuers=["US:AAPL"])["reference_cells"]==0
+    fund["publication_date_eod"]="2026-03-10T23:59:59+09:00"
+    fund["comparative_reference"]={"basis":"CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","metric_unit":"KRW_TRILLION","filing_ref":fund["filing_ref"],"period":fund["period"],"prior_period":"2024-12-31","available_at":fund["publication_date_eod"],"metrics":{"revenue":"125.000","operating_income":"10.000","net_income":"-5.000"},"historical_pit_verified":False,"industry_cycle_verified":False,"valuation_authorized":False}
+    v=assessment(fund,held_issuers=["KRX:005930"])
+    op=v["facts"]["KRX:005930"]["operating_cycle_inputs"]
+    assert op["revenue_growth_pct"]=="20.00" and op["operating_income_growth_pct"]=="200.00"
+    assert op["net_income_growth_pct"] is None and op["net_income_transition"]=="LOSS_TO_PROFIT"
+    assert op["operating_margin_change_pp"]=="12.00" and op["cycle_state"]=="INSUFFICIENT_HISTORY"
+    assert v["reference_cells"]==4 and v["verified_daily_cells"]==0
     print("QT_REFERENCE_ASSESSMENT_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()
