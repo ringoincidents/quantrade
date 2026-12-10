@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
-from quantrade.capabilities.dart_fundamental_provider import DartFundamentalObservationProvider, DartProviderConfig
+from quantrade.capabilities.dart_fundamental_provider import DartFundamentalObservationProvider, DartProviderConfig, DartProviderError
 from quantrade.capabilities.fundamental_evidence import FundamentalQuery
 
 KEYS={
@@ -48,10 +48,17 @@ class NoRedirect(HTTPRedirectHandler):
 class Transport:
     def __init__(self):
         self.calls=0
+        self.cache={}
+        self.cache_only=False
         self.opener=build_opener(ProxyHandler({}),NoRedirect())
     def get_json(self,endpoint,params):
-        if endpoint not in ("list.json","fnlttSinglAcntAll.json") or self.calls>=6:
-            raise ValueError("REQUEST_LIMIT")
+        if endpoint not in ("list.json","fnlttSinglAcntAll.json"):raise ValueError("REQUEST_LIMIT")
+        # Cache only public response data in process memory; omit key from cache identity.
+        cache_key=(endpoint,tuple(sorted((k,str(v)) for k,v in params.items() if k!="crtfc_key")))
+        if cache_key in self.cache:
+            import copy
+            return copy.deepcopy(self.cache[cache_key])
+        if self.cache_only or self.calls>=6:raise ValueError("REQUEST_LIMIT")
         self.calls+=1
         url="https://opendart.fss.or.kr/api/"+endpoint+"?"+urlencode(params)
         with self.opener.open(Request(url,headers={"Accept":"application/json"}),timeout=15) as res:
@@ -60,9 +67,23 @@ class Transport:
         if len(b)>4*1024*1024:raise ValueError("BODY_LIMIT")
         data=json.loads(b)
         if not isinstance(data,dict):raise ValueError("INVALID_ROOT")
-        return data
+        self.cache[cache_key]=data
+        import copy
+        return copy.deepcopy(data)
     def get_bytes(self,*args):
         raise ValueError("ARCHIVE_NOT_ALLOWED")
+
+def query_report(provider,transport,now):
+    base=dict(asset_id="KRX:005930",as_of=now.isoformat(),
+        fiscal_period_end_from="2025-12-31",fiscal_period_end_to="2025-12-31")
+    try:
+        result=provider.query(FundamentalQuery(**base,metric_keys=tuple(KEYS.values())+tuple(CASH_KEYS.values())))
+    except DartProviderError:
+        # A malformed/ambiguous optional metric must not erase the existing
+        # six-metric report. Fallback is cache-only; never add a provider call.
+        transport.cache_only=True
+        result=provider.query(FundamentalQuery(**base,metric_keys=tuple(KEYS.values())))
+    return analyze(result.observations)
 
 def analyze(rows):
     found={}
@@ -119,6 +140,17 @@ class Tests(unittest.TestCase):
         rows[-1]["value"]=-20*10**12
         self.assertNotIn("cash_flow_reference",analyze(rows))
         self.assertEqual(analyze(rows)["state"],"REPORT_READY")
+    def test_optional_query_fallback_cache_only(self):
+        from types import SimpleNamespace
+        rows=self.fixture()
+        class P:
+            def query(self,request):
+                if len(request.metric_keys)>6:raise DartProviderError("ambiguous optional row")
+                self.assert_cache()
+                return SimpleNamespace(observations=rows)
+        t=Transport();p=P();p.assert_cache=lambda:self.assertTrue(t.cache_only)
+        self.assertEqual(query_report(p,t,datetime.now(timezone.utc))["state"],"REPORT_READY")
+        self.assertEqual(t.calls,0)
     def test_missing(self):self.assertEqual(analyze(self.fixture()[:-1])["state"],"BLOCKED_METRIC")
     def test_duplicate(self):
         r=self.fixture()
@@ -145,9 +177,7 @@ def main():
         p=DartFundamentalObservationProvider(api_key=key,transport=transport,
             config=DartProviderConfig(statement_scope="CFS",allow_ofs_fallback=False,max_list_pages=4,report_codes=("11011",)),
             now=lambda:now,corp_code_overrides={"005930":"00126380"})
-        result=p.query(FundamentalQuery(asset_id="KRX:005930",as_of=now.isoformat(),
-            metric_keys=tuple(KEYS.values())+tuple(CASH_KEYS.values()),fiscal_period_end_from="2025-12-31",fiscal_period_end_to="2025-12-31"))
-        report=analyze(result.observations)
+        report=query_report(p,transport,now)
         # No raw response, URLs containing secrets, or exception text. Compact public filing facts only.
         print("CASE_REPORT "+json.dumps(report,sort_keys=True),flush=True)
     except Exception as e:
