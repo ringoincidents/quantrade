@@ -1,7 +1,7 @@
 """Read-only, one-shot integration of the existing #119 DART provider.
 No real data persistence, no external model, no valuation/trading authority.
 """
-import json, os, unittest
+import json, os, unittest, re
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from urllib.parse import urlencode
@@ -73,6 +73,52 @@ class Transport:
     def get_bytes(self,*args):
         raise ValueError("ARCHIVE_NOT_ALLOWED")
 
+def comparative_reference(transport,report):
+    """Prior-year comparative AS REPORTED in current annual filing.
+    Never treat restatable comparative figures as historical PIT observations.
+    No extra calls; use only the already accepted consolidated response.
+    """
+    if report.get("state")!="REPORT_READY":return None
+    params=tuple(sorted({"corp_code":"00126380","bsns_year":"2025","reprt_code":"11011","fs_div":"CFS"}.items()))
+    payload=transport.cache.get(("fnlttSinglAcntAll.json",params),{})
+    rows=payload.get("list")
+    if payload.get("status")!="000" or not isinstance(rows,list):return None
+    keys={"revenue":"ifrs-full_Revenue","operating_income":"dart_OperatingIncomeLoss","net_income":"ifrs-full_ProfitLoss"}
+    out={}
+    def amount(raw):
+        if not isinstance(raw,str):raise ValueError("COMPARATIVE_AMOUNT")
+        text=raw.strip()
+        if not re.fullmatch(r"-?(?:[0-9]{1,24}|[0-9]{1,3}(?:,[0-9]{3}){1,7})(?:\.[0-9]{1,6})?",text):raise ValueError("COMPARATIVE_AMOUNT")
+        return Decimal(text.replace(",",""))
+    try:
+        with localcontext() as ctx:
+            ctx.prec=50
+            for name,account in keys.items():
+                matched=[r for r in rows if isinstance(r,dict) and r.get("account_id")==account and r.get("sj_div")=="IS" and str(r.get("account_detail","")).strip() in ("","-")]
+                if len(matched)!=1:return None
+                r=matched[0]
+                if r.get("rcept_no")!=report["filing_ref"] or r.get("currency")!="KRW":return None
+                if "bsns_year" in r and str(r["bsns_year"])!="2025":return None
+                if "reprt_code" in r and str(r["reprt_code"])!="11011":return None
+                if "fs_div" in r and r["fs_div"]!="CFS":return None
+                # Annual comparative ordinal/label is provider metadata, not a publication date.
+                current_label=r.get("thstrm_nm");prior_label=r.get("frmtrm_nm")
+                if not all(isinstance(x,str) and 0<len(x.strip())<=80 for x in (current_label,prior_label)) or current_label==prior_label:return None
+                # Require consecutive explicit fiscal ordinals, not arbitrary text.
+                a=re.fullmatch(r"제\s*(\d{1,4})\s*기",current_label.strip())
+                b=re.fullmatch(r"제\s*(\d{1,4})\s*기",prior_label.strip())
+                if not a or not b or int(a[1])!=int(b[1])+1:return None
+                current=amount(r.get("thstrm_amount"));prior=amount(r.get("frmtrm_amount"))
+                unit=Decimal(10**12)
+                if abs(current/unit-Decimal(report["metrics"][name]))>Decimal(".0005"):return None
+                out[name]=str((prior/unit).quantize(Decimal(".001")))
+            if Decimal(out["revenue"])<=0:return None
+    except (ValueError,ArithmeticError,KeyError,TypeError):return None
+    return {"basis":"CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","metric_unit":"KRW_TRILLION",
+        "filing_ref":report["filing_ref"],"period":report["period"],"prior_period":"2024-12-31",
+        "available_at":report["publication_date_eod"],"metrics":out,"historical_pit_verified":False,
+        "industry_cycle_verified":False,"valuation_authorized":False}
+
 def query_report(provider,transport,now):
     base=dict(asset_id="KRX:005930",as_of=now.isoformat(),
         fiscal_period_end_from="2025-12-31",fiscal_period_end_to="2025-12-31")
@@ -83,7 +129,10 @@ def query_report(provider,transport,now):
         # six-metric report. Fallback is cache-only; never add a provider call.
         transport.cache_only=True
         result=provider.query(FundamentalQuery(**base,metric_keys=tuple(KEYS.values())))
-    return analyze(result.observations)
+    report=analyze(result.observations)
+    comparative=comparative_reference(transport,report)
+    if comparative is not None:report['comparative_reference']=comparative
+    return report
 
 def analyze(rows):
     found={}
@@ -151,6 +200,23 @@ class Tests(unittest.TestCase):
         t=Transport();p=P();p.assert_cache=lambda:self.assertTrue(t.cache_only)
         self.assertEqual(query_report(p,t,datetime.now(timezone.utc))["state"],"REPORT_READY")
         self.assertEqual(t.calls,0)
+    def test_same_filing_comparative_not_historical_pit(self):
+        report=analyze(self.fixture())
+        transport=Transport()
+        keys=tuple(sorted({"corp_code":"00126380","bsns_year":"2025","reprt_code":"11011","fs_div":"CFS"}.items()))
+        rows=[dict(account_id=k,sj_div="IS",account_detail="-",rcept_no=report["filing_ref"],currency="KRW",
+            thstrm_nm="제 57 기",frmtrm_nm="제 56 기",thstrm_amount=str(c*10**12),frmtrm_amount=str(p*10**12))
+            for k,c,p in zip(("ifrs-full_Revenue","dart_OperatingIncomeLoss","ifrs-full_ProfitLoss"),(150,30,15),(125,10,-5))]
+        transport.cache[("fnlttSinglAcntAll.json",keys)]={"status":"000","list":rows}
+        x=comparative_reference(transport,report)
+        self.assertEqual(x["metrics"]["net_income"],"-5.000")
+        self.assertEqual(x["available_at"],report["publication_date_eod"])
+        self.assertFalse(x["historical_pit_verified"])
+        self.assertEqual(transport.calls,0)
+        rows[0]["frmtrm_nm"]="제 54 기"
+        self.assertIsNone(comparative_reference(transport,report))
+        rows[0]["frmtrm_nm"]="제 56 기";rows[0]["thstrm_amount"]="1"
+        self.assertIsNone(comparative_reference(transport,report))
     def test_missing(self):self.assertEqual(analyze(self.fixture()[:-1])["state"],"BLOCKED_METRIC")
     def test_duplicate(self):
         r=self.fixture()
