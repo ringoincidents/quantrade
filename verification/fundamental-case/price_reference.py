@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from quantrade.workbench.provider_probe import request_json
 from indicators import sma, rsi_wilder, macd, atr_wilder, ma_geometry, volume_ratio
 
-from price_packet import candidates, start_for
+from price_packet import candidates, start_for, allowed_us_last
 DAY="2026-12-04" # offline fixture only
 START="2025-12-05" # offline fixture only
 ET=ZoneInfo("America/New_York")
@@ -48,7 +48,7 @@ def krx_report(data, symbol=None, *, day=DAY):
             "flat":sum(x==0 for x in valid),"target_present":target,
             "breadth_fraction":sum(x>0 for x in valid)/len(valid)}
 
-def us_report(data,symbol,*,day=DAY,start=START):
+def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False):
     # The provider documents DELAYED as a successful REST aggregate status.
     # This function only returns dated historical references, never live quotes.
     if data.get("status") not in {"OK","DELAYED"}:raise ValueError("AGGREGATE_STATUS")
@@ -67,7 +67,7 @@ def us_report(data,symbol,*,day=DAY,start=START):
         if not all(math.isfinite(n) for n in (a,b,x,z,q)) or not 0<x<=min(a,z)<=max(a,z)<=b or q<0:
             raise ValueError("BAD_OHLCV")
         dates.append(d);o.append(a);h.append(b);l.append(x);c.append(z);v.append(q)
-    if dates[-1]!=day:raise ValueError("LAST_BAR_MISSING")
+    if dates[-1]!=day and (not allow_lag or not allowed_us_last(day,dates[-1])):raise ValueError("LAST_BAR_MISSING")
     m=macd(c);g=ma_geometry(c,(5,20,60,120,200))
     metrics={**{f"sma{n}":sma(c,n)[-1] for n in (5,10,20,60,120,200)},
              "rsi14":rsi_wilder(c)[-1],"macd":m["line"][-1],"macd_signal":m["signal"][-1],
@@ -95,8 +95,8 @@ def collect(at):
         try:
             status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+start+"/"+us_day+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
             if data is None:out[label]={"state":status};continue
-            out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start)}
-            print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY",flush=True)
+            out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start,allow_lag=True)}
+            print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY","target",us_day,"observed",out[label]["last"],flush=True)
         except Exception as exc:
             allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER"}
             reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else type(exc).__name__
@@ -136,6 +136,10 @@ def selftest():
         try:us_report({**dict(status="OK",ticker="AAPL",adjusted=True,results=rows),**patch},"AAPL")
         except ValueError:continue
         raise AssertionError("invalid aggregate accepted")
+    lagged=dict(status="DELAYED",ticker="AAPL",adjusted=True,results=rows[:-1])
+    assert us_report(lagged,"AAPL",allow_lag=True)["last"]=="2026-12-03"
+    try:us_report(lagged,"AAPL");raise AssertionError("strict last accepted")
+    except ValueError:pass
     print("QT_PRICE_REFERENCE_OFFLINE_PASS",flush=True)
 
 if __name__=="__main__":
