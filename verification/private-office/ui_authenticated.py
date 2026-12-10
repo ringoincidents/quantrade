@@ -231,6 +231,8 @@ class Handler(legacy.Handler):
                     refreshed=legacy.research_report()
                     if refreshed.get("price_reference") or refreshed.get("state")=="REPORT_READY":
                         report=refreshed
+                from daily_pull import legacy_archive_report
+                report=legacy_archive_report(report)
                 packet=envelope(report)
                 # Preserve existing on-host client's top-level schema. The
                 # nested assessment is derived only after authenticated intake.
