@@ -90,7 +90,9 @@ def collect(at):
             if data is None:out[label]={"state":status};continue
             out[label]={"state":"OBSERVED_BREADTH",**krx_report(data,symbol,day=kr_day)}
         except Exception:out[label]={"state":"VALIDATION_BLOCKED"}
-    for symbol in ("AAPL","IBM","SPY"):
+    # The benchmark unlocks both issuer-relative comparisons. Prioritize it
+    # within the same three-request budget rather than retrying rate limits.
+    for symbol in ("SPY","AAPL","IBM"):
         label="MASSIVE_"+symbol
         try:
             status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+start+"/"+us_day+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
@@ -140,6 +142,15 @@ def selftest():
     assert us_report(lagged,"AAPL",allow_lag=True)["last"]=="2026-12-03"
     try:us_report(lagged,"AAPL");raise AssertionError("strict last accepted")
     except ValueError:pass
+    from unittest.mock import patch
+    calls=[]
+    def limited(url,*args):
+        calls.append(url)
+        return ("HTTP_429",None)
+    with patch(__name__+".request_json",side_effect=limited):
+        result=collect(datetime(2026,12,7,10,30,tzinfo=timezone.utc))
+    assert len(calls)==5 and "/ticker/SPY/" in calls[2] and "/ticker/AAPL/" in calls[3] and "/ticker/IBM/" in calls[4]
+    assert all(row=={"state":"HTTP_429"} for row in result.values())
     print("QT_PRICE_REFERENCE_OFFLINE_PASS",flush=True)
 
 if __name__=="__main__":
