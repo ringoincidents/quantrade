@@ -149,6 +149,62 @@ class LocalCycleTest(unittest.TestCase):
             result = daily.read_extensions("2026-01-02",broker,as_of=cutoff.replace(second=1))
             self.assertEqual(result["candles"]["reference"]["rows"], [])
 
+    def test_order_quantity_reference_reaches_departments_and_blocks_without_opening(self):
+        from test_ordinary_quantity_review import snapshot, stamp
+        current = {"observation":snapshot(11,"3","5"), "sha256":"fixture"}
+        previous = {"observation":snapshot(10,"3","5"), "sha256":"opening"}
+        report = {"read_extensions":{}, "departmental_outputs":{r:{"facts":{}} for r in ("EXEC","PERF","RISK")}}
+        as_of = datetime.fromisoformat(stamp(11,"10"))
+        daily.attach_quantity_review(report,None,current,as_of=as_of)
+        for dept in report["departmental_outputs"].values():
+            self.assertEqual(dept["facts"]["quantity_comparison"]["reason"],"OPENING_SNAPSHOT_MISSING")
+        daily.attach_quantity_review(report,previous,current,as_of=as_of)
+        self.assertIsNotNone(report["inventory_movement"])
+        self.assertEqual(report["departmental_outputs"]["PERF"]["facts"]["quantity_comparison"]["reason"],
+                         "ORDER_ARCHIVE_MISSING")
+        with self.assertRaises(ValueError):
+            daily.attach_quantity_review(report,previous,current,as_of=datetime.fromisoformat(stamp(11,"00")))
+
+    def test_quantity_review_from_local_order_archive_at_receipt(self):
+        import os
+        from hashlib import sha256
+        from unittest.mock import patch
+        from test_ordinary_quantity_review import snapshot, stamp
+        previous = {"sha256":"previous", "observation":snapshot(10,"0","7")}
+        current = {"sha256":"current", "observation":snapshot(11,"3","7")}
+        at = datetime.fromisoformat(stamp(11,"05"))
+        row = {"order_sha256":"a"*64, "status":"FILLED", "quantity":"3", "filled_quantity":"3",
+               "currency":"USD", "side":"BUY", "symbol":"TEST",
+               "ordered_at":stamp(10,"30"), "filled_at":stamp(10,"31")}
+        account = {"snapshot_account_index":1, "OPEN":{"state":"COMPLETE_QUERY","orders":[]},
+                   "CLOSED":{"state":"COMPLETE_QUERY","orders":[row]}}
+        packet = {"schema":"QT-ORDINARY-ORDER-OBSERVATION-v1","broker_sha256":"current",
+                  "observed_at":at.isoformat(), "accounts":[account],
+                  "ordinary_open_scope_complete":True,"closed_window_complete":True,
+                  "closed_window_basis":"orderedAt KST","closed_from":"2026-12-04","closed_to":"2026-12-11",
+                  "conditional_orders_verified":False,"cash_reconciled":False,
+                  "decision_authorized":False,"order_authorized":False}
+        digest = sha256(daily.a.canon(packet)).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(daily.a,"ROOT",Path(tmp)), \
+             patch.object(daily.a,"private_file",side_effect=lambda path:path):
+            path = Path(tmp)/"ordinary-orders-2026-12-11.json"
+            path.write_bytes(daily.a.canon({"orders":packet, "sha256":digest}))
+            os.utime(path, (at.timestamp()+1,at.timestamp()+1))
+            with self.assertRaises(ValueError):
+                daily.read_extensions("2026-12-11",current,as_of=at)
+            receipt = at.replace(second=1)
+            extensions = daily.read_extensions("2026-12-11",current,as_of=receipt)
+            report = {"read_extensions":extensions, "departmental_outputs":{r:{"facts":{}} for r in ("EXEC","PERF","RISK")}}
+            daily.attach_quantity_review(report,previous,current,as_of=receipt)
+            for role in ("EXEC","PERF","RISK"):
+                comparison = report["departmental_outputs"][role]["facts"]["quantity_comparison"]
+                self.assertEqual(comparison["state"],"QUANTITY_REFERENCE_ONLY")
+                self.assertIsNone(comparison["realized_pnl"])
+            self.assertEqual(report["departmental_outputs"]["EXEC"]["facts"]["quantity_comparison"]["orders_sha256"],digest)
+            path.write_bytes(daily.a.canon({"orders":packet, "sha256":"0"*64}))
+            with self.assertRaises(ValueError):
+                daily.read_extensions("2026-12-11",current,as_of=receipt)
+
     def test_read_only_extensions_provider_contract(self):
         from held_candles import parse_page,features
         from ordinary_order_read import parse_page as order_page
