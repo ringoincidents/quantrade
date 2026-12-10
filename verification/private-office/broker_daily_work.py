@@ -100,10 +100,9 @@ def read_extensions(day,broker,*,as_of=None):
         at=datetime.fromisoformat(p["observed_at"])
         started=datetime.fromisoformat(broker["observation"]["finished_at"])
         require(at.utcoffset() is not None and started<=at<=as_of and at.astimezone(a.KST).date().isoformat()==day)
+        # Both packets are collected after observed_at and become available on disk.
+        require(datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) <= as_of)
         if key=="candles":
-            # observed_at is the collection start. An adjusted historical bar
-            # is only known from this archive once the collection was written.
-            require(datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) <= as_of)
             from held_candles import features
             universe={(h["currency"],h["symbol"]) for acc in broker["observation"]["accounts"] for h in acc["holdings"] if Decimal(h["quantity"])>0}
             rows=p["rows"]
@@ -179,23 +178,50 @@ def attach_sop_readback(organization,archive,now):
         "market_sha256":r["market_sha256"],"observed_at":observed.isoformat(),"state":r["state"]})
     return {"work_order_id":wid,"artifact_id":aid,"handoff_accepted":False,"order_authorized":False}
 
+def attach_quantity_review(report, previous, broker, *, as_of):
+    from local_department_review import compare_observed_securities
+    from ordinary_quantity_review import quantity_review
+    current = broker["observation"]
+    require(datetime.fromisoformat(current["finished_at"]) <= as_of)
+    movement = None
+    opening = None
+    if previous is not None:
+        opening = previous["observation"]
+        movement = compare_observed_securities(opening, current)
+        movement["previous_broker_sha256"] = previous["sha256"]
+    report["inventory_movement"] = movement
+    orders = report["read_extensions"].get("orders")
+    packet = orders["reference"] if orders else None
+    if packet is not None:
+        require(packet["broker_sha256"] == broker["sha256"])
+    result = quantity_review(opening, current, movement, packet, as_of)
+    result.update(previous_broker_sha256=previous["sha256"] if previous else None,
+                  current_broker_sha256=broker["sha256"], orders_sha256=orders["sha256"] if orders else None)
+    departments = report["departmental_outputs"]
+    departments["EXEC"]["facts"]["quantity_comparison"] = result
+    summary = {k:result[k] for k in ("state","reason","currencies","cash_reconciled","nav_reconciled",
+                                     "realized_pnl","total_return","account_scope_reconciled")}
+    for role in ("PERF", "RISK"):
+        departments[role]["facts"]["quantity_comparison"] = summary.copy()
+
+
 def main():
     os.umask(0o077);a.check()
     day=datetime.now(a.KST).date().isoformat()
     bp=a.ROOT/(day+".json");a.verify(bp)
     b=read_private(bp,"observation");p=read_private(a.ROOT/("portfolio-"+day+".json"),"report")
     m=public_today(day);r=review(day,b,p["report"],m,load())
-    r=extend_departments(r,read_extensions(day,b))
+    as_of=datetime.now(timezone.utc)
+    r=extend_departments(r,read_extensions(day,b,as_of=as_of))
     # Compare only the immediately preceding available actual observation.
     # This is inventory movement, never reconciled flow-adjusted performance.
     prior=sorted(x for x in a.ROOT.glob("????-??-??.json") if x.stem<day)
+    previous=None
     if prior:
-        from local_department_review import compare_observed_securities
         a.verify(prior[-1])
+        require(datetime.fromtimestamp(prior[-1].stat().st_mtime, timezone.utc) <= as_of)
         previous=read_private(prior[-1],"observation")
-        r["inventory_movement"]=compare_observed_securities(previous["observation"],b["observation"])
-        r["inventory_movement"]["previous_broker_sha256"]=previous["sha256"]
-    else:r["inventory_movement"]=None
+    attach_quantity_review(r,previous,b,as_of=as_of)
     raw=a.canon(r);envelope=a.canon({"sha256":hashlib.sha256(raw).hexdigest(),"review":r})
     dst=a.ROOT/("daily-work-"+day+"-"+hashlib.sha256(raw).hexdigest()+".json")
     if not dst.exists():a.atomic(dst,envelope)
