@@ -41,7 +41,7 @@ def assessment(r, *, held_issuers=None):
     bf=bench.get("features") if bench.get("state")=="OBSERVED_FEATURES" else None
     if bf:
         add("MARKET","US",["index_returns","trend","volatility"],"SPY ETF proxy, split-adjusted provider bars, not total return index")
-        facts.setdefault("MARKET:US",{}).update({"spy_session":sessions["US"],"spy_above_sma200":bf["close"]>bf["sma200"],
+        facts.setdefault("MARKET:US",{}).update({"spy_session":bench.get("last",sessions["US"]),"spy_above_sma200":bf["close"]>bf["sma200"],
             "spy_return20_pct":100*bf["return20"],"spy_return60_pct":100*bf["return60"],"spy_volatility20_pct":100*bf["volatility20"]})
     if fund:
         m={k:Decimal(v) for k,v in r["metrics"].items()}
@@ -54,12 +54,12 @@ def assessment(r, *, held_issuers=None):
         if row.get("state")!="OBSERVED_FEATURES":continue
         asset="US:"+symbol;f=row["features"]
         add("ISSUER",asset,["quote","chart_daily","ma_geometry","momentum","volume_liquidity"],"Massive split-adjusted provider daily bars; reference only")
-        facts[asset]={"session":sessions["US"],"observed_adjusted_close_usd":f["close"],
+        facts[asset]={"session":row.get("last",sessions["US"]),"observed_adjusted_close_usd":f["close"],
             "above_sma200":f["close"]>f["sma200"],"sma200_slope5_pct":100*f["sma200_slope5"],
             "return20_pct":100*f["return20"],"return60_pct":100*f["return60"],
             "annualized_volatility20_pct":100*f["volatility20"],"distance_from_60bar_peak_pct":100*f["drawdown60"],
             "rsi14":f["rsi14"],"volume_ratio20":f["volume_ratio20"]}
-        if bf:
+        if bf and row.get("last",sessions["US"])==bench.get("last",sessions["US"]):
             add("ISSUER",asset,["relative_strength"],"Same-session SPY relative price returns; corporate action parity pending")
             facts[asset].update({"relative_spy20_pct":100*((1+f["return20"])/(1+bf["return20"])-1),"relative_spy60_pct":100*((1+f["return60"])/(1+bf["return60"])-1)})
     cells=[]
@@ -98,6 +98,10 @@ def selftest():
     assert abs(a["facts"]["US:AAPL"]["relative_spy20_pct"]-10)<1e-9
     assert a["facts"]["MARKET:US"]["yield_10y_2y_bp"]==50
     assert a["reference_cells"]==12 and a["verified_daily_cells"]==0
+    r["price_reference"]["rows"]["MASSIVE_AAPL"]["last"]="2026-12-03"
+    stale=assessment(r)
+    assert stale["facts"]["US:AAPL"]["session"]=="2026-12-03"
+    assert "relative_spy20_pct" not in stale["facts"]["US:AAPL"]
     r["price_reference"]["macro"]["DGS2"]["date"]="2026-12-02"
     assert "yield_10y_2y_bp" not in assessment(r)["facts"]["MARKET:US"]
     print("QT_REFERENCE_ASSESSMENT_OFFLINE_PASS",flush=True)
