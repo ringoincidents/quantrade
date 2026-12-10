@@ -124,8 +124,8 @@ def comparative_reference(transport,report):
                 inv=[r for r in rows if isinstance(r,dict) and r.get("account_id")=="ifrs-full_Inventories" and r.get("sj_div")=="BS" and str(r.get("account_detail","")).strip() in ("","-")]
                 if len(inv)==1:
                     r=inv[0]
-                    a=re.fullmatch(r"제\\s*(\\d{1,4})\\s*기(?:말)?",str(r.get("thstrm_nm","")).strip())
-                    b=re.fullmatch(r"제\\s*(\\d{1,4})\\s*기(?:말)?",str(r.get("frmtrm_nm","")).strip())
+                    a=re.fullmatch(r"제\s*(\d{1,4})\s*기(?:말)?",str(r.get("thstrm_nm","")).strip())
+                    b=re.fullmatch(r"제\s*(\d{1,4})\s*기(?:말)?",str(r.get("frmtrm_nm","")).strip())
                     identity=(r.get("rcept_no")==report["filing_ref"] and r.get("currency")=="KRW" and str(r.get("bsns_year","2025"))=="2025" and str(r.get("reprt_code","11011"))=="11011" and r.get("fs_div","CFS")=="CFS")
                     if identity and a and b and (int(a[1]),int(b[1]))==fiscal_ordinals:
                         current=amount(r.get("thstrm_amount"))/unit;prior=amount(r.get("frmtrm_amount"))/unit
