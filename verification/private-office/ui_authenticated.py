@@ -206,8 +206,10 @@ class Handler(legacy.Handler):
             return manual_office.post(self)
         return super().do_POST()
     def do_GET(self):
-        from daily_pull import PATH as PULL_PATH, canonical, envelope, mac, reply_message, MAX
-        if self.path==PULL_PATH:
+        from daily_pull import PATH as PULL_PATH, PATH_V2, canonical, envelope, envelope_v2, mac, reply_message, MAX, v2_enabled
+        if self.path in (PULL_PATH,PATH_V2):
+            version=2 if self.path==PATH_V2 else 1
+            if version==2 and not v2_enabled():return self.send(404,b"Not Found","text/plain")
             if self.server.stage_source:return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
             if not self.preflight():
                 print("QT_DAILY_PULL_REJECT PREFLIGHT",flush=True)
@@ -217,7 +219,7 @@ class Handler(legacy.Handler):
                 v=self.headers.get_all(name) or []
                 return v[0] if len(v)==1 else ""
             stamp,nonce,sig=(single(k) for k in ("X-QT-Time","X-QT-Nonce","X-QT-Signature"))
-            result=verifier.check(stamp,nonce,sig) if verifier is not None else "NOT_CONFIGURED"
+            result=verifier.check(stamp,nonce,sig,version=version) if verifier is not None else "NOT_CONFIGURED"
             if result!="PASS":
                 print("QT_DAILY_PULL_REJECT",result,flush=True)
                 return self.send(403,b"Forbidden","text/plain")
@@ -232,11 +234,11 @@ class Handler(legacy.Handler):
                     if refreshed.get("price_reference") or refreshed.get("state")=="REPORT_READY":
                         report=refreshed
                 from daily_pull import legacy_archive_report
-                report=legacy_archive_report(report)
-                packet=envelope(report)
+                if version==1:report=legacy_archive_report(report)
+                packet=envelope(report) if version==1 else envelope_v2(report,datetime.now(timezone.utc))
                 # Preserve existing on-host client's top-level schema. The
                 # nested assessment is derived only after authenticated intake.
-                if packet["price_reference"]:
+                if version==1 and packet["price_reference"]:
                     from reference_assessment import assessment
                     a=assessment(report)
                     packet["price_reference"]={**packet["price_reference"],
@@ -246,7 +248,7 @@ class Handler(legacy.Handler):
                 self.send_response(200)
                 self.send_header("Content-Type","application/json")
                 self.send_header("Cache-Control","no-store, private")
-                self.send_header("X-QT-Response-Signature",mac(verifier.key,reply_message(stamp,nonce,raw)))
+                self.send_header("X-QT-Response-Signature",mac(verifier.key,reply_message(stamp,nonce,raw,version=version)))
                 self.send_header("Content-Length",str(len(raw)))
                 self.end_headers();self.wfile.write(raw)
                 print("QT_DAILY_PULL_SERVED",packet["status"],
