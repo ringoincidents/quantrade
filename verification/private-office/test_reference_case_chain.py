@@ -42,6 +42,32 @@ class ReferenceCaseChainTests(unittest.TestCase):
         c=build(r,f)
         comp=next(x for x in c["cases"][0]["stages"] if x["owner"]=="PORT")["facts"]["opportunity_comparison"]
         self.assertEqual(comp["comparable_count"],0)
+    def test_hq_readiness_and_structural_tamper(self):
+        from reference_case_chain import digest,readiness_summary
+        r,f=self.setup_inputs()
+        c=build(r,f)
+        h=c["hq_readiness"]
+        self.assertEqual(h["case_count"],3)
+        self.assertEqual(h["cases_with_missing_dependencies"],3)
+        self.assertEqual(h["first_blocked_stage_counts"],{"FUND":2,"IC":1})
+        self.assertEqual(h["independent_acceptance_count"],0)
+        self.assertEqual(h,readiness_summary(c))
+        bad=deepcopy(c);bad["hq_readiness"]["independent_acceptance_count"]=1
+        with self.assertRaisesRegex(ValueError,"CHAIN_HQ_READINESS"):verify(bad)
+        bad=deepcopy(c);bad["cases"][0]["asset"]="US:WRONG"
+        with self.assertRaisesRegex(ValueError,"CHAIN_SOURCE_BINDING"):verify(bad)
+        bad=deepcopy(c);bad["held_cases"][0]["stages"]=[]
+        bad["held_cases"][0]["terminal_sha256"]=None
+        with self.assertRaisesRegex(ValueError,"CHAIN_STAGE_PATH"):verify(bad)
+        bad=deepcopy(c);bad["cases"][0]["stages"][0]["receiver"]="HQ"
+        # Even a recomputed valid hash chain must obey the role route.
+        prev=None
+        for n in bad["cases"][0]["stages"]:
+            n["predecessor_sha256"]=prev
+            n["sha256"]=digest({k:v for k,v in n.items() if k!="sha256"})
+            prev=n["sha256"]
+        bad["cases"][0]["terminal_sha256"]=prev
+        with self.assertRaisesRegex(ValueError,"CHAIN_STAGE_CONTRACT"):verify(bad)
     def test_held_review_without_market(self):
         r,_=self.setup_inputs()
         r["positions"] += [{"currency":"USD","symbol":"A","value":"50"},{"currency":"USD","symbol":"B","value":"50"},{"currency":"KRW","symbol":"123","value":"10000"}]
