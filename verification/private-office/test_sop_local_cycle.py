@@ -61,6 +61,46 @@ class LocalCycleTest(unittest.TestCase):
         self.assertNotIn("price_partial_reference",legacy)
         for change in ({"order_authorized":True},{"price_reference":None},{"price_partial_reference":{**partial,"captured_at":"invalid"}}):
             with self.assertRaises(ValueError):validate_v2({**obj,**change},at)
+    def test_historical_market_lookup_cross_version_without_active_fallback(self):
+        import os
+        from datetime import timedelta
+        from unittest.mock import patch
+        from daily_pull import archive,archive_root,canonical,envelope,envelope_v2
+        from test_daily_reference_v2_client import fixture,AT
+        if os.getuid()!=0:self.skipTest("production reader requires root-owned archives")
+        report=fixture()
+        at=AT
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"legacy";root.mkdir(mode=0o700)
+            v2=archive_root(root,2);v2.mkdir(mode=0o700)
+            old=canonical(envelope({"price_reference":report["price_reference"]}))
+            new=canonical(envelope_v2(report,at))
+            hashes=[]
+            for folder,raw in ((root,old),(v2,new)):
+                sha,_=archive(folder,raw);hashes.append(sha)
+                os.utime(folder/(sha+".json"),(at.timestamp(),at.timestamp()))
+            a,b=hashes
+            with patch.object(daily,"PUBLIC",root):
+                for flag,active in (("0",a),("1",b)):
+                    with patch.dict(os.environ,{"QT_DAILY_REFERENCE_V2_ENABLED":flag}):
+                        self.assertEqual(daily.public_today("2026-12-07")[1],active)
+                        for sha in hashes:
+                            self.assertEqual(daily.historical_public_reference(sha,"2026-12-07",at)[1],sha)
+                        for sha,day,cutoff in (("0"*64,"2026-12-07",at),(a,"2026-12-06",at),
+                            (b,"2026-12-07",at-timedelta(seconds=1)),("../bad","2026-12-07",at)):
+                            with self.assertRaises(ValueError):daily.historical_public_reference(sha,day,cutoff)
+                # Misplaced bytes in the wrong version root never constitute fallback.
+                wrong=root/(b+".json");wrong.write_bytes(new);wrong.chmod(0o600)
+                os.utime(wrong,(at.timestamp(),at.timestamp()))
+                with self.assertRaises(ValueError):daily.historical_public_reference(b,"2026-12-07",at)
+                wrong.unlink();wrong.symlink_to(v2/(b+".json"))
+                with self.assertRaises(OSError):daily.historical_public_reference(b,"2026-12-07",at)
+                wrong.unlink()
+                # Mode/contents drift on the exact stored record must fail closed.
+                p=v2/(b+".json");p.chmod(0o644)
+                with self.assertRaises(ValueError):daily.historical_public_reference(b,"2026-12-07",at)
+                p.chmod(0o600);p.write_bytes(new+b" ")
+                with self.assertRaises(ValueError):daily.historical_public_reference(b,"2026-12-07",at)
     def test_local_cycle_never_invents_account_or_market(self):
         now=datetime.fromisoformat("2026-12-08T19:55:00+09:00")
         with tempfile.TemporaryDirectory() as tmp:
