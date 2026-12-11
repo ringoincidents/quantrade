@@ -69,6 +69,8 @@ class CashFlowValuationTests(unittest.TestCase):
 
     def test_weighted_value_and_return_are_probability_weighted(self):
         result = evaluate_cash_flow_dcf(self._request())
+        self.assertIsNone(result.metrics["holding_period_expected_total_return_pct"])
+        self.assertEqual(result.metrics["valuation_gap_pct"], result.metrics["expected_return_pct"])
         expected = (
             0.25 * 80.0
             + 0.50 * 133.00357515709308

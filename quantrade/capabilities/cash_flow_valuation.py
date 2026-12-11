@@ -237,6 +237,7 @@ def evaluate_cash_flow_dcf(
             ) * 100.0,
             6,
         )
+        row["valuation_gap_pct"] = row["scenario_return_pct"]
         rows.append(row)
 
     if abs(probability_sum - 1.0) > probability_tolerance:
@@ -287,6 +288,10 @@ def evaluate_cash_flow_dcf(
                 weighted_value,
                 6,
             ),
+            # v1 return/hurdle keys are legacy present-value gap comparisons.
+            "valuation_gap_pct": round(expected_return, 6),
+            "holding_period_expected_total_return_pct": None,
+            "return_metric_basis": "PRESENT_VALUE_GAP_NO_HOLDING_PERIOD",
             "expected_return_pct": round(
                 expected_return,
                 6,
