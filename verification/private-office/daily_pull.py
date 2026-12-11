@@ -87,6 +87,7 @@ def validate_v2(p,now):
         clean=validate_fund({**fund,"state":"REPORT_READY","valuation_authority":False,"portfolio_authority":False,"trade_authority":False},clock=now.timestamp)
         expected=envelope(clean)["fundamental"]
         if "owner_attribution_reference" in clean:expected["owner_attribution_reference"]=clean["owner_attribution_reference"]
+        if "share_count_reference" in clean:expected["share_count_reference"]=clean["share_count_reference"]
         if expected!=fund:raise ValueError("V2_FUNDAMENTAL")
     if core is not None:validate(core,now)
     if partial is not None:
@@ -100,6 +101,10 @@ def envelope_v2(report,now):
         from research_link import validate_owner_attribution
         f=p["fundamental"]
         f["owner_attribution_reference"]=validate_owner_attribution(report["owner_attribution_reference"],f["filing_ref"],f["period"],f["publication_date_eod"],f["metrics"])
+    if p["fundamental"] is not None and "share_count_reference" in report:
+        from research_link import validate_share_count
+        f=p["fundamental"]
+        f["share_count_reference"]=validate_share_count(report["share_count_reference"],f["filing_ref"],f["period"],f["publication_date_eod"])
     return validate_v2(p,now)
 
 class NoRedirect(HTTPRedirectHandler):
