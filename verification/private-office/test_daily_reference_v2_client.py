@@ -1,0 +1,77 @@
+"""Synthetic client transport regression; no real endpoint or account access."""
+import copy
+import unittest
+from datetime import date,datetime,timedelta,timezone
+from unittest.mock import patch
+import daily_pull as d
+from price_packet import pack,pack_short,LABELS
+from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED
+
+AT=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
+KEY="a"*64
+
+def fixture():
+    core=pack({k:{"state":"VALIDATION_BLOCKED"} for k in LABELS},AT)
+    days=[date(2026,12,4)-timedelta(days=i) for i in range(100)]
+    first=[x for x in days if x.weekday()<5 and x not in ANNUAL_US_CLOSED][60].isoformat()
+    row={"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":first,"last":"2026-12-04",
+        "features":{"close":100.0,"return20":.1,"return60":.2,"volatility20":.3,"drawdown60":-.1},
+        "long_blocker":"LONG_SESSION_COVERAGE"}
+    return {"price_reference":core,"price_partial_reference":pack_short({"MASSIVE_SPY":row},core)}
+
+class Reply:
+    status=200
+    def __init__(self,url,body,sig):self.url=url;self.body=body;self.headers={"X-QT-Response-Signature":sig}
+    def __enter__(self):return self
+    def __exit__(self,*args):pass
+    def geturl(self):return self.url
+    def read(self,n):return self.body[:n]
+
+class Opener:
+    def __init__(self,packet,*,sign_version=2,tamper=False):
+        self.packet=packet;self.sign_version=sign_version;self.tamper=tamper;self.paths=[]
+    def open(self,req,timeout):
+        from urllib.parse import urlsplit
+        self.paths.append(urlsplit(req.full_url).path)
+        h={k.lower():v for k,v in req.header_items()}
+        version=2 if self.paths[-1]==d.PATH_V2 else 1
+        verifier=d.Verifier(KEY,clock=lambda:int(h["x-qt-time"]))
+        assert verifier.check(h["x-qt-time"],h["x-qt-nonce"],h["x-qt-signature"],version=version)=="PASS"
+        body=d.canonical(self.packet)
+        sig=d.mac(d.key_bytes(KEY),d.reply_message(h["x-qt-time"],h["x-qt-nonce"],body,version=self.sign_version))
+        return Reply(req.full_url,body+b" " if self.tamper else body,sig)
+
+class DailyReferenceV2ClientTests(unittest.TestCase):
+    def run_fetch(self,opener,version=2):
+        with patch("daily_pull.build_opener",return_value=opener),patch("daily_pull.datetime") as clock:
+            clock.now.return_value=AT
+            return d.fetch_ready(KEY,reader=lambda key:d.fetch(key,version=version),sleep=lambda _:self.fail("unexpected retry"))
+    def test_v2_signed_intake(self):
+        p=d.envelope_v2(fixture(),AT);o=Opener(p)
+        body,out=self.run_fetch(o)
+        self.assertEqual(out,p);self.assertEqual(body,d.canonical(p));self.assertEqual(o.paths,[d.PATH_V2])
+    def test_wrong_version_signature_no_fallback(self):
+        o=Opener(d.envelope_v2(fixture(),AT),sign_version=1)
+        with self.assertRaisesRegex(ValueError,"RESPONSE_AUTH"):self.run_fetch(o)
+        self.assertEqual(o.paths,[d.PATH_V2])
+    def test_tamper_no_fallback(self):
+        o=Opener(d.envelope_v2(fixture(),AT),tamper=True)
+        with self.assertRaisesRegex(ValueError,"RESPONSE_AUTH"):self.run_fetch(o)
+        self.assertEqual(o.paths,[d.PATH_V2])
+    def test_signed_invalid_partial_binding(self):
+        p=d.envelope_v2(fixture(),AT)
+        p=copy.deepcopy(p);p["price_partial_reference"]["captured_at"]="wrong"
+        o=Opener(p)
+        with self.assertRaises(ValueError):self.run_fetch(o)
+        self.assertEqual(o.paths,[d.PATH_V2])
+    def test_legacy_reader_rejects_v2_schema_even_if_signed_v1(self):
+        o=Opener(d.envelope_v2(fixture(),AT),sign_version=1)
+        with self.assertRaisesRegex(ValueError,"REPORT_SCHEMA"):self.run_fetch(o,version=1)
+        self.assertEqual(o.paths,[d.PATH])
+    def test_explicit_legacy_path_still_works(self):
+        p=d.envelope(d.legacy_archive_report(fixture()));o=Opener(p,sign_version=1)
+        _,out=self.run_fetch(o,version=1)
+        self.assertEqual(out,p);self.assertNotIn("price_partial_reference",out)
+        self.assertEqual(o.paths,[d.PATH])
+
+if __name__=="__main__":unittest.main()
