@@ -42,6 +42,34 @@ def compare_candidate(candidate,eligible,held):
         "missing":["ACCEPTED_FORWARD_RETURN_SCENARIOS","COMPARABLE_HORIZON","EXECUTION_COSTS_AND_TAX","RECONCILED_CASH_NAV","INDEPENDENT_RISK_REVIEW","APPROVED_POLICY"],
         "decision_authorized":False,"order_authorized":False}
 
+def readiness_summary(chain):
+    """HQ projection of the existing reference path, not a second work queue.
+    Count missing dependencies per case/owner and expose next blocked stage.
+    These are producer-reported dependencies, not independently accepted work.
+    """
+    from collections import Counter
+    blockers=Counter()
+    states=Counter()
+    first_blocked=Counter()
+    cases_with_blockers=0
+    for case in chain["cases"]+chain["held_cases"]:
+        seen=set()
+        first=None
+        for n in case["stages"]:
+            states[n["state"]]+=1
+            if n["state"]=="BLOCKED" and first is None:first=n["owner"]
+            seen.update((n["owner"],reason) for reason in n["missing"])
+        blockers.update(seen)
+        if seen:cases_with_blockers+=1
+        if first is not None:first_blocked[first]+=1
+    return {"state":"REFERENCE_ONLY_NOT_ACCEPTED","case_count":len(chain["cases"])+len(chain["held_cases"]),
+        "cases_with_missing_dependencies":cases_with_blockers,
+        "stage_states":dict(sorted(states.items())),
+        "first_blocked_stage_counts":dict(sorted(first_blocked.items())),
+        "dependency_counts":[{"owner":owner,"dependency":reason,"affected_cases":count}
+            for (owner,reason),count in sorted(blockers.items(),key=lambda item:(-item[1],item[0]))],
+        "independent_acceptance_count":0,"decision_authorized":False,"order_authorized":False}
+
 def build(report,market_facts):
     if report["decision_authorized"] is not False or report["order_authorized"] is not False:
         raise ValueError("CASE_AUTHORITY")
@@ -121,22 +149,38 @@ def build(report,market_facts):
             stage("CTR","IC","REFERENCE_ONLY",{"mechanical_challenge_flags":["SECURITIES_ONLY_NOT_NAV","NO_VALIDATED_FAIR_VALUE"]},["INDEPENDENT_REVIEW","EXACT_CASE"])
             stage("IC","HQ","BLOCKED",{"disposition":"DEFER_INSUFFICIENT_EVIDENCE"},["INDEPENDENT_ACCEPTANCE","AUTHORIZED_QUORUM"])
             held_cases.append({"asset":asset,"stages":stages,"terminal_sha256":stages[-1]["sha256"]})
-    return {"schema":"QT-REFERENCE-CASE-CHAIN-v1","broker_sha256":report["broker_sha256"],"market_sha256":report["market_sha256"],
+    result={"schema":"QT-REFERENCE-CASE-CHAIN-v1","broker_sha256":report["broker_sha256"],"market_sha256":report["market_sha256"],
         "scope":"DATED_US_PROVIDER_SAMPLE_NOT_FULL_UNIVERSE","sample_count":len(eligible),"held_count":len(held),"cases":cases,"held_cases":held_cases,
         "independent_acceptance_count":0,"decision_authorized":False,"order_authorized":False}
+    result["hq_readiness"]=readiness_summary(result)
+    return result
 
 def verify(chain):
     if chain["decision_authorized"] is not False or chain["order_authorized"] is not False or chain["independent_acceptance_count"]!=0:
         raise ValueError("CHAIN_AUTHORITY")
     if chain["sample_count"]!=len(chain["cases"]) or chain["held_count"]!=len(chain["held_cases"]):raise ValueError("CHAIN_SCOPE")
-    for case in chain["cases"]+chain["held_cases"]:
+    for group,paths in (("cases",(("DATA","TECH","STR","FUND","CTR","PORT","RISK","IC"),)),("held_cases",(("DATA","PORT","RISK","CTR","IC"),("DATA","TECH","PORT","RISK","CTR","IC")))):
+      assets=set()
+      for case in chain[group]:
+        asset=case["asset"]
+        if not isinstance(asset,str) or not asset.startswith(("US:","KRX:")) or asset in assets:raise ValueError("CHAIN_ASSET_SCOPE")
+        assets.add(asset)
+        stages=case["stages"]
+        if tuple(n["owner"] for n in stages) not in paths:raise ValueError("CHAIN_STAGE_PATH")
+        source=stages[0]["facts"]
+        if group=="cases":
+            if not asset.startswith("US:") or stages[1]["facts"]["asset"]!=asset or source["market_sha256"]!=chain["market_sha256"] or source["session"]!=stages[1]["facts"]["session"]:raise ValueError("CHAIN_SOURCE_BINDING")
+        elif source["asset"]!=asset or source["broker_sha256"]!=chain["broker_sha256"]:raise ValueError("CHAIN_SOURCE_BINDING")
         prev=None
-        for node in case["stages"]:
+        for i,node in enumerate(stages):
+            receiver=stages[i+1]["owner"] if i+1<len(stages) else "HQ"
+            if node["receiver"]!=receiver or node["state"] not in ("REFERENCE_ONLY","BLOCKED") or not isinstance(node["missing"],list) or any(not isinstance(x,str) or not x for x in node["missing"]):raise ValueError("CHAIN_STAGE_CONTRACT")
             raw={k:v for k,v in node.items() if k!="sha256"}
             if node["predecessor_sha256"]!=prev or digest(raw)!=node["sha256"]:raise ValueError("CHAIN_DIGEST")
             if any(node[k] is not False for k in ("independent_review","handoff_accepted","decision_authorized","order_authorized")):raise ValueError("STAGE_AUTHORITY")
             prev=node["sha256"]
         if prev!=case["terminal_sha256"]:raise ValueError("CHAIN_TERMINAL")
+    if "hq_readiness" in chain and chain["hq_readiness"]!=readiness_summary(chain):raise ValueError("CHAIN_HQ_READINESS")
     return True
 
 def reconcile_held_coverage(report,c):
@@ -176,6 +220,7 @@ def refresh_held_cases(report):
     if any(chain[k]!=updated[k] for k in ("broker_sha256","market_sha256","held_count")):
         raise ValueError("CASE_SOURCE_CHANGED")
     result={**chain,"held_cases":updated["held_cases"]}
+    result["hq_readiness"]=readiness_summary(result)
     verify(result)
     report["reference_case_chain"]=result
     return result
