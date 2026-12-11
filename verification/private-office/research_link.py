@@ -60,6 +60,23 @@ def validate_comparative(c,filing_ref,period,published,*,current_assets=None):
         result["inventory_metrics"]=dict(inv)
     return result
 
+def validate_owner_attribution(item,filing_ref,period,published,metrics):
+    fields={"basis","metric_unit","filing_ref","period","available_at","metrics","share_class_verified","owner_cash_flow_verified","valuation_authorized"}
+    if not isinstance(item,dict) or set(item)!=fields:raise ValueError("ATTRIBUTION_SCHEMA")
+    if (item["basis"],item["metric_unit"],item["filing_ref"],item["period"],item["available_at"])!=("CFS_ANNUAL_PARENT_ATTRIBUTION_EXACT_KRW","KRW",filing_ref,period,published):raise ValueError("ATTRIBUTION_IDENTITY")
+    if any(item[k] is not False for k in ("share_class_verified","owner_cash_flow_verified","valuation_authorized")):raise ValueError("ATTRIBUTION_AUTHORITY")
+    keys={"equity","parent_equity","noncontrolling_equity","net_income","parent_profit","noncontrolling_profit"}
+    m=item["metrics"]
+    if not isinstance(m,dict) or set(m)!=keys or any(not isinstance(v,str) or not re.fullmatch(r"-?[0-9]{1,24}",v) for v in m.values()):raise ValueError("ATTRIBUTION_AMOUNT")
+    from decimal import localcontext
+    with localcontext() as ctx:
+        ctx.prec=50
+        v={k:Decimal(x) for k,x in m.items()}
+        if v["parent_equity"]<=0:raise ValueError("ATTRIBUTION_EQUITY")
+        for total,parent,minority in (("equity","parent_equity","noncontrolling_equity"),("net_income","parent_profit","noncontrolling_profit")):
+            if v[total]!=v[parent]+v[minority] or abs(v[total]/Decimal(10**12)-Decimal(metrics[total]))>Decimal(".0005"):raise ValueError("ATTRIBUTION_RECONCILIATION")
+    return {**item,"metrics":dict(m)}
+
 def validate(obj,clock=time.time):
     if not isinstance(obj,dict) or obj.get("state")!="REPORT_READY":raise ValueError("REPORT_NOT_READY")
     if obj.get("asset_id")!="KRX:005930" or obj.get("period")!="2025-12-31" or obj.get("metric_unit")!="KRW_TRILLION":raise ValueError("IDENTITY")
@@ -84,6 +101,7 @@ def validate(obj,clock=time.time):
     if any(abs(Decimal(clean["ratios"][k])-v)>Decimal("0.02") for k,v in expected.items()):raise ValueError("RATIO")
     if "cash_flow_reference" in obj:clean["cash_flow_reference"]=validate_cash_flow(obj["cash_flow_reference"],clean["filing_ref"],clean["period"])
     if "comparative_reference" in obj:clean["comparative_reference"]=validate_comparative(obj["comparative_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"],current_assets=clean["metrics"]["assets"])
+    if "owner_attribution_reference" in obj:clean["owner_attribution_reference"]=validate_owner_attribution(obj["owner_attribution_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"],clean["metrics"])
     clean["handoff"]="AUTHENTICATED_INTERNAL_REPORT"
     clean["durable_storage"]=False
     clean["raw_retained"]=False
