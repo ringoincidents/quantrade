@@ -13,16 +13,28 @@ def read_private(p,key):
     x=json.loads(a.private_file(p).read_bytes())
     require(set(x)=={"sha256",key} and hashlib.sha256(a.canon(x[key])).hexdigest()==x["sha256"])
     return x
+def public_root():
+    from daily_pull import archive_root,v2_enabled
+    return archive_root(PUBLIC,2 if v2_enabled() else 1)
+
 def public_today(day):
+    from daily_pull import V1_SCHEMA,V2_SCHEMA,v2_enabled,validate_v2,canonical
+    version=2 if v2_enabled() else 1
+    root=public_root()
+    if version==2:
+        require(root.is_dir() and not root.is_symlink() and root.stat().st_uid==0 and not root.stat().st_mode&0o077)
     records=[]
-    for p in PUBLIC.glob("*.json"):
+    for p in root.glob("*.json"):
         st=p.lstat()
         require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077 and st.st_size<=32768)
         raw=p.read_bytes()
         require(hashlib.sha256(raw).hexdigest()==p.stem)
         if datetime.fromtimestamp(st.st_mtime,a.KST).date().isoformat()!=day:continue
         x=json.loads(raw)
-        require(x["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and x["decision_authorized"] is False and x["order_authorized"] is False)
+        require(x["schema"]==(V2_SCHEMA if version==2 else V1_SCHEMA) and x["decision_authorized"] is False and x["order_authorized"] is False)
+        if version==2:
+            require(canonical(x)==raw)
+            validate_v2(x,datetime.fromtimestamp(st.st_mtime,timezone.utc))
         records.append((st.st_mtime_ns,p.stem,x))
     return max(records,key=lambda x:x[0]) if records else None
 def market_assessment(market,*,held_issuers=None):
@@ -34,7 +46,9 @@ def market_assessment(market,*,held_issuers=None):
     from price_packet import validate
     if market is None:return assessment({},held_issuers=held_issuers)
     obj=market[2]
-    require(obj["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1")
+    from daily_pull import V1_SCHEMA,V2_SCHEMA,validate_v2
+    require(obj["schema"] in (V1_SCHEMA,V2_SCHEMA))
+    if obj["schema"]==V2_SCHEMA:validate_v2(obj,datetime.fromtimestamp(market[0]/1e9,timezone.utc))
     require(obj["decision_authorized"] is False and obj["order_authorized"] is False)
     raw=obj.get("price_reference")
     if raw:
@@ -44,6 +58,7 @@ def market_assessment(market,*,held_issuers=None):
     fundamental=obj.get("fundamental")
     report={**fundamental,"state":"REPORT_READY"} if fundamental else {}
     report["price_reference"]=raw
+    if obj["schema"]==V2_SCHEMA:report["price_partial_reference"]=obj["price_partial_reference"]
     return assessment(report,held_issuers=held_issuers)
 
 def review(day,broker,portfolio,market,policy):
@@ -164,12 +179,16 @@ def attach_sop_readback(organization,archive,now):
     if r["market_sha256"] is not None:
         import re
         require(isinstance(r["market_sha256"],str) and re.fullmatch("[a-f0-9]{64}",r["market_sha256"]))
-        mp=PUBLIC/(r["market_sha256"]+".json")
+        mp=public_root()/(r["market_sha256"]+".json")
         require(mp.is_file() and not mp.is_symlink() and mp.stat().st_uid==0 and not mp.stat().st_mode&0o077 and mp.stat().st_size<=32768)
         raw=mp.read_bytes()
         require(hashlib.sha256(raw).hexdigest()==r["market_sha256"])
         market=json.loads(raw)
-        require(market["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and market["decision_authorized"] is False and market["order_authorized"] is False)
+        from daily_pull import V1_SCHEMA,V2_SCHEMA,v2_enabled,validate_v2,canonical
+        require(market["schema"]==(V2_SCHEMA if v2_enabled() else V1_SCHEMA) and market["decision_authorized"] is False and market["order_authorized"] is False)
+        if market["schema"]==V2_SCHEMA:
+            require(canonical(market)==raw)
+            validate_v2(market,datetime.fromtimestamp(mp.stat().st_mtime,timezone.utc))
     occurrence=next(x for x in sop.period_plan(day) if x["sop"]=="EVENING")
     require(observed>=datetime.fromisoformat(occurrence["window_start"]))
     wid=organization.stage_sop_reference(occurrence)
