@@ -36,14 +36,19 @@ def market_assessment(market,*,held_issuers=None):
     obj=market[2]
     require(obj["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1")
     require(obj["decision_authorized"] is False and obj["order_authorized"] is False)
-    raw=obj.get("price_reference")
-    if raw:
-        # Validate the underlying packet and recompute the transfer assessment.
-        raw={k:v for k,v in raw.items() if k!="assessment"}
+    price=obj.get("price_reference")
+    raw=None;short=None
+    if price:
+        # Validate the underlying packet and recompute, never trust derived
+        # archived assessment facts or coverage counters.
+        raw={k:v for k,v in price.items() if k!="assessment"}
         validate(raw,datetime.fromisoformat(raw["captured_at"]))
+        from daily_pull import archived_short_reference
+        short=archived_short_reference(price,raw)
     fundamental=obj.get("fundamental")
     report={**fundamental,"state":"REPORT_READY"} if fundamental else {}
     report["price_reference"]=raw
+    if short is not None:report["price_partial_reference"]=short
     return assessment(report,held_issuers=held_issuers)
 
 def review(day,broker,portfolio,market,policy):
