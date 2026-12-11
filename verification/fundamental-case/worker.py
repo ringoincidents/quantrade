@@ -12,10 +12,11 @@ class Work:
         self.price_lock=threading.Lock()
         self.price_day=None
         self.price_reference=None
+        self.price_partial_reference=None
         self.price_ready=threading.Event()
     def refresh_price(self,now=None):
         from price_reference import allowed,collect
-        from price_packet import pack,KST,candidates
+        from price_packet import pack,pack_short,KST,candidates
         at=now or datetime.now(timezone.utc)
         if not allowed(at):return False
         day=at.astimezone(KST).date()
@@ -23,17 +24,22 @@ class Work:
             if self.price_day==day:return False
             self.price_day=day
             self.price_reference=None
+            self.price_partial_reference=None
             self.price_ready.clear()
         def task():
             try:
-                rows=collect(at)
+                short_rows={}
+                rows=collect(at,short_rows=short_rows)
                 from macro_reference import collect as collect_macro
                 macro=collect_macro(candidates(at)["US"])
                 completed=datetime.now(timezone.utc)
                 if candidates(completed)!=candidates(at):raise ValueError("SESSION_ROLLOVER")
                 packet=pack(rows,completed,macro)
+                partial=pack_short(short_rows,packet) if short_rows else None
                 with self.price_lock:
-                    if self.price_day==day:self.price_reference=packet
+                    if self.price_day==day:
+                        self.price_reference=packet
+                        self.price_partial_reference=partial
                 print("QT_PRICE_DAILY_PACKET_READY",day.isoformat(),flush=True)
             except Exception:
                 print("QT_PRICE_DAILY_BLOCKED",flush=True)
@@ -90,6 +96,12 @@ class Handler(BaseHTTPRequestHandler):
                 from price_packet import validate as validate_price
                 w["price_reference"]=validate_price(packet)
             except (ValueError,TypeError,KeyError,OverflowError):pass
+            if "price_reference" in w:
+                try:
+                    from price_packet import validate_short
+                    partial=getattr(self.server.work,"price_partial_reference",None)
+                    if partial is not None:w["price_partial_reference"]=validate_short(partial,w["price_reference"])
+                except (ValueError,TypeError,KeyError,OverflowError):pass
         body=json.dumps(w,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
         self.reply(200,body,mac(self.server.verifier.key,response_message(stamp,nonce,body)))
         print("RESEARCH_HANDOFF signed lifecycle",w["state"],flush=True)
