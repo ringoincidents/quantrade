@@ -11,7 +11,7 @@ def count(value):
 
 
 def period_shares(opening_issued, opening_treasury, events):
-    """Dated legal movements. Retiring treasury changes both counts equally."""
+    """Period share-count movements. Retiring treasury changes both counts equally."""
     issued, treasury = count(opening_issued), count(opening_treasury)
     if treasury > issued:
         raise ValueError("TREASURY_EXCEEDS_ISSUED")
@@ -95,3 +95,32 @@ def reconcile_eps(row, *, issuer, currency, as_of):
             raise ValueError("CLASS_PROFIT_RECONCILIATION")
     return {"state": "RECONCILED_AT_REPORTED_PRECISION", "classes": classes,
             "filing_ref": row["filing_ref"], "period_end": row["period_end"]}
+
+
+def continuing_eps_dilution(income, weighted_shares_basic, instruments):
+    """IAS 33 incremental test for a single common class, using continuing operations.
+
+    Incremental earnings are after-tax parent amounts. Incremental weighted shares
+    must already reflect contingent vesting or treasury-stock proceeds where applicable.
+    """
+    earnings, denominator = _money(income), _shares(weighted_shares_basic)
+    ranked = []
+    seen = set()
+    for item in instruments:
+        ref = _ref(item["instrument_ref"])
+        if ref in seen or item["basis"] != "AFTER_TAX_CONTINUING_OPERATIONS":
+            raise ValueError("DUPLICATE_OR_INCOMPATIBLE_INSTRUMENT")
+        seen.add(ref)
+        change = _money(item["income_change"])
+        shares = _shares(item["incremental_weighted_shares"])
+        ranked.append((change / shares, ref, change, shares))
+    included, excluded = [], []
+    for _, ref, change, shares in sorted(ranked):
+        if change * denominator < earnings * shares:
+            included.append(ref)
+            earnings += change
+            denominator += shares
+        else:
+            excluded.append(ref)
+    return {"included": included, "excluded": excluded, "diluted_income": str(earnings),
+            "diluted_weighted_shares": int(denominator)}

@@ -3,7 +3,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from class_earnings import period_shares, reconcile_eps, weighted_shares
+from class_earnings import continuing_eps_dilution, period_shares, reconcile_eps, weighted_shares
 
 CASE = Path(__file__).resolve().parents[2] / "research/valuation-inputs/samsung.json"
 
@@ -69,3 +69,14 @@ class ClassEarningsTests(unittest.TestCase):
         self.assertEqual(weighted_shares("2024-01-01", "2024-01-21", rows), Decimal("225"))
         with self.assertRaises(ValueError):
             weighted_shares("2024-01-01", "2024-01-21", rows[1:])
+
+    def test_dilutive_instrument_order_and_loss_control_number(self):
+        options = dict(instrument_ref="PSU", basis="AFTER_TAX_CONTINUING_OPERATIONS",
+                       income_change="0", incremental_weighted_shares=20)
+        convertible = dict(options, instrument_ref="convertible", income_change="90", incremental_weighted_shares=10)
+        # The convertible is anti-dilutive after the more dilutive PSU is included.
+        out = continuing_eps_dilution("1000", 100, [convertible, options])
+        self.assertEqual((out["included"], out["excluded"]), (["PSU"], ["convertible"]))
+        self.assertEqual(continuing_eps_dilution("-100", 100, [options])["included"], [])
+        with self.assertRaises(ValueError):
+            continuing_eps_dilution("100", 100, [options, options])

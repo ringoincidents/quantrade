@@ -1,0 +1,133 @@
+"""Offline Samsung case. Optional pinned raw downloads are supplied by the researcher."""
+import argparse
+from decimal import Decimal
+from hashlib import sha256
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "verification/private-office")]
+from class_earnings import period_shares, reconcile_eps
+from earnings_methods import benchmarks
+from equity_cash_scenario import equity_scenarios
+
+CYCLE_HASH = "f151c8bc67dafdb5a39d85b2d313fab809e59d3143776c6573cbf1a68800c1f2"
+
+
+class TableRows(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.rows = []
+        self.cells = []
+        self.fragments = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self.cells = []
+        if tag == "td":
+            self.fragments = []
+
+    def handle_data(self, data):
+        if self.fragments is not None:
+            self.fragments.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "td" and self.fragments is not None:
+            self.cells.append(" ".join("".join(self.fragments).split()))
+            self.fragments = None
+        if tag == "tr":
+            self.rows.append(self.cells)
+
+
+def compare_eps_note(raw, periods):
+    parser = TableRows()
+    parser.feed(raw)
+    fields = [
+        ("basic_allocated_profit", "지배회사지분 당기순이익"),
+        ("weighted_average_basic_shares", "가중평균유통{}주식수(단위: 주)"),
+        ("basic_reported_eps", "기본주당이익, {}(단위: 원)"),
+        ("diluted_allocated_profit", "희석효과를 포함한 {}에 귀속되는 당기순이익"),
+        ("weighted_average_diluted_shares", "가중평균희석유통{}주식수(단위: 주)"),
+        ("diluted_reported_eps", "희석주당이익, {}(단위: 원)")]
+    for index, name in enumerate(("보통주", "우선주")):
+        for key, label in fields:
+            # Korean filing spells the denominator as 보통주식수 / 우선주식수.
+            actual_label = label.format(name[:-1] if "주식수" in label else name)
+            rows = [r for r in parser.rows if actual_label in r]
+            actual = [r[-2 + index].replace(",", "") for r in rows]
+            expected = [str(p["classes"][index][key]) for p in reversed(periods)]
+            if actual != expected:
+                raise ValueError("DART_CELL_MISMATCH: " + actual_label)
+
+
+def check_sources(directory, case):
+    for ref, document in case["documents"].items():
+        path = directory / (ref + (".pdf" if ref.isdigit() else ".html"))
+        if sha256(path.read_bytes()).hexdigest() != document["sha256"]:
+            raise ValueError("SOURCE_HASH_MISMATCH: " + ref)
+        if ref == "eps":
+            compare_eps_note(path.read_text(), case["eps"])
+        if ref.isdigit():
+            raw = subprocess.check_output(["pdftotext", "-layout", str(path), "-"], text=True)
+            match = re.search(r"(?:Profit attributable to owners of the|Owners of the (?:parent company|Company))"
+                              r"\s+([\d,]+)\s+([\d,]+)", raw, re.IGNORECASE)
+            expected = [r["profit"] for r in reversed(case["annual"]) if r["filing_ref"] == ref]
+            if not match or [x.replace(",", "") for x in match.groups()] != expected:
+                raise ValueError("IR_INCOME_STATEMENT_MISMATCH: " + ref)
+
+
+def cycle_diagnostic(path, as_of):
+    data = json.loads(path.read_text())["report"]
+    encoded = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    if sha256(encoded).hexdigest() != CYCLE_HASH or as_of <= "2026-11-29":
+        raise ValueError("CYCLE_VINTAGE_OR_DIGEST")
+    study = data["historical_diagnostics"]["annual"]["report"]
+    return {"sha256": CYCLE_HASH, "historical_operating_margin_pct": study["historical_margin_pct"],
+            "historical_forecast_mae_pp": study["mae_pp"], "peer_quarter_margin_pct": data["peer_quarter_margin_pct"],
+            "peak_verified": study["current_cycle_peak_verified"], "adopted_method": study["model_selected"]}
+
+
+def replay(case, *, as_of, sources=None, cycle_report=None):
+    for row in case["annual"] + case["eps"]:
+        if row["available_date"] < case["documents"][row["filing_ref"]]["known_by"]:
+            raise ValueError("UNSUPPORTED_AVAILABILITY")
+    if sources is not None:
+        check_sources(sources, case)
+    context = dict(issuer=case["issuer"], currency=case["currency"], as_of=as_of)
+    periods = case["eps"]
+    if len({r["period_end"] for r in periods}) != len(periods):
+        raise ValueError("DUPLICATE_FILING_PERIOD")
+    eps = [reconcile_eps(row, **context) for row in periods]
+    shares = {}
+    for name, row in case["year_end_2025"].items():
+        events = [dict(kind=kind, shares=row[key], event_ref=key) for kind, key in
+                  (("BUYBACK", "purchased"), ("RETIRE_TREASURY", "retired"), ("RELEASE_TREASURY", "released"))
+                  if row[key]]
+        counts = period_shares(row["opening_issued"], row["opening_treasury"], events)
+        if counts["issued"] != row["issued"] or counts["outstanding"] != row["outstanding"]:
+            raise ValueError("FILED_SHARE_ROLLFORWARD_MISMATCH")
+        shares[name] = counts
+    history = benchmarks(case["annual"], unit="MILLION_MAJOR", **context)
+    five = Decimal(history["windows"]["5"]["median"])
+    valuation = equity_scenarios(dict(scope="PUBLIC_FILINGS"), as_of=as_of)
+    valuation["reasons"] += ["UNREVIEWED_AFTER_TAX_NONRECURRING_HISTORY", "FUTURE_CLASS_RIGHTS_AND_RESIDUAL",
+                             "MAINTENANCE_AND_REINVESTMENT_RANGE", "DATED_CLASS_QUOTES_AND_COST_OF_EQUITY"]
+    return {"as_of": as_of, "raw_sources_rechecked": sources is not None, "reported_eps": eps,
+            "year_end_shares": shares, "rights": case["rights"], "earnings": history,
+            "five_year_median_vs_latest_same_multiple_pct": str((five / Decimal(history["latest"]) - 1) * 100),
+            "cycle": None if cycle_report is None else cycle_diagnostic(cycle_report, as_of), "valuation": valuation}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sources", type=Path, help="Directory of pinned official PDFs and DART HTML")
+    parser.add_argument("--cycle-report", type=Path, help="JSON output of the pinned Issue 171 reproduce.py")
+    parser.add_argument("--as-of", default="2026-12-12", help="Exclusive UTC date cutoff")
+    args = parser.parse_args()
+    print(json.dumps(replay(json.loads((HERE / "samsung.json").read_text()), as_of=args.as_of,
+                            sources=args.sources, cycle_report=args.cycle_report), indent=2))
