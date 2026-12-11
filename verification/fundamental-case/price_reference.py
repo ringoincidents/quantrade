@@ -8,13 +8,14 @@ import math
 import statistics
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 from quantrade.workbench.provider_probe import request_json
 from indicators import sma, rsi_wilder, macd, atr_wilder, ma_geometry, volume_ratio
 
 from price_packet import candidates, start_for, allowed_us_last
+from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED, US_2027_CLOSED
 DAY="2026-12-04" # offline fixture only
 START="2025-12-05" # offline fixture only
 ET=ZoneInfo("America/New_York")
@@ -48,6 +49,25 @@ def krx_report(data, symbol=None, *, day=DAY):
             "flat":sum(x==0 for x in valid),"target_present":target,
             "breadth_fraction":sum(x>0 for x in valid)/len(valid)}
 
+def scheduled_reference(day):
+    """Weekdays excluding known US scheduled closures; not actual finality."""
+    return day.weekday()<5 and day not in ANNUAL_US_CLOSED|US_2027_CLOSED
+
+def require_recent_sessions(dates):
+    """Require 61 contiguous scheduled observations for 20/60-bar returns.
+
+    Only the existing reviewed 2026–27 US reference calendar is used.
+    Earlier history remains unverified; no gaps are filled or inferred.
+    """
+    if len(dates)<61:raise ValueError("RECENT_SESSION_COVERAGE")
+    d=date.fromisoformat(dates[-1])
+    expected=[]
+    while len(expected)<61:
+        if d.year not in (2026,2027):raise ValueError("RECENT_CALENDAR_UNAVAILABLE")
+        if scheduled_reference(d):expected.append(d.isoformat())
+        d-=timedelta(days=1)
+    if dates[-61:]!=expected[::-1]:raise ValueError("RECENT_SESSION_COVERAGE")
+
 def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False):
     # The provider documents DELAYED as a successful REST aggregate status.
     # This function only returns dated historical references, never live quotes.
@@ -63,11 +83,13 @@ def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False):
         if type(t) is not int:raise ValueError("BAD_TIMESTAMP")
         d=datetime.fromtimestamp(t/1000,ET).date().isoformat()
         if not start<=d<=day or (dates and d<=dates[-1]):raise ValueError("BAD_SESSION_ORDER")
+        if not scheduled_reference(date.fromisoformat(d)):raise ValueError("UNSCHEDULED_BAR")
         a,b,x,z,q=map(lambda k:float(num(r[k])),("o","h","l","c","v"))
         if not all(math.isfinite(n) for n in (a,b,x,z,q)) or not 0<x<=min(a,z)<=max(a,z)<=b or q<0:
             raise ValueError("BAD_OHLCV")
         dates.append(d);o.append(a);h.append(b);l.append(x);c.append(z);v.append(q)
-    if dates[-1]!=day and (not allow_lag or not allowed_us_last(day,dates[-1])):raise ValueError("LAST_BAR_MISSING")
+    if not allowed_us_last(day,dates[-1]) or (dates[-1]!=day and not allow_lag):raise ValueError("LAST_BAR_MISSING")
+    require_recent_sessions(dates)
     m=macd(c);g=ma_geometry(c,(5,20,60,120,200))
     metrics={**{f"sma{n}":sma(c,n)[-1] for n in (5,10,20,60,120,200)},
              "rsi14":rsi_wilder(c)[-1],"macd":m["line"][-1],"macd_signal":m["signal"][-1],
@@ -90,8 +112,8 @@ def collect(at):
             if data is None:out[label]={"state":status};continue
             out[label]={"state":"OBSERVED_BREADTH",**krx_report(data,symbol,day=kr_day)}
         except Exception:out[label]={"state":"VALIDATION_BLOCKED"}
-    # The benchmark unlocks both issuer-relative comparisons. Prioritize it
-    # within the same three-request budget rather than retrying rate limits.
+    # Prioritize the shared benchmark under the same three-request budget.
+    # This may displace an individual issuer when provider throttling occurs.
     for symbol in ("SPY","AAPL","IBM"):
         label="MASSIVE_"+symbol
         try:
@@ -100,7 +122,7 @@ def collect(at):
             out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start,allow_lag=True)}
             print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY","target",us_day,"observed",out[label]["last"],flush=True)
         except Exception as exc:
-            allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER"}
+            allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER","UNSCHEDULED_BAR","RECENT_SESSION_COVERAGE","RECENT_CALENDAR_UNAVAILABLE"}
             reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else type(exc).__name__
             print("QT_PRICE_VALIDATION",label,reason,flush=True)
             out[label]={"state":"VALIDATION_BLOCKED"}
@@ -127,7 +149,7 @@ def selftest():
     rows=[]
     d=datetime(2025,12,5,tzinfo=ET);end=datetime(2026,12,4,tzinfo=ET)
     while d<=end:
-        if d.weekday()<5:
+        if scheduled_reference(d.date()):
             c=100+len(rows)*.1
             rows.append(dict(t=int(d.timestamp()*1000),o=c,h=c+1,l=c-1,c=c,v=1000))
         d+=timedelta(days=1)
@@ -142,15 +164,32 @@ def selftest():
     assert us_report(lagged,"AAPL",allow_lag=True)["last"]=="2026-12-03"
     try:us_report(lagged,"AAPL");raise AssertionError("strict last accepted")
     except ValueError:pass
+    base=dict(status="OK",ticker="AAPL",adjusted=True,results=rows)
+    for bad,reason in (
+        (rows[:-15]+rows[-14:],"RECENT_SESSION_COVERAGE"),
+        (rows[:-1]+[dict(rows[-1],t=int(datetime(2026,12,5,tzinfo=ET).timestamp()*1000))],"BAD_SESSION_ORDER"),
+    ):
+        try:us_report({**base,"results":bad},"AAPL")
+        except ValueError as exc:assert str(exc)==reason
+        else:raise AssertionError("invalid session accepted")
+    # A known holiday inside an otherwise ordered sample is not a session.
+    holiday=dict(rows[-1],t=int(datetime(2026,11,26,tzinfo=ET).timestamp()*1000))
+    inserted=sorted(rows+[holiday],key=lambda row:row["t"])
+    try:us_report({**base,"results":inserted},"AAPL")
+    except ValueError as exc:assert str(exc)=="UNSCHEDULED_BAR"
+    else:raise AssertionError("holiday accepted")
     from unittest.mock import patch
+    from contextlib import redirect_stdout
+    from io import StringIO
     calls=[]
-    def limited(url,*args):
+    def mock_request(url,*args):
         calls.append(url)
-        return ("HTTP_429",None)
-    with patch(__name__+".request_json",side_effect=limited):
-        result=collect(datetime(2026,12,7,10,30,tzinfo=timezone.utc))
-    assert len(calls)==5 and "/ticker/SPY/" in calls[2] and "/ticker/AAPL/" in calls[3] and "/ticker/IBM/" in calls[4]
-    assert all(row=={"state":"HTTP_429"} for row in result.values())
+        return "HTTP_429",None
+    with patch(__name__+".request_json",side_effect=mock_request),redirect_stdout(StringIO()):
+        observed=collect(datetime(2026,12,7,10,30,tzinfo=timezone.utc))
+    assert len(calls)==5 and "/ticker/SPY/" in calls[2]
+    assert "/ticker/AAPL/" in calls[3] and "/ticker/IBM/" in calls[4]
+    assert all(row=={"state":"HTTP_429"} for row in observed.values())
     print("QT_PRICE_REFERENCE_OFFLINE_PASS",flush=True)
 
 if __name__=="__main__":
