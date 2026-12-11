@@ -63,6 +63,45 @@ def envelope(report):
     return {"schema":"QT-DAILY-REFERENCE-TRANSFER-v1","status":"PARTIAL" if fund or price else "UNAVAILABLE",
         "fundamental":fund,"price_reference":price,"decision_authorized":False,"order_authorized":False,
         "independent_review_verified":False}
+def archived_short_reference(price,core):
+    """Optional versioned INPUT in the existing advisory assessment field.
+
+    Legacy readers discard assessment before validating the v4 core.
+    New readers independently validate the input, never its derived facts.
+    Only exact target-session short rows may enter the archive.
+    """
+    from price_packet import validate_short
+    advisory=price.get("assessment")
+    if not isinstance(advisory,dict) or "short_reference_input" not in advisory:return None
+    ext=validate_short(advisory["short_reference_input"],core)
+    if any(row["last"]!=core["sessions"]["US"] for row in ext["rows"].values()):
+        raise ValueError("ARCHIVE_SHORT_SESSION")
+    return ext
+
+def archive_envelope(report):
+    """Keep old transfer/core shapes; embed optional short input in advisory metadata."""
+    from price_packet import validate,validate_short,pack_short
+    from reference_assessment import assessment
+    legacy=legacy_archive_report(report)
+    packet=envelope(legacy)
+    core=packet["price_reference"]
+    if core:
+        advisory=assessment(legacy)
+        extension=report.get("price_partial_reference")
+        if extension is not None:
+            try:
+                original=report["price_reference"]
+                validate(original)
+                validated=validate_short(extension,original)
+                matched={label:row for label,row in validated["rows"].items()
+                    if row["last"]==core["sessions"]["US"]}
+                if matched:advisory["short_reference_input"]=pack_short(matched,core)
+            except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
+                # Optional bad input cannot poison the valid legacy packet.
+                pass
+        packet["price_reference"]={**core,"assessment":advisory}
+    return packet
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 def fetch(key):
@@ -75,6 +114,12 @@ def fetch(key):
     p=json.loads(body)
     if canonical(p)!=body or set(p)!={"schema","status","fundamental","price_reference","decision_authorized","order_authorized","independent_review_verified"} or p["schema"]!="QT-DAILY-REFERENCE-TRANSFER-v1" or any(p[k] is not False for k in ("decision_authorized","order_authorized","independent_review_verified")):raise ValueError("REPORT_SCHEMA")
     if p["status"]!="PARTIAL" or not(p["fundamental"] or p["price_reference"]):raise ValueError("NO_CURRENT_REFERENCE")
+    price=p["price_reference"]
+    if isinstance(price,dict) and isinstance(price.get("assessment"),dict) and "short_reference_input" in price["assessment"]:
+        from price_packet import validate
+        core={k:v for k,v in price.items() if k!="assessment"}
+        validate(core)
+        archived_short_reference(price,core)
     return body,p
 def fetch_ready(key,*,reader=fetch,sleep=time.sleep):
     # Retry only an authenticated, schema-valid but not-yet-ready reply.
