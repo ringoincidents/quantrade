@@ -21,6 +21,46 @@ class LocalCycleTest(unittest.TestCase):
         self.assertEqual(a["facts"]["MARKET:US"]["yield_10y_2y_bp"],50)
         self.assertEqual(a["verified_daily_cells"],0)
         self.assertFalse(a["decision_authorized"])
+    def test_v2_archive_partial_recomputes_reference_only(self):
+        import os,json
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        from daily_pull import archive,archive_root,canonical,envelope_v2,validate_v2,legacy_archive_report,envelope
+        from price_packet import pack_short
+        from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED
+        at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
+        core=pack({k:{"state":"VALIDATION_BLOCKED"} for k in LABELS},at)
+        dates=[date(2026,12,4)-timedelta(days=i) for i in range(100)]
+        first=[x for x in dates if x.weekday()<5 and x not in ANNUAL_US_CLOSED][60].isoformat()
+        sf={"close":100.,"return20":.1,"return60":.2,"volatility20":.3,"drawdown60":-.1}
+        row={"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":first,"last":"2026-12-04","features":sf,"long_blocker":"LONG_SESSION_COVERAGE"}
+        partial=pack_short({"MASSIVE_SPY":row,"MASSIVE_AAPL":{**row,"features":{**sf,"return20":.21}}},core)
+        report={"price_reference":core,"price_partial_reference":partial}
+        obj=envelope_v2(report,at)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"legacy";root.mkdir(mode=0o700)
+            v2=archive_root(root,2);v2.mkdir(mode=0o700)
+            raw=canonical(obj);sha,status=archive(v2,raw)
+            self.assertEqual(status,"ARCHIVED")
+            self.assertEqual(archive(v2,raw),(sha,"ALREADY_PRESENT"))
+            self.assertEqual(list(root.glob("*.json")),[])
+            p=v2/(sha+".json");os.utime(p,(at.timestamp(),at.timestamp()))
+            r=daily.market_assessment((int(at.timestamp()*1e9),sha,json.loads(p.read_bytes())))
+            self.assertEqual(r["reference_cells"],4)
+            self.assertEqual(r["verified_daily_cells"],0)
+            self.assertAlmostEqual(r["facts"]["US:AAPL"]["relative_spy20_pct"],10)
+            self.assertFalse(r["order_authorized"])
+            self.assertNotIn("above_sma200",r["facts"]["US:AAPL"])
+            with patch.object(daily,"PUBLIC",root),patch.dict(os.environ,{"QT_DAILY_REFERENCE_V2_ENABLED":"0"}):
+                self.assertEqual(daily.public_root(),root)
+                self.assertIsNone(daily.public_today("2026-12-07"))
+            with patch.object(daily,"PUBLIC",root),patch.dict(os.environ,{"QT_DAILY_REFERENCE_V2_ENABLED":"1"}):
+                self.assertEqual(daily.public_root(),v2)
+                if os.getuid()==0:self.assertEqual(daily.public_today("2026-12-07")[1],sha)
+        legacy=envelope(legacy_archive_report(report))
+        self.assertNotIn("price_partial_reference",legacy)
+        for change in ({"order_authorized":True},{"price_reference":None},{"price_partial_reference":{**partial,"captured_at":"invalid"}}):
+            with self.assertRaises(ValueError):validate_v2({**obj,**change},at)
     def test_local_cycle_never_invents_account_or_market(self):
         now=datetime.fromisoformat("2026-12-08T19:55:00+09:00")
         with tempfile.TemporaryDirectory() as tmp:
