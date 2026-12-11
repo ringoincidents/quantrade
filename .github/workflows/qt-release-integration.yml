@@ -8,6 +8,7 @@ on:
       - 'verification/**'
       - 'tests/**'
       - 'scripts/qt_release_offline.py'
+      - 'scripts/qt_release_copy_contract.py'
       - '.github/workflows/qt-release-integration.yml'
 permissions:
   contents: read
@@ -162,3 +163,6 @@ jobs:
           python verification/private-office/price_packet.py
           python verification/fundamental-case/price_reference.py --test
           python verification/private-office/reference_assessment.py
+
+      - name: Verify isolated runtime COPY contracts for actual deployment Dockerfiles
+        run: python -B scripts/qt_release_copy_contract.py
