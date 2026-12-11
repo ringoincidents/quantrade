@@ -10,6 +10,38 @@ import hashlib,json,math
 def digest(obj):
     return hashlib.sha256(json.dumps(obj,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
 
+def compare_candidate(candidate,eligible,held):
+    """Dated observed comparison, never a future-return or capital proposal.
+    Compare only actual positive-value held securities with same-session
+    reference observations. Missing observations remain explicit.
+    """
+    by={r["asset"]:r for r in eligible if r["held"]}
+    same_venue=sorted(a for a in held if a.startswith("US:") and a!=candidate["asset"])
+    rows=[]
+    for asset in same_venue:
+        other=by.get(asset)
+        if other is None:
+            rows.append({"asset":asset,"state":"MISSING_COMPARABLE_REFERENCE"})
+            continue
+        d20=candidate["relative_spy20_pct"]-other["relative_spy20_pct"]
+        d60=candidate["relative_spy60_pct"]-other["relative_spy60_pct"]
+        vol=candidate["annualized_volatility20_pct"]-other["annualized_volatility20_pct"]
+        dd=candidate["distance_from_60bar_peak_pct"]-other["distance_from_60bar_peak_pct"]
+        rows.append({"asset":asset,"state":"OBSERVED_COMPARISON_ONLY",
+            "relative_return20_spread_pp":round(d20,6),"relative_return60_spread_pp":round(d60,6),
+            "annualized_volatility20_spread_pp":round(vol,6),"distance_from_peak60_spread_pp":round(dd,6),
+            "observed_dominance":d20>=0 and d60>=0 and vol<=0 and dd>=0 and (d20>0 or d60>0 or vol<0 or dd>0)})
+    return {"basis":"SAME_SESSION_SPY_RELATIVE_PRICE_REFERENCE",
+        "session":candidate["session"],"baseline":"NO_CHANGE",
+        "candidate_is_held":candidate["held"],"same_venue_held_comparisons":rows,
+        "other_venue_held_count":sum(a.startswith("KRX:") for a in held),
+        "comparable_count":sum(r["state"]=="OBSERVED_COMPARISON_ONLY" for r in rows),
+        "expected_net_replacement_advantage_pct":None,"cash_alternative_return_pct":None,
+        "proposed_sale":None,"proposed_purchase":None,"target_weight":None,
+        "state":"BLOCKED_EXPECTED_RETURN_AND_CAPITAL_CONTEXT",
+        "missing":["ACCEPTED_FORWARD_RETURN_SCENARIOS","COMPARABLE_HORIZON","EXECUTION_COSTS_AND_TAX","RECONCILED_CASH_NAV","INDEPENDENT_RISK_REVIEW","APPROVED_POLICY"],
+        "decision_authorized":False,"order_authorized":False}
+
 def build(report,market_facts):
     if report["decision_authorized"] is not False or report["order_authorized"] is not False:
         raise ValueError("CASE_AUTHORITY")
@@ -52,7 +84,8 @@ def build(report,market_facts):
         if row["above_sma200"] is False:flags.append("BELOW_SMA200")
         if row["rsi14"]>=70:flags.append("RSI_GE_70")
         stage("CTR","PORT","REFERENCE_ONLY",{"mechanical_challenge_flags":flags},["INDEPENDENT_REVIEW","BEAR_CASE","VALUATION"])
-        stage("PORT","RISK","BLOCKED",{"baseline":"NO_CHANGE","already_held":row["held"]},["RECONCILED_NAV_CASH","FUNDED_ALTERNATIVES","FEES"])
+        comparison=compare_candidate(row,eligible,held)
+        stage("PORT","RISK","BLOCKED",{"baseline":"NO_CHANGE","already_held":row["held"],"opportunity_comparison":comparison},comparison["missing"])
         stage("RISK","IC","BLOCKED",{},["EXACT_PLAN","INDEPENDENT_RISK","ACTUAL_NAV_DRAWDOWN"])
         stage("IC","HQ","BLOCKED",{"disposition":"DEFER_INSUFFICIENT_EVIDENCE"},["INDEPENDENT_ACCEPTANCE","AUTHORIZED_QUORUM"])
         cases.append({"asset":row["asset"],"stages":stages,"terminal_sha256":stages[-1]["sha256"]})
