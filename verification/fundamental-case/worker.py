@@ -2,7 +2,7 @@
 import json,os,socket,threading
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-from case_pilot import Transport,query_report,DartFundamentalObservationProvider,DartProviderConfig
+from case_pilot import Transport,query_report,DartFundamentalObservationProvider,DartProviderConfig,collect_share_count_reference
 from research_link import Verifier,PATH,PORT,mac,response_message,validate
 from work_lifecycle import Lifecycle
 
@@ -56,6 +56,8 @@ class Work:
             now=datetime.now(timezone.utc)
             p=DartFundamentalObservationProvider(api_key=key,transport=t,config=DartProviderConfig(statement_scope="CFS",allow_ofs_fallback=False,max_list_pages=4,report_codes=("11011",)),now=lambda:now,corp_code_overrides={"005930":"00126380"})
             r=query_report(p,t,now)
+            shares=collect_share_count_reference(t,r,key)
+            if shares is not None:r["share_count_reference"]=shares
             r["observed_at"]=datetime.now(timezone.utc).isoformat()
             validate(r)
         except Exception:
