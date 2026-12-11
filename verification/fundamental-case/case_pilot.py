@@ -244,6 +244,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(r["ratios"]["operating_margin_pct"],"20.00")
         self.assertEqual(r["ratios"]["liabilities_to_equity_pct"],"50.00")
         self.assertFalse(r["trade_authority"])
+    def test_parent_attribution_exact_cached_totals(self):
+        r=analyze(self.fixture());t=Transport()
+        keys=tuple(sorted({"corp_code":"00126380","bsns_year":"2025","reprt_code":"11011","fs_div":"CFS"}.items()))
+        data=[("BS","Equity",200),("BS","EquityAttributableToOwnersOfParent",190),
+            ("BS","NoncontrollingInterests",10),("IS","ProfitLoss",15),
+            ("IS","ProfitLossAttributableToOwnersOfParent",16),("IS","ProfitLossAttributableToNoncontrollingInterests",-1)]
+        rows=[dict(account_id="ifrs-full_"+key,sj_div=kind,account_detail="-",rcept_no=r["filing_ref"],currency="KRW",
+            thstrm_nm="제 57 기말" if kind=="BS" else "제 57 기",thstrm_amount=str(value*10**12))
+            for kind,key,value in data]
+        t.cache[("fnlttSinglAcntAll.json",keys)]={"status":"000","list":rows}
+        o=owner_attribution_reference(t,r)
+        self.assertEqual(o["metrics"]["parent_profit"],"16000000000000")
+        self.assertFalse(o["owner_cash_flow_verified"])
+        self.assertEqual(t.calls,0)
+        rows[-1]["thstrm_amount"]="0"
+        self.assertIsNone(owner_attribution_reference(t,r))
+        rows[-1]["thstrm_amount"]="-1000000000000"
+        rows[-1]["rcept_no"]="20260301000002"
+        self.assertIsNone(owner_attribution_reference(t,r))
+        rows[-1]["rcept_no"]=r["filing_ref"];rows.append(dict(rows[1]))
+        self.assertIsNone(owner_attribution_reference(t,r))
     def test_optional_cash_flow(self):
         rows=self.fixture()
         for key,value in zip(CASH_KEYS.values(),(50,20)):
