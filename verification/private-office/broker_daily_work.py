@@ -17,26 +17,64 @@ def public_root():
     from daily_pull import archive_root,v2_enabled
     return archive_root(PUBLIC,2 if v2_enabled() else 1)
 
+def read_public_reference(path,version):
+    from daily_pull import V1_SCHEMA,V2_SCHEMA,validate_v2,canonical
+    # Bind metadata and bytes to the same open descriptor; never follow symlinks.
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
+        st=os.fstat(f.fileno())
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077 and st.st_size<=32768)
+        raw=f.read(32769)
+        after=os.fstat(f.fileno())
+        require(len(raw)==st.st_size and after.st_mtime_ns==st.st_mtime_ns and after.st_size==st.st_size)
+    require(hashlib.sha256(raw).hexdigest()==path.stem)
+    x=json.loads(raw)
+    require(x["schema"]==(V2_SCHEMA if version==2 else V1_SCHEMA) and x["decision_authorized"] is False and x["order_authorized"] is False)
+    if version==2:
+        require(canonical(x)==raw)
+        validate_v2(x,datetime.fromtimestamp(st.st_mtime,timezone.utc))
+    return st.st_mtime_ns,path.stem,x
+
+def checked_public_root(root):
+    st=root.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077)
+
 def public_today(day):
-    from daily_pull import V1_SCHEMA,V2_SCHEMA,v2_enabled,validate_v2,canonical
+    from daily_pull import v2_enabled
     version=2 if v2_enabled() else 1
     root=public_root()
-    if version==2:
-        require(root.is_dir() and not root.is_symlink() and root.stat().st_uid==0 and not root.stat().st_mode&0o077)
+    if version==2:checked_public_root(root)
     records=[]
     for p in root.glob("*.json"):
-        st=p.lstat()
-        require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077 and st.st_size<=32768)
-        raw=p.read_bytes()
-        require(hashlib.sha256(raw).hexdigest()==p.stem)
-        if datetime.fromtimestamp(st.st_mtime,a.KST).date().isoformat()!=day:continue
-        x=json.loads(raw)
-        require(x["schema"]==(V2_SCHEMA if version==2 else V1_SCHEMA) and x["decision_authorized"] is False and x["order_authorized"] is False)
-        if version==2:
-            require(canonical(x)==raw)
-            validate_v2(x,datetime.fromtimestamp(st.st_mtime,timezone.utc))
-        records.append((st.st_mtime_ns,p.stem,x))
+        item=read_public_reference(p,version)
+        if datetime.fromtimestamp(item[0]/1e9,a.KST).date().isoformat()==day:records.append(item)
     return max(records,key=lambda x:x[0]) if records else None
+
+def historical_public_reference(sha,day,as_of):
+    """Exact previously recorded digest only, never a current-data fallback.
+    Retain historical receipt access across flags without selecting new data
+    from an inactive root. A pre-v2 executable still cannot read v2 receipts.
+    """
+    import re
+    from daily_pull import archive_root
+    require(isinstance(sha,str) and re.fullmatch("[a-f0-9]{64}",sha))
+    require(as_of.utcoffset() is not None)
+    require(datetime.fromisoformat(day).date().isoformat()==day)
+    matches=[]
+    for version in (1,2):
+        root=archive_root(PUBLIC,version)
+        try:checked_public_root(root)
+        except FileNotFoundError:continue
+        p=root/(sha+".json")
+        try:p.lstat()
+        except FileNotFoundError:continue
+        # Any invalid exact match blocks instead of falling through.
+        item=read_public_reference(p,version)
+        t=datetime.fromtimestamp(item[0]/1e9,timezone.utc)
+        require(t<=as_of and t.astimezone(a.KST).date().isoformat()==day)
+        matches.append(item)
+    require(len(matches)==1)
+    return matches[0]
+
 def market_assessment(market,*,held_issuers=None):
     """Run the existing departmental analysis on the actual signed archive.
     The transfer envelope carries fundamental and price inputs, not an
@@ -177,18 +215,7 @@ def attach_sop_readback(organization,archive,now):
     a.verify(bp)
     require(read_private(bp,"observation")["sha256"]==r["broker_sha256"])
     if r["market_sha256"] is not None:
-        import re
-        require(isinstance(r["market_sha256"],str) and re.fullmatch("[a-f0-9]{64}",r["market_sha256"]))
-        mp=public_root()/(r["market_sha256"]+".json")
-        require(mp.is_file() and not mp.is_symlink() and mp.stat().st_uid==0 and not mp.stat().st_mode&0o077 and mp.stat().st_size<=32768)
-        raw=mp.read_bytes()
-        require(hashlib.sha256(raw).hexdigest()==r["market_sha256"])
-        market=json.loads(raw)
-        from daily_pull import V1_SCHEMA,V2_SCHEMA,v2_enabled,validate_v2,canonical
-        require(market["schema"]==(V2_SCHEMA if v2_enabled() else V1_SCHEMA) and market["decision_authorized"] is False and market["order_authorized"] is False)
-        if market["schema"]==V2_SCHEMA:
-            require(canonical(market)==raw)
-            validate_v2(market,datetime.fromtimestamp(mp.stat().st_mtime,timezone.utc))
+        historical_public_reference(r["market_sha256"],day.isoformat(),observed)
     occurrence=next(x for x in sop.period_plan(day) if x["sop"]=="EVENING")
     require(observed>=datetime.fromisoformat(occurrence["window_start"]))
     wid=organization.stage_sop_reference(occurrence)
