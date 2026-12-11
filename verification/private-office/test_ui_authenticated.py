@@ -42,6 +42,44 @@ class AuthUI(unittest.TestCase):
         self.assertEqual(obj["status"],"UNAVAILABLE")
         self.assertFalse(obj["order_authorized"])
         self.assertEqual(self.request(d.PATH,extra=h)[0],403)
+    def test_versioned_daily_export_is_opt_in_and_domain_bound(self):
+        import daily_pull as d
+        import time
+        from datetime import datetime,timezone,date,timedelta
+        from unittest.mock import patch
+        from price_packet import pack,pack_short,LABELS
+        from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED
+        at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
+        core=pack({k:{"state":"VALIDATION_BLOCKED"} for k in LABELS},at)
+        dates=[date(2026,12,4)-timedelta(days=i) for i in range(100)]
+        first=[x for x in dates if x.weekday()<5 and x not in ANNUAL_US_CLOSED][60].isoformat()
+        row={"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":first,"last":"2026-12-04",
+             "features":{"close":100.,"return20":.1,"return60":.2,"volatility20":.3,"drawdown60":-.1},
+             "long_blocker":"LONG_SESSION_COVERAGE"}
+        partial=pack_short({"MASSIVE_SPY":row},core)
+        report={"price_reference":core,"price_partial_reference":partial}
+        k="b"*64
+        self.server.daily_pull_verifier=d.Verifier(k)
+        def headers(nonce,version):
+            stamp=str(int(time.time()))
+            return {"X-QT-Time":stamp,"X-QT-Nonce":nonce,"X-QT-Signature":d.mac(d.key_bytes(k),d.request_message(stamp,nonce,version=version))}
+        h=headers("1"*32,2)
+        with patch.dict("os.environ",{"QT_DAILY_REFERENCE_V2_ENABLED":"0"}):
+            self.assertEqual(self.request(d.PATH_V2,extra=h)[0],404)
+        with patch.dict("os.environ",{"QT_DAILY_REFERENCE_V2_ENABLED":"1"}),patch("server.research_report",return_value=report),patch("ui_authenticated.datetime") as clock:
+            clock.now.return_value=at
+            self.assertEqual(self.request(d.PATH_V2,extra=headers("2"*32,1))[0],403)
+            status,meta,body=self.request(d.PATH_V2,extra=h)
+            self.assertEqual(status,200)
+            self.assertEqual(meta["X-QT-Response-Signature"],d.mac(d.key_bytes(k),d.reply_message(h["X-QT-Time"],h["X-QT-Nonce"],body.encode(),version=2)))
+            obj=d.validate_v2(json.loads(body),at)
+            self.assertEqual(obj["price_partial_reference"],partial)
+            self.assertFalse(obj["decision_authorized"])
+            self.assertEqual(self.request(d.PATH_V2,extra=h)[0],403)
+            status,_,body=self.request(d.PATH,extra=headers("3"*32,1))
+            self.assertEqual(status,200)
+            self.assertNotIn("price_partial_reference",json.loads(body))
+            self.assertEqual(json.loads(body)["schema"],d.V1_SCHEMA)
     def test_private_routes_stay_locked_without_storage(self):
         self.assertEqual(self.request("/chart-lab")[0],303)
         self.login()
