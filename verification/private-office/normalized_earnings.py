@@ -41,6 +41,23 @@ def _allocate(total, common, preferred, priority):
             'preferred': str(common_per_share + priority)}
 
 
+def adjusted_profit(profit, adjustments, review_ref):
+    if not isinstance(adjustments, (list, tuple)) or len(adjustments) > 100:
+        raise ValueError('ADJUSTMENTS_REQUIRED')
+    _ref(review_ref)  # even an explicit empty review
+    ids = set()
+    for item in adjustments:
+        key = _ref(item['item_id'])
+        if key in ids:
+            raise ValueError('DUPLICATE_ADJUSTMENT')
+        ids.add(key)
+        _ref(item['source_ref'])
+        if item['basis'] != 'AFTER_TAX_PARENT_ATTRIBUTED':
+            raise ValueError('ADJUSTMENT_BASIS')
+        profit -= _money(item['signed_effect_krw'])
+    return profit
+
+
 def normalize(*, asset_id, as_of, annual_rows, share_reference, rights):
     """Five consecutive calendar-year parent-attributed observations.
 
@@ -70,20 +87,8 @@ def normalize(*, asset_id, as_of, annual_rows, share_reference, rights):
             receipts.add(receipt)
             years.append(end.year)
             profit = _money(row['parent_profit_krw'])
-            adjustments = row['after_tax_parent_nonrecurring_items']
-            if not isinstance(adjustments, (list, tuple)) or len(adjustments) > 100:
-                raise ValueError('ADJUSTMENTS_REQUIRED')
-            _ref(row['adjustment_review_ref'])  # even an explicit empty review
-            ids = set()
-            for item in adjustments:
-                key = _ref(item['item_id'])
-                if key in ids:
-                    raise ValueError('DUPLICATE_ADJUSTMENT')
-                ids.add(key)
-                _ref(item['source_ref'])
-                if item['basis'] != 'AFTER_TAX_PARENT_ATTRIBUTED':
-                    raise ValueError('ADJUSTMENT_BASIS')
-                profit -= _money(item['signed_effect_krw'])
+            profit = adjusted_profit(profit, row['after_tax_parent_nonrecurring_items'],
+                                     row['adjustment_review_ref'])
             earnings.append(profit)
             bridge = row.get('owner_cash_bridge')
             owner = None
