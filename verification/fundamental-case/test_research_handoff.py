@@ -54,6 +54,32 @@ class Tests(unittest.TestCase):
             out=fetch(KEY,connection_factory=self.conn)
             self.assertEqual(out["price_reference"],core)
             self.assertNotIn("price_partial_reference",out)
+    def test_owner_attribution_signed_and_v2_reference_only(self):
+        from copy import deepcopy
+        from daily_pull import envelope,envelope_v2,validate_v2
+        from reference_assessment import assessment
+        r=fixture()
+        o={"basis":"CFS_ANNUAL_PARENT_ATTRIBUTION_EXACT_KRW","metric_unit":"KRW",
+            "filing_ref":r["filing_ref"],"period":r["period"],"available_at":r["publication_date_eod"],
+            "metrics":{k:str(v*10**12) for k,v in {"equity":200,"parent_equity":190,"noncontrolling_equity":10,
+                "net_income":15,"parent_profit":16,"noncontrolling_profit":-1}.items()},
+            "share_class_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
+        r["owner_attribution_reference"]=o
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        out=fetch(KEY,connection_factory=self.conn)
+        self.assertEqual(out["owner_attribution_reference"],o)
+        self.assertNotIn("owner_attribution_reference",envelope(out)["fundamental"])
+        now=datetime.now(timezone.utc)
+        self.assertEqual(validate_v2(envelope_v2(out,now),now)["fundamental"]["owner_attribution_reference"],o)
+        result=assessment(out)
+        facts=result["facts"]["KRX:005930"]["owner_attribution_reference"]
+        self.assertEqual(facts["parent_profit_to_year_end_parent_equity_pct"],"8.42")
+        self.assertIsNone(facts["fair_value"])
+        self.assertFalse(result["order_authorized"])
+        for key,value in (("filing_ref","20260310002821"),("valuation_authorized",True),("metrics",{**o["metrics"],"parent_profit":"0"})):
+            bad=deepcopy(r);bad["owner_attribution_reference"][key]=value
+            with self.assertRaises(ValueError):validate(bad)
     def test_optional_cash_flow_signed(self):
         r=fixture()
         cash={"basis":"CFS_ANNUAL_EXACT_CFO_PPE_ONLY","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"metrics":{"operating_cash_flow":"50.000","ppe_cash_purchase":"20.000"},"full_fcf_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
