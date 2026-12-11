@@ -35,6 +35,14 @@ def build(broker,portfolio,coverage,positions,market_facts,source_states):
         rows["RISK"]=out("PARTIAL_REFERENCE",{"securities_stress_native":stress,"actual_nav_stress":None,"coverage":scope("RISK")},["FULL_EXPOSURE","CORRELATION","DRAWDOWN","PENDING_ORDERS","INDEPENDENT_OPINION"])
         rows["PERF"]=out("PARTIAL_REFERENCE",{"unrealized_pnl_native":{k:str(pnl[k]) if missing[k]==0 else None for k in native},"missing_pnl_positions":missing,"total_return":None},["CASH_FLOWS","FILLS","DIVIDENDS","TAX","BENCHMARK"])
         rows["STR"]=out("BLOCKED",{"coverage":scope("STR")},["VALIDATED_STRATEGY","UNIVERSE","ALTERNATIVES"])
+        from sector_rotation import analyze
+        rotation = analyze(market_facts.get("SECTOR_ROTATION_PANEL"), s["finished_at"])
+        for role in ("TECH", "STR"):
+            rows[role]["facts"]["sector_rotation"] = rotation
+            if rotation["state"] == "OBSERVED_REFERENCE":
+                rows[role]["state"] = "PARTIAL_REFERENCE"
+            else:
+                rows[role]["missing"].append(rotation["reason"] or "OBSERVED_SECTOR_PANEL_REQUIRED")
         rows["CTR"]=out("BLOCKED",{"coverage":scope("CTR")},["EXACT_CASE","INDEPENDENT_CHALLENGE"])
         rows["IC"]=out("BLOCKED",{"coverage":scope("IC")},["INDEPENDENT_RISK","COUNTER_REVIEW","CASE"])
         rows["DEC"]=out("BLOCKED",{},["ACCEPTED_IC_DIRECTION","EXACT_PLAN_RISK"])

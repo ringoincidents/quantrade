@@ -51,6 +51,14 @@ def audit_task(t, report, schedule):
         facts={"required_cells":required,"reference_cells":reference,"verified_daily_cells":verified,
                "missing_reference_cells":required-reference,"issuer_count":cov["issuer_count"]}
         missing += ["OFFICIAL_CLOSE_FINALITY","SOURCE_PARITY","TEN_SESSIONS"]
+    elif h=="HO-02":
+        rotation = d.get("STR", {}).get("facts", {}).get("sector_rotation", {})
+        if rotation.get("state") == "OBSERVED_REFERENCE" and rotation.get("mode") == "OBSERVED":
+            facts = {"observed_sectors":rotation["sector_count"], "session":rotation["session"],
+                     "sector_panel_sha256":rotation["source_sha256"], "capital_flows_verified":False}
+        else:
+            missing.append(rotation.get("reason") or "OBSERVED_SECTOR_PANEL_REQUIRED")
+        missing += ["DIRECT_SECTOR_FLOWS", "FUNDED_ALTERNATIVES_AND_COSTS", "OUT_OF_SAMPLE_VALIDATION"]
     elif h=="HO-10" and (report or {}).get("positions"):
         scenarios=portfolio_scenarios(report["positions"])
         if scenarios:
