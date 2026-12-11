@@ -54,6 +54,21 @@ class Tests(unittest.TestCase):
             out=fetch(KEY,connection_factory=self.conn)
             self.assertEqual(out["price_reference"],core)
             self.assertNotIn("price_partial_reference",out)
+    def test_share_counts_signed_and_reconciled(self):
+        from copy import deepcopy
+        r=fixture()
+        sc={"basis":"DART_ANNUAL_SHARE_COUNTS_AS_REPORTED","filing_ref":r["filing_ref"],"period":r["period"],"available_at":r["publication_date_eod"],
+            "classes":{label:dict(zip(("cumulative_issued","cumulative_reduced","issued","treasury","outstanding"),counts)) for label,counts in (("COMMON",(110,10,100,5,95)),("PREFERRED",(30,10,20,2,18)),("TOTAL",(140,20,120,7,113)))},
+            "current_share_count_verified":False,"class_rights_verified":False,"eps_denominator_verified":False,"valuation_authorized":False}
+        r["share_count_reference"]=sc
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        self.assertEqual(fetch(KEY,connection_factory=self.conn)["share_count_reference"],sc)
+        for key,value in (("valuation_authorized",True),("period","2024-12-31")):
+            bad=deepcopy(r);bad["share_count_reference"][key]=value
+            with self.assertRaises(ValueError):validate(bad)
+        bad=deepcopy(r);bad["share_count_reference"]["classes"]["COMMON"]["outstanding"]=96
+        with self.assertRaises(ValueError):validate(bad)
     def test_owner_attribution_signed_reference_only(self):
         from copy import deepcopy
         r=fixture()
