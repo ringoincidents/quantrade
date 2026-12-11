@@ -113,6 +113,15 @@ def assessment(r, *, held_issuers=None):
             c={k:Decimal(v) for k,v in cash["metrics"].items()}
             facts["KRX:005930"]["cash_flow_reference"]={**cash,"cash_after_tangible_capex_krw_trillion":str(c["operating_cash_flow"]-c["ppe_cash_purchase"]),"operating_cash_flow_margin_pct":str((c["operating_cash_flow"]/m["revenue"]*100).quantize(Decimal("0.01"))),"valuation_ready":False}
             add("ISSUER","KRX:005930",["cash_flow"],"DART same annual filing CFO and tangible capex only; not full FCF or owner earnings")
+        if "owner_attribution_reference" in r:
+            from research_link import validate_owner_attribution
+            o=validate_owner_attribution(r["owner_attribution_reference"],r["filing_ref"],r["period"],r["publication_date_eod"],r["metrics"])
+            v={k:Decimal(x) for k,x in o["metrics"].items()}
+            facts["KRX:005930"]["owner_attribution_reference"]={**o,
+                "parent_profit_to_year_end_parent_equity_pct":str((v["parent_profit"]/v["parent_equity"]*100).quantize(Decimal(".01"))),
+                "parent_profit_share_pct":str((v["parent_profit"]/v["net_income"]*100).quantize(Decimal(".01"))) if v["net_income"]>0 else None,
+                "book_value_per_share":None,"owner_cash_flow_per_share":None,"fair_value":None,
+                "normalization_verified":False,"independent_review":False}
         if "comparative_reference" in r:
             from research_link import validate_comparative
             c=validate_comparative(r["comparative_reference"],r["filing_ref"],r["period"],r["publication_date_eod"],current_assets=m["assets"])
