@@ -5,7 +5,15 @@ from datetime import datetime,timezone
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler,HTTPSHandler
 import ssl
 PATH="/internal/v1/daily-reference"
+PATH_V2="/internal/v2/daily-reference"
 URL="https://private-office-auth-verification.up.railway.app"+PATH
+V1_SCHEMA="QT-DAILY-REFERENCE-TRANSFER-v1"
+V2_SCHEMA="QT-DAILY-REFERENCE-TRANSFER-v2"
+def v2_enabled():return os.getenv("QT_DAILY_REFERENCE_V2_ENABLED")=="1"
+def archive_root(root,version):
+    if version not in (1,2):raise ValueError("VERSION")
+    root=Path(root)
+    return root if version==1 else root.with_name(root.name+"-v2")
 MAX=32768
 SKEW=60
 HEX=re.compile(r"[0-9a-f]{64}")
@@ -16,16 +24,20 @@ def key_bytes(s):
     if not isinstance(s,str) or not HEX.fullmatch(s):raise ValueError("KEY")
     return bytes.fromhex(s)
 def mac(k,b):return hmac.new(k,b,hashlib.sha256).hexdigest()
-def request_message(stamp,nonce):return ("qt-daily-pull-v1\nGET\n"+PATH+"\n"+stamp+"\n"+nonce).encode()
-def reply_message(stamp,nonce,body):return ("qt-daily-pull-response-v1\n"+stamp+"\n"+nonce+"\n"+digest(body)).encode()
+def request_message(stamp,nonce,*,version=1):
+    if version not in (1,2):raise ValueError("VERSION")
+    return ("qt-daily-pull-v"+str(version)+"\nGET\n"+(PATH if version==1 else PATH_V2)+"\n"+stamp+"\n"+nonce).encode()
+def reply_message(stamp,nonce,body,*,version=1):
+    if version not in (1,2):raise ValueError("VERSION")
+    return ("qt-daily-pull-response-v"+str(version)+"\n"+stamp+"\n"+nonce+"\n"+digest(body)).encode()
 class Verifier:
     def __init__(self,key,clock=time.time):
         self.key=key_bytes(key);self.clock=clock;self.used={};self.lock=threading.Lock()
-    def check(self,stamp,nonce,sig):
+    def check(self,stamp,nonce,sig,*,version=1):
         if not re.fullmatch(r"[0-9]{1,12}",stamp or "") or not NONCE.fullmatch(nonce or "") or not HEX.fullmatch(sig or ""):return "HEADER_FORMAT"
         now=int(self.clock())
         if abs(now-int(stamp))>SKEW:return "CLOCK_WINDOW"
-        if not hmac.compare_digest(mac(self.key,request_message(stamp,nonce)),sig):return "SIGNATURE_MISMATCH"
+        if not hmac.compare_digest(mac(self.key,request_message(stamp,nonce,version=version)),sig):return "SIGNATURE_MISMATCH"
         with self.lock:
             self.used={k:v for k,v in self.used.items() if v>=now}
             if nonce in self.used:return "REPLAY"
@@ -63,17 +75,42 @@ def envelope(report):
     return {"schema":"QT-DAILY-REFERENCE-TRANSFER-v1","status":"PARTIAL" if fund or price else "UNAVAILABLE",
         "fundamental":fund,"price_reference":price,"decision_authorized":False,"order_authorized":False,
         "independent_review_verified":False}
+def validate_v2(p,now):
+    from price_packet import validate,validate_short
+    fields={"schema","status","fundamental","price_reference","price_partial_reference","decision_authorized","order_authorized","independent_review_verified"}
+    if not isinstance(p,dict) or set(p)!=fields or p["schema"]!=V2_SCHEMA or any(p[k] is not False for k in ("decision_authorized","order_authorized","independent_review_verified")):raise ValueError("V2_SCHEMA")
+    if now.utcoffset() is None:raise ValueError("V2_CLOCK")
+    fund=p["fundamental"];core=p["price_reference"];partial=p["price_partial_reference"]
+    if p["status"]!=("PARTIAL" if fund is not None or core is not None else "UNAVAILABLE"):raise ValueError("V2_STATUS")
+    if fund is not None:
+        from research_link import validate as validate_fund
+        clean=validate_fund({**fund,"state":"REPORT_READY","valuation_authority":False,"portfolio_authority":False,"trade_authority":False},clock=now.timestamp)
+        if envelope(clean)["fundamental"]!=fund:raise ValueError("V2_FUNDAMENTAL")
+    if core is not None:validate(core,now)
+    if partial is not None:
+        if core is None:raise ValueError("V2_CORE_MISSING")
+        validate_short(partial,core)
+    return p
+
+def envelope_v2(report,now):
+    p={**envelope(report),"schema":V2_SCHEMA,"price_partial_reference":report.get("price_partial_reference")}
+    return validate_v2(p,now)
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
-def fetch(key):
+def fetch(key,*,version=1):
+    if version not in (1,2):raise ValueError("VERSION")
+    url=URL if version==1 else URL.removesuffix(PATH)+PATH_V2
     k=key_bytes(key);stamp=str(int(time.time()));nonce=secrets.token_hex(16)
-    req=Request(URL,headers={"X-QT-Time":stamp,"X-QT-Nonce":nonce,"X-QT-Signature":mac(k,request_message(stamp,nonce))})
+    req=Request(url,headers={"X-QT-Time":stamp,"X-QT-Nonce":nonce,"X-QT-Signature":mac(k,request_message(stamp,nonce,version=version))})
     with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ssl.create_default_context())).open(req,timeout=20) as r:
-        if r.status!=200 or r.geturl()!=URL:raise ValueError("HTTP")
+        if r.status!=200 or r.geturl()!=url:raise ValueError("HTTP")
         body=r.read(MAX+1);sig=r.headers.get("X-QT-Response-Signature","")
-    if len(body)>MAX or not HEX.fullmatch(sig) or not hmac.compare_digest(mac(k,reply_message(stamp,nonce,body)),sig):raise ValueError("RESPONSE_AUTH")
+    if len(body)>MAX or not HEX.fullmatch(sig) or not hmac.compare_digest(mac(k,reply_message(stamp,nonce,body,version=version)),sig):raise ValueError("RESPONSE_AUTH")
     p=json.loads(body)
-    if canonical(p)!=body or set(p)!={"schema","status","fundamental","price_reference","decision_authorized","order_authorized","independent_review_verified"} or p["schema"]!="QT-DAILY-REFERENCE-TRANSFER-v1" or any(p[k] is not False for k in ("decision_authorized","order_authorized","independent_review_verified")):raise ValueError("REPORT_SCHEMA")
+    if canonical(p)!=body:raise ValueError("REPORT_SCHEMA")
+    if version==2:validate_v2(p,datetime.now(timezone.utc))
+    elif set(p)!={"schema","status","fundamental","price_reference","decision_authorized","order_authorized","independent_review_verified"} or p["schema"]!="QT-DAILY-REFERENCE-TRANSFER-v1" or any(p[k] is not False for k in ("decision_authorized","order_authorized","independent_review_verified")):raise ValueError("REPORT_SCHEMA")
     if p["status"]!="PARTIAL" or not(p["fundamental"] or p["price_reference"]):raise ValueError("NO_CURRENT_REFERENCE")
     return body,p
 def fetch_ready(key,*,reader=fetch,sleep=time.sleep):
@@ -110,7 +147,9 @@ def main():
     key=Path("/etc/quantrade-verify/daily-pull.key")
     root=Path("/var/lib/qt-operator-reports/daily-reference")
     if key.is_symlink() or key.stat().st_mode & 0o077 or key.stat().st_uid!=os.getuid():raise ValueError("KEY_FILE")
-    body,p=fetch_ready(key.read_text().strip());sha,state=archive(root,body)
+    version=2 if v2_enabled() else 1
+    body,p=fetch_ready(key.read_text().strip(),reader=lambda k:fetch(k,version=version))
+    sha,state=archive(archive_root(root,version),body)
     print("QT_DAILY_PULL",state,sha,"price",bool(p["price_reference"]),"filing",bool(p["fundamental"]),"decision_authorized=false",flush=True)
 def selftest():
     import tempfile
