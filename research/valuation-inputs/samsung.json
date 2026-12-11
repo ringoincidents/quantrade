@@ -1,0 +1,255 @@
+{
+  "as_of": "2026-12-12",
+  "issuer": "Samsung Electronics",
+  "currency": "KRW",
+  "documents": {
+    "2017": {
+      "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2017_con_quarter04_all.pdf",
+      "sha256": "0ec7cfa27109598b51993aff70cdd8d56df0d0c7136b49af7642b456d8987150",
+      "known_by": "2026-12-11",
+      "locator": "EPS note / profit attributable to owners; current and comparative years"
+    },
+    "2019": {
+      "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2019_con_quarter04_all.pdf",
+      "sha256": "ae97c022775f209f007ebab94e3dfc76b16ddc7cae7624b72d2ddf96581d2826",
+      "known_by": "2026-12-11",
+      "locator": "EPS note / profit attributable to owners; current and comparative years"
+    },
+    "2021": {
+      "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2021_con_quarter04_all.pdf",
+      "sha256": "793ab1738fbd1d456e3ebf3a8dab6bc46987cbaaeb86665f8e5f387fa873639c",
+      "known_by": "2026-12-11",
+      "locator": "EPS note / profit attributable to owners; current and comparative years"
+    },
+    "2023": {
+      "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+      "sha256": "48fe59da384b1449113745892fa28067190c647786caa53bcd8663e0aa2e7c30",
+      "known_by": "2026-12-11",
+      "locator": "EPS note / profit attributable to owners; current and comparative years"
+    },
+    "2025": {
+      "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+      "sha256": "533412fef907b699c3ce52e060a5717c25acbbc598de5a001b3a0dc9577a3574",
+      "known_by": "2026-12-11",
+      "locator": "EPS note / profit attributable to owners; current and comparative years"
+    },
+    "eps": {
+      "url": "https://dart.fss.or.kr/report/viewer.do?rcpNo=20260310002820&dcmNo=11104488&eleId=51&offset=2046222&length=27161&dtd=dart4.xsd",
+      "sha256": "6d2ac839a99590b15bd37f9f50e95dddc7ebe65d54b69ad02d0620e7a7c4b764",
+      "known_by": "2026-03-10"
+    },
+    "charter": {
+      "url": "https://dart.fss.or.kr/report/viewer.do?rcpNo=20260310002820&dcmNo=11104490&eleId=1&offset=592&length=35233&dtd=dart4.xsd",
+      "sha256": "f10be09afe9272a2e3edcba997225111ed0a81e9bfc8a62f906c5020c03e491b",
+      "known_by": "2026-03-10"
+    }
+  },
+  "eps": [
+    {
+      "issuer": "Samsung Electronics",
+      "currency": "KRW",
+      "amount_unit": "MILLION_MAJOR",
+      "eps_unit": "MAJOR_PER_SHARE",
+      "share_unit": "SHARES",
+      "eps_decimal_places": 0,
+      "scope": "CONSOLIDATED_PARENT",
+      "period_end": "2024-12-31",
+      "available_date": "2026-03-10",
+      "filing_ref": "eps",
+      "dilution_review_ref": "eps:note 26 denominator reconciliation and PSU terms",
+      "parent_profit": "33621363",
+      "dilutive_parent_income_adjustment": "0",
+      "classes": [
+        {
+          "class_id": "ordinary",
+          "basic_allocated_profit": "29547625",
+          "weighted_average_basic_shares": 5969671673,
+          "basic_reported_eps": "4950",
+          "diluted_allocated_profit": "29547625",
+          "weighted_average_diluted_shares": 5969671673,
+          "diluted_reported_eps": "4950",
+          "incremental_dilutive_shares": 0
+        },
+        {
+          "class_id": "preference",
+          "basic_allocated_profit": "4073738",
+          "weighted_average_basic_shares": 822871378,
+          "basic_reported_eps": "4951",
+          "diluted_allocated_profit": "4073738",
+          "weighted_average_diluted_shares": 822871378,
+          "diluted_reported_eps": "4951",
+          "incremental_dilutive_shares": 0
+        }
+      ]
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "currency": "KRW",
+      "amount_unit": "MILLION_MAJOR",
+      "eps_unit": "MAJOR_PER_SHARE",
+      "share_unit": "SHARES",
+      "eps_decimal_places": 0,
+      "scope": "CONSOLIDATED_PARENT",
+      "period_end": "2025-12-31",
+      "available_date": "2026-03-10",
+      "filing_ref": "eps",
+      "dilution_review_ref": "eps:note 26 denominator reconciliation and PSU terms",
+      "parent_profit": "44260956",
+      "dilutive_parent_income_adjustment": "0",
+      "classes": [
+        {
+          "class_id": "ordinary",
+          "basic_allocated_profit": "38901477",
+          "weighted_average_basic_shares": 5889606510,
+          "basic_reported_eps": "6605",
+          "diluted_allocated_profit": "38903109",
+          "weighted_average_diluted_shares": 5891373388,
+          "diluted_reported_eps": "6603",
+          "incremental_dilutive_shares": 1766878
+        },
+        {
+          "class_id": "preference",
+          "basic_allocated_profit": "5359479",
+          "weighted_average_basic_shares": 811381029,
+          "basic_reported_eps": "6605",
+          "diluted_allocated_profit": "5357847",
+          "weighted_average_diluted_shares": 811381029,
+          "diluted_reported_eps": "6603",
+          "incremental_dilutive_shares": 0
+        }
+      ]
+    }
+  ],
+  "year_end_2025": {
+    "ordinary": {
+      "opening_issued": 5969782550,
+      "opening_treasury": 29700000,
+      "purchased": 118314495,
+      "released": 6040880,
+      "retired": 50144628,
+      "issued": 5919637922,
+      "outstanding": 5827808935
+    },
+    "preference": {
+      "opening_issued": 822886700,
+      "opening_treasury": 4050000,
+      "purchased": 16465497,
+      "released": 0,
+      "retired": 6912036,
+      "issued": 815974664,
+      "outstanding": 802371203
+    }
+  },
+  "rights": {
+    "source_refs": [
+      "2025:note 18",
+      "charter:1997-02-28 supplementary provision 2"
+    ],
+    "preference_voting": "NONVOTING_SUBJECT_TO_STATUTORY_EXCEPTIONS",
+    "cash_dividend": "NONCUMULATIVE_EXTRA_1_PERCENT_OF_KRW100_PAR_CONDITIONAL_ON_ORDINARY_DISTRIBUTION",
+    "liquidation_waterfall": null,
+    "future_profit_participation": null
+  },
+  "annual": [
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2016-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2017",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "22415655"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2017-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2017",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "41344569"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2018-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2019",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "43890877"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2019-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2019",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "21505054"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2020-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2021",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "26090846"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2021-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2021",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "39243791"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2022-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2023",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "54730018"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2023-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2023",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "14473401"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2024-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2025",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "33621363"
+    },
+    {
+      "issuer": "Samsung Electronics",
+      "period_end": "2025-12-31",
+      "available_date": "2026-12-11",
+      "filing_ref": "2025",
+      "currency": "KRW",
+      "unit": "MILLION_MAJOR",
+      "scope": "CONSOLIDATED_PARENT",
+      "profit": "44260956"
+    }
+  ]
+}
