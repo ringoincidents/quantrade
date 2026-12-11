@@ -39,6 +39,18 @@ def portfolio_scenarios(positions):
             result[c]=rows
         return result or None
 
+def case_chain_reference(report):
+    """Count task-specific reference outputs, not accepted independent work.
+    Never copy asset identifiers, account values or arbitrary stage facts.
+    """
+    from reference_case_chain import verify,digest
+    chain=(report or {}).get("reference_case_chain")
+    if chain is None:return None
+    verify(chain)
+    if any(chain[k]!=report.get(k) for k in ("broker_sha256","market_sha256")):
+        raise ValueError("HANDOFF_CASE_SOURCE_MISMATCH")
+    return chain,digest(chain)
+
 def audit_task(t, report, schedule):
     h=t["id"]
     facts={}
@@ -59,6 +71,28 @@ def audit_task(t, report, schedule):
         else:
             missing.append(rotation.get("reason") or "OBSERVED_SECTOR_PANEL_REQUIRED")
         missing += ["DIRECT_SECTOR_FLOWS", "FUNDED_ALTERNATIVES_AND_COSTS", "OUT_OF_SAMPLE_VALIDATION"]
+    elif h in ("HO-08","HO-15"):
+        bound=case_chain_reference(report)
+        if bound:
+            chain,sha=bound
+            # Only the sample cases have the TECH/STR opportunity route.
+            sample=chain["cases"]
+            if h=="HO-08":
+                comparisons=[n["facts"]["opportunity_comparison"] for c in sample for n in c["stages"]
+                    if n["owner"]=="PORT" and "opportunity_comparison" in n["facts"]]
+                if comparisons:
+                    facts={"case_chain_sha256":sha,"reference_candidate_count":len(comparisons),
+                        "cases_with_comparable_holdings":sum(x["comparable_count"]>0 for x in comparisons),
+                        "expected_replacement_verified":False,"full_universe_verified":False}
+            else:
+                challenges=[n for c in sample+chain["held_cases"] for n in c["stages"]
+                    if n["owner"]=="CTR" and n["state"]=="REFERENCE_ONLY" and "mechanical_challenge_flags" in n["facts"]]
+                if challenges:
+                    facts={"case_chain_sha256":sha,"mechanical_challenge_count":len(challenges),
+                        "flagged_case_count":sum(bool(n["facts"]["mechanical_challenge_flags"]) for n in challenges),
+                        "independent_challenge_count":0,"committee_accepted":False}
+        missing += (["FULL_CANDIDATE_UNIVERSE","POINT_IN_TIME_DATA","OOS_NET_PERFORMANCE","FUNDED_ALTERNATIVES"] if h=="HO-08"
+            else ["INDEPENDENT_COUNTER_REVIEW","EXACT_CASE_EVIDENCE","AUTHORIZED_COMMITTEE_DOCKET"])
     elif h=="HO-10" and (report or {}).get("positions"):
         scenarios=portfolio_scenarios(report["positions"])
         if scenarios:
