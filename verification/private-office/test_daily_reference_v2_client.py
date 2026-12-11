@@ -46,6 +46,27 @@ class DailyReferenceV2ClientTests(unittest.TestCase):
         with patch("daily_pull.build_opener",return_value=opener),patch("daily_pull.datetime") as clock:
             clock.now.return_value=AT
             return d.fetch_ready(KEY,reader=lambda key:d.fetch(key,version=version),sleep=lambda _:self.fail("unexpected retry"))
+    def test_owner_attribution_v2_and_assessment(self):
+        from reference_assessment import assessment
+        r={"state":"REPORT_READY","asset_id":"KRX:005930","period":"2025-12-31","metric_unit":"KRW_TRILLION",
+            "independent_review":"PENDING","accounting_identity_check":"PASS_WITHIN_1000_KRW",
+            "valuation_authority":False,"portfolio_authority":False,"trade_authority":False,
+            "filing_ref":"20260310002820","publication_date_eod":"2026-03-10T23:59:59+09:00",
+            "observed_at":AT.isoformat(),"metrics":{"assets":"300.000","liabilities":"100.000","equity":"200.000","revenue":"150.000","operating_income":"30.000","net_income":"15.000"},
+            "ratios":{"operating_margin_pct":"20.00","net_margin_pct":"10.00","liabilities_to_equity_pct":"50.00"}}
+        o={"basis":"CFS_ANNUAL_PARENT_ATTRIBUTION_EXACT_KRW","metric_unit":"KRW","filing_ref":r["filing_ref"],"period":r["period"],"available_at":r["publication_date_eod"],
+            "metrics":{k:str(v*10**12) for k,v in {"equity":200,"parent_equity":190,"noncontrolling_equity":10,"net_income":15,"parent_profit":16,"noncontrolling_profit":-1}.items()},
+            "share_class_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
+        r["owner_attribution_reference"]=o
+        self.assertNotIn("owner_attribution_reference",d.envelope(r)["fundamental"])
+        p=d.envelope_v2(r,AT)
+        _,out=self.run_fetch(Opener(p))
+        self.assertEqual(out["fundamental"]["owner_attribution_reference"],o)
+        result=assessment({**out["fundamental"],"state":"REPORT_READY"})
+        facts=result["facts"]["KRX:005930"]["owner_attribution_reference"]
+        self.assertEqual(facts["parent_profit_to_year_end_parent_equity_pct"],"8.42")
+        self.assertIsNone(facts["fair_value"])
+        self.assertFalse(result["order_authorized"])
     def test_v2_signed_intake(self):
         p=d.envelope_v2(fixture(),AT);o=Opener(p)
         body,out=self.run_fetch(o)
