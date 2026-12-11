@@ -122,6 +122,16 @@ def assessment(r, *, held_issuers=None):
                 "parent_profit_share_pct":str((v["parent_profit"]/v["net_income"]*100).quantize(Decimal(".01"))) if v["net_income"]>0 else None,
                 "book_value_per_share":None,"owner_cash_flow_per_share":None,"fair_value":None,
                 "normalization_verified":False,"independent_review":False}
+        if "share_count_reference" in r:
+            from research_link import validate_share_count
+            sc=validate_share_count(r["share_count_reference"],r["filing_ref"],r["period"],r["publication_date_eod"])
+            counts=sc["classes"]
+            facts["KRX:005930"]["share_count_reference"]={**sc,
+                "common_treasury_pct_of_issued":str((Decimal(counts["COMMON"]["treasury"])/counts["COMMON"]["issued"]*100).quantize(Decimal(".01"))),
+                "preferred_treasury_pct_of_issued":str((Decimal(counts["PREFERRED"]["treasury"])/counts["PREFERRED"]["issued"]*100).quantize(Decimal(".01"))),
+                "common_eps":None,"preferred_eps":None,"common_book_value_per_share":None,"owner_cash_flow_per_share":None,
+                "missing":["WEIGHTED_AVERAGE_CLASS_SHARES","CLASS_EARNINGS_ALLOCATION","CURRENT_CORPORATE_ACTIONS","NORMALIZED_OWNER_CASH_FLOW"],
+                "independent_review":False}
         if "comparative_reference" in r:
             from research_link import validate_comparative
             c=validate_comparative(r["comparative_reference"],r["filing_ref"],r["period"],r["publication_date_eod"],current_assets=m["assets"])
