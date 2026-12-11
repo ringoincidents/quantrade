@@ -85,7 +85,9 @@ def validate_v2(p,now):
     if fund is not None:
         from research_link import validate as validate_fund
         clean=validate_fund({**fund,"state":"REPORT_READY","valuation_authority":False,"portfolio_authority":False,"trade_authority":False},clock=now.timestamp)
-        if envelope(clean)["fundamental"]!=fund:raise ValueError("V2_FUNDAMENTAL")
+        expected=envelope(clean)["fundamental"]
+        if "owner_attribution_reference" in clean:expected["owner_attribution_reference"]=clean["owner_attribution_reference"]
+        if expected!=fund:raise ValueError("V2_FUNDAMENTAL")
     if core is not None:validate(core,now)
     if partial is not None:
         if core is None:raise ValueError("V2_CORE_MISSING")
@@ -94,6 +96,10 @@ def validate_v2(p,now):
 
 def envelope_v2(report,now):
     p={**envelope(report),"schema":V2_SCHEMA,"price_partial_reference":report.get("price_partial_reference")}
+    if p["fundamental"] is not None and "owner_attribution_reference" in report:
+        from research_link import validate_owner_attribution
+        f=p["fundamental"]
+        f["owner_attribution_reference"]=validate_owner_attribution(report["owner_attribution_reference"],f["filing_ref"],f["period"],f["publication_date_eod"],f["metrics"])
     return validate_v2(p,now)
 
 class NoRedirect(HTTPRedirectHandler):
