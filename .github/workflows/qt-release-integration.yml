@@ -166,3 +166,36 @@ jobs:
 
       - name: Verify isolated runtime COPY contracts for actual deployment Dockerfiles
         run: python -B scripts/qt_release_copy_contract.py
+
+  handoff-release-images:
+    if: github.head_ref == 'research/qt-operational-handoff-20261209' && github.base_ref == 'integration/quantrade-1.0-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build actual worker image with network-disabled RUN steps
+        run: docker build --network none -t qt-handoff-worker -f verification/fundamental-case/Dockerfile .
+      - name: Build actual chart Office image (public npm dependencies required)
+        run: docker build -t qt-handoff-office -f verification/private-office/Dockerfile.ui-auth-chart-frontend .
+      - name: Verify non-root image runtime, no provider traffic
+        run: |
+          for image in qt-handoff-worker qt-handoff-office; do
+            docker run --rm --network none --entrypoint python "$image" -B -c 'import os,sys; assert os.getuid()==65534 and os.getgid()==65534; assert sys.version_info[:2]==(3,12); print("NON_ROOT_RUNTIME_PASS")'
+          done
+          docker run --rm --network none --entrypoint python qt-handoff-worker -B /app/price_reference.py --test
+          docker run --rm --network none --entrypoint python qt-handoff-office -B /app/daily_pull.py --test
+          docker run --rm --network none --entrypoint python qt-handoff-office -B /app/reference_assessment.py
+          docker run --rm --network none --entrypoint python qt-handoff-office -B -c 'from pathlib import Path; p=Path("/app/chart-lab-assets/renderer.bundle.js"); assert p.is_file() and p.stat().st_size>0; print("CHART_BUNDLE_PRESENT")'
+      - name: Recreate Office container and restore synthetic storage
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/qt-handoff-restart.XXXXXX")
+          trap 'sudo rm -rf "$root"' EXIT
+          mkdir "$root/personal" "$root/market"
+          chmod 755 "$root"
+          chmod 700 "$root/personal" "$root/market"
+          sudo chown 65534:65534 "$root/personal" "$root/market"
+          for mode in write read; do
+            docker run --rm --network none --mount "type=bind,source=$root,target=/state" --entrypoint python qt-handoff-office /app/restart_storage_probe.py "$mode" --root /state
+          done
