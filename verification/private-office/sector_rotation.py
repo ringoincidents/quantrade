@@ -58,6 +58,20 @@ def observations(series, panel, kind, dates, closes, cutoffs):
     return rows, [amount(row["close"], positive=True) for row in rows]
 
 
+def relative_return(prices, benchmark, end, periods):
+    # Same gross-return ratio convention as the SPY-relative assessment.
+    start = end - periods
+    return 100 * ((prices[end] * benchmark[start]) / (prices[start] * benchmark[end]) - 1)
+
+
+def ranks(values):
+    # Competition ranks, including a gap after a tie (1, 1, 3).
+    result = {}
+    for rank, value in enumerate(sorted(values, reverse=True), 1):
+        result.setdefault(value, rank)
+    return result
+
+
 def sector_metrics(rows, prices, benchmark):
     first = rows[0]
     roster = first["membership_sha256"]
@@ -77,12 +91,8 @@ def sector_metrics(rows, prices, benchmark):
         ratio = volume_ratio(values, 20)[-1]
         need(ratio is not None, "ZERO_ACTIVITY_BASELINE")
         metrics[field + "_vs_prior20_mean_pct"] = 100 * (ratio - 1)
-    strength = {}
-    for n in PERIODS:
-        # Same gross-return ratio convention as the SPY-relative assessment.
-        def relative(end):
-            return 100 * ((prices[end] * benchmark[end-n]) / (prices[end-n] * benchmark[end]) - 1)
-        strength[n] = relative(-2), relative(-1)
+    strength = {n: (relative_return(prices, benchmark, -2, n),
+                    relative_return(prices, benchmark, -1, n)) for n in PERIODS}
     return metrics, strength
 
 
@@ -113,19 +123,20 @@ def analyze(panel, as_of):
                 rows, prices = observations(s, panel, "SECTOR_INDEX", dates, closes, cutoffs)
                 metrics[s["id"]], strengths[s["id"]] = sector_metrics(rows, prices, benchmark)
             for n in PERIODS:
-                prior = [v[n][0] for v in strengths.values()]
-                current = [v[n][1] for v in strengths.values()]
+                prior = ranks(v[n][0] for v in strengths.values())
+                current = ranks(v[n][1] for v in strengths.values())
                 # Competition ranking: equal strength shares rank, no ID tiebreak.
                 for sid, values in strengths.items():
                     before, after = values[n]
-                    old_rank = 1 + sum(x > before for x in prior)
-                    rank = 1 + sum(x > after for x in current)
+                    old_rank, rank = prior[before], current[after]
                     metrics[sid][str(n)] = {"relative_return_pct":float(after),
                         "prior_relative_return_pct":float(before), "change_pp":float(after-before),
                         "rank":rank, "prior_rank":old_rank, "rank_gain":old_rank-rank}
         result.update(state="SYNTHETIC_ONLY" if panel["mode"]=="SYNTHETIC" else "OBSERVED_REFERENCE",
                       reason=None, market=panel["market"], currency=panel["currency"], return_basis=panel["return_basis"],
-                      benchmark=market["id"], session=dates[-1].isoformat(), prior_session=dates[-2].isoformat(),
+                      benchmark=market["id"], calendar_ref=panel["calendar_ref"], universe_ref=panel["universe_ref"],
+                      independent_calendar_verified=False, independent_membership_verified=False,
+                      session=dates[-1].isoformat(), prior_session=dates[-2].isoformat(),
                       as_of=now.isoformat(), sector_count=len(metrics), sectors=metrics, source_sha256=digest(panel))
     except Blocked as exc:
         result["reason"] = str(exc)
