@@ -287,6 +287,35 @@ class Tests(unittest.TestCase):
         self.assertEqual(r["ratios"]["operating_margin_pct"],"20.00")
         self.assertEqual(r["ratios"]["liabilities_to_equity_pct"],"50.00")
         self.assertFalse(r["trade_authority"])
+    def test_share_count_reference_and_bounded_opt_in(self):
+        from unittest.mock import patch,Mock
+        from copy import deepcopy
+        r=analyze(self.fixture())
+        rows=[]
+        for label,counts in (("보통주",(110,10,100,5,95)),("우선주",(30,10,20,2,18)),("합계",(140,20,120,7,113))):
+            rows.append({"corp_code":"00126380","corp_cls":"Y","rcept_no":r["filing_ref"],"stlm_dt":r["period"],"se":label,
+                **dict(zip(("now_to_isu_stock_totqy","now_to_dcrs_stock_totqy","istc_totqy","tesstk_co","distb_stock_co"),map(str,counts)))})
+        payload={"status":"000","list":rows}
+        result=share_count_reference(payload,r)
+        self.assertEqual(result["classes"]["COMMON"]["outstanding"],95)
+        self.assertEqual(result["classes"]["PREFERRED"]["outstanding"],18)
+        self.assertFalse(result["eps_denominator_verified"])
+        for field,value in (("rcept_no","20260301000002"),("stlm_dt","2024-12-31"),("se","다른종류"),("tesstk_co","-"),("distb_stock_co","96")):
+            bad=deepcopy(payload);bad["list"][0][field]=value
+            self.assertIsNone(share_count_reference(bad,r))
+        bad=deepcopy(payload);bad["list"][2]["distb_stock_co"]="114"
+        self.assertIsNone(share_count_reference(bad,r))
+        t=Transport();t.get_json=Mock(return_value=payload)
+        with patch.dict(os.environ,{"QT_DART_SHARE_REFERENCE_ENABLED":"0"}):
+            self.assertIsNone(collect_share_count_reference(t,r,"fixture"))
+        t.get_json.assert_not_called()
+        with patch.dict(os.environ,{"QT_DART_SHARE_REFERENCE_ENABLED":"1"}):
+            t.calls=6
+            self.assertIsNone(collect_share_count_reference(t,r,"fixture"))
+            t.get_json.assert_not_called()
+            t.calls=5
+            self.assertEqual(collect_share_count_reference(t,r,"fixture"),result)
+            t.get_json.assert_called_once_with(SHARE_ENDPOINT,{**SHARE_PARAMS,"crtfc_key":"fixture"})
     def test_parent_attribution_exact_cached_totals(self):
         r=analyze(self.fixture());t=Transport()
         keys=tuple(sorted({"corp_code":"00126380","bsns_year":"2025","reprt_code":"11011","fs_div":"CFS"}.items()))
