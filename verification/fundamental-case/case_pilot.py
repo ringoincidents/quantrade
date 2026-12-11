@@ -52,7 +52,8 @@ class Transport:
         self.cache_only=False
         self.opener=build_opener(ProxyHandler({}),NoRedirect())
     def get_json(self,endpoint,params):
-        if endpoint not in ("list.json","fnlttSinglAcntAll.json"):raise ValueError("REQUEST_LIMIT")
+        if endpoint not in ("list.json","fnlttSinglAcntAll.json", "stockTotqySttus.json"):raise ValueError("REQUEST_LIMIT")
+        if endpoint=="stockTotqySttus.json" and (os.getenv("QT_DART_SHARE_REFERENCE_ENABLED")!="1" or {k:v for k,v in params.items() if k!="crtfc_key"}!={"corp_code":"00126380","bsns_year":"2025","reprt_code":"11011"}):raise ValueError("SHARE_SCOPE")
         # Cache only public response data in process memory; omit key from cache identity.
         cache_key=(endpoint,tuple(sorted((k,str(v)) for k,v in params.items() if k!="crtfc_key")))
         if cache_key in self.cache:
@@ -181,6 +182,48 @@ def owner_attribution_reference(transport,report):
                 "metrics":{k:str(v) for k,v in amounts.items()},"share_class_verified":False,
                 "owner_cash_flow_verified":False,"valuation_authorized":False}
     except (ValueError,ArithmeticError,KeyError,TypeError):return None
+
+SHARE_ENDPOINT="stockTotqySttus.json"
+SHARE_PARAMS={"corp_code":"00126380","bsns_year":"2025","reprt_code":"11011"}
+
+def share_count_reference(payload,report):
+    """Exact filing-date share counts, not weighted-average EPS denominators."""
+    if report.get("state")!="REPORT_READY" or report.get("asset_id")!="KRX:005930":return None
+    if not isinstance(payload,dict) or payload.get("status")!="000":return None
+    rows=payload.get("list")
+    if not isinstance(rows,list) or len(rows)!=3:return None
+    labels={"보통주":"COMMON","우선주":"PREFERRED","합계":"TOTAL"}
+    fields={"cumulative_issued":"now_to_isu_stock_totqy","cumulative_reduced":"now_to_dcrs_stock_totqy",
+        "issued":"istc_totqy","treasury":"tesstk_co","outstanding":"distb_stock_co"}
+    try:
+        result={}
+        for row in rows:
+            if row["corp_code"]!="00126380" or row["corp_cls"]!="Y" or row["rcept_no"]!=report["filing_ref"] or row["stlm_dt"]!=report["period"]:return None
+            label=labels[row["se"].strip()]
+            if label in result:return None
+            counts={}
+            for name,key in fields.items():
+                raw=row[key]
+                # Hyphens/blanks are ambiguous, not silently zero.
+                if not isinstance(raw,str) or not re.fullmatch(r"(?:[0-9]{1,18}|[0-9]{1,3}(?:,[0-9]{3}){1,5})",raw.strip()):return None
+                counts[name]=int(raw.replace(",",""))
+            if counts["cumulative_issued"]-counts["cumulative_reduced"]!=counts["issued"] or counts["issued"]-counts["treasury"]!=counts["outstanding"]:return None
+            result[label]=counts
+        if set(result)!={"COMMON","PREFERRED","TOTAL"} or min(result[k]["outstanding"] for k in ("COMMON","PREFERRED"))<=0:return None
+        if any(result["TOTAL"][k]!=result["COMMON"][k]+result["PREFERRED"][k] for k in fields):return None
+        return {"basis":"DART_ANNUAL_SHARE_COUNTS_AS_REPORTED","filing_ref":report["filing_ref"],
+            "period":report["period"],"available_at":report["publication_date_eod"],"classes":result,
+            "current_share_count_verified":False,"class_rights_verified":False,"eps_denominator_verified":False,
+            "valuation_authorized":False}
+    except (KeyError,TypeError,ValueError,AttributeError):return None
+
+def collect_share_count_reference(transport,report,key):
+    """Explicit opt-in, at most one extra attempt within existing six-call cap."""
+    if os.getenv("QT_DART_SHARE_REFERENCE_ENABLED")!="1" or report.get("state")!="REPORT_READY" or not key:return None
+    if transport.cache_only or transport.calls>=6:return None
+    try:
+        return share_count_reference(transport.get_json(SHARE_ENDPOINT,{**SHARE_PARAMS,"crtfc_key":key}),report)
+    except (OSError,ValueError,TypeError):return None
 
 def query_report(provider,transport,now):
     base=dict(asset_id="KRX:005930",as_of=now.isoformat(),
@@ -347,6 +390,8 @@ def main():
             config=DartProviderConfig(statement_scope="CFS",allow_ofs_fallback=False,max_list_pages=4,report_codes=("11011",)),
             now=lambda:now,corp_code_overrides={"005930":"00126380"})
         report=query_report(p,transport,now)
+        shares=collect_share_count_reference(transport,report,key)
+        if shares is not None:report["share_count_reference"]=shares
         # No raw response, URLs containing secrets, or exception text. Compact public filing facts only.
         print("CASE_REPORT "+json.dumps(report,sort_keys=True),flush=True)
     except Exception as e:
