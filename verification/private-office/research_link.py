@@ -77,6 +77,19 @@ def validate_owner_attribution(item,filing_ref,period,published,metrics):
             if v[total]!=v[parent]+v[minority] or abs(v[total]/Decimal(10**12)-Decimal(metrics[total]))>Decimal(".0005"):raise ValueError("ATTRIBUTION_RECONCILIATION")
     return {**item,"metrics":dict(m)}
 
+def validate_share_count(item,filing_ref,period,published):
+    flags=("current_share_count_verified","class_rights_verified","eps_denominator_verified","valuation_authorized")
+    if not isinstance(item,dict) or set(item)!={"basis","filing_ref","period","available_at","classes",*flags}:raise ValueError("SHARE_SCHEMA")
+    if (item["basis"],item["filing_ref"],item["period"],item["available_at"])!=("DART_ANNUAL_SHARE_COUNTS_AS_REPORTED",filing_ref,period,published):raise ValueError("SHARE_IDENTITY")
+    if any(item[k] is not False for k in flags):raise ValueError("SHARE_AUTHORITY")
+    classes=item["classes"];fields={"cumulative_issued","cumulative_reduced","issued","treasury","outstanding"}
+    if not isinstance(classes,dict) or set(classes)!={"COMMON","PREFERRED","TOTAL"}:raise ValueError("SHARE_CLASSES")
+    for row in classes.values():
+        if not isinstance(row,dict) or set(row)!=fields or any(type(v) is not int or not 0<=v<10**18 for v in row.values()):raise ValueError("SHARE_COUNTS")
+        if row["cumulative_issued"]-row["cumulative_reduced"]!=row["issued"] or row["issued"]-row["treasury"]!=row["outstanding"]:raise ValueError("SHARE_RECONCILIATION")
+    if min(classes[k]["outstanding"] for k in ("COMMON","PREFERRED"))<=0 or any(classes["TOTAL"][k]!=classes["COMMON"][k]+classes["PREFERRED"][k] for k in fields):raise ValueError("SHARE_TOTAL")
+    return {**item,"classes":{k:dict(v) for k,v in classes.items()}}
+
 def validate(obj,clock=time.time):
     if not isinstance(obj,dict) or obj.get("state")!="REPORT_READY":raise ValueError("REPORT_NOT_READY")
     if obj.get("asset_id")!="KRX:005930" or obj.get("period")!="2025-12-31" or obj.get("metric_unit")!="KRW_TRILLION":raise ValueError("IDENTITY")
@@ -102,6 +115,7 @@ def validate(obj,clock=time.time):
     if "cash_flow_reference" in obj:clean["cash_flow_reference"]=validate_cash_flow(obj["cash_flow_reference"],clean["filing_ref"],clean["period"])
     if "comparative_reference" in obj:clean["comparative_reference"]=validate_comparative(obj["comparative_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"],current_assets=clean["metrics"]["assets"])
     if "owner_attribution_reference" in obj:clean["owner_attribution_reference"]=validate_owner_attribution(obj["owner_attribution_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"],clean["metrics"])
+    if "share_count_reference" in obj:clean["share_count_reference"]=validate_share_count(obj["share_count_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"])
     clean["handoff"]="AUTHENTICATED_INTERNAL_REPORT"
     clean["durable_storage"]=False
     clean["raw_retained"]=False
