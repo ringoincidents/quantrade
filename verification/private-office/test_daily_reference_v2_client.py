@@ -58,14 +58,24 @@ class DailyReferenceV2ClientTests(unittest.TestCase):
             "metrics":{k:str(v*10**12) for k,v in {"equity":200,"parent_equity":190,"noncontrolling_equity":10,"net_income":15,"parent_profit":16,"noncontrolling_profit":-1}.items()},
             "share_class_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
         r["owner_attribution_reference"]=o
+        sc={"basis":"DART_ANNUAL_SHARE_COUNTS_AS_REPORTED","filing_ref":r["filing_ref"],"period":r["period"],"available_at":r["publication_date_eod"],
+            "classes":{label:dict(zip(("cumulative_issued","cumulative_reduced","issued","treasury","outstanding"),counts)) for label,counts in (("COMMON",(110,10,100,5,95)),("PREFERRED",(30,10,20,2,18)),("TOTAL",(140,20,120,7,113)))},
+            "current_share_count_verified":False,"class_rights_verified":False,"eps_denominator_verified":False,"valuation_authorized":False}
+        r["share_count_reference"]=sc
         self.assertNotIn("owner_attribution_reference",d.envelope(r)["fundamental"])
         p=d.envelope_v2(r,AT)
         _,out=self.run_fetch(Opener(p))
         self.assertEqual(out["fundamental"]["owner_attribution_reference"],o)
+        self.assertEqual(out["fundamental"]["share_count_reference"],sc)
+        self.assertNotIn("share_count_reference",d.envelope(r)["fundamental"])
         result=assessment({**out["fundamental"],"state":"REPORT_READY"})
         facts=result["facts"]["KRX:005930"]["owner_attribution_reference"]
         self.assertEqual(facts["parent_profit_to_year_end_parent_equity_pct"],"8.42")
         self.assertIsNone(facts["fair_value"])
+        shares=result["facts"]["KRX:005930"]["share_count_reference"]
+        self.assertEqual(shares["common_treasury_pct_of_issued"],"5.00")
+        self.assertIsNone(shares["common_eps"])
+        self.assertIsNone(shares["common_book_value_per_share"])
         self.assertFalse(result["order_authorized"])
     def test_v2_signed_intake(self):
         p=d.envelope_v2(fixture(),AT);o=Opener(p)
