@@ -53,20 +53,34 @@ def scheduled_reference(day):
     """Weekdays excluding known US scheduled closures; not actual finality."""
     return day.weekday()<5 and day not in ANNUAL_US_CLOSED|US_2027_CLOSED
 
-def require_recent_sessions(dates):
-    """Require 61 contiguous scheduled observations for 20/60-bar returns.
+def window_status(dates, count):
+    """Check a trailing window against the existing scheduled reference.
 
-    Only the existing reviewed 2026–27 US reference calendar is used.
-    Earlier history remains unverified; no gaps are filled or inferred.
+    A passing window is not an attestation of actual exchange finality,
+    historical adjustments, publication timing or provider parity.
     """
-    if len(dates)<61:raise ValueError("RECENT_SESSION_COVERAGE")
+    if count not in (21,61,200,205):raise ValueError("UNSUPPORTED_WINDOW")
+    if len(dates)<count:return "INSUFFICIENT_BARS"
     d=date.fromisoformat(dates[-1])
     expected=[]
-    while len(expected)<61:
-        if d.year not in (2026,2027):raise ValueError("RECENT_CALENDAR_UNAVAILABLE")
+    while len(expected)<count:
+        if d.year not in (2026,2027):return "CALENDAR_UNAVAILABLE"
         if scheduled_reference(d):expected.append(d.isoformat())
         d-=timedelta(days=1)
-    if dates[-61:]!=expected[::-1]:raise ValueError("RECENT_SESSION_COVERAGE")
+    return "SCHEDULED_REFERENCE_MATCH" if dates[-count:]==expected[::-1] else "SESSION_GAP"
+
+def require_recent_sessions(dates):
+    state=window_status(dates,61)
+    if state=="CALENDAR_UNAVAILABLE":raise ValueError("RECENT_CALENDAR_UNAVAILABLE")
+    if state!="SCHEDULED_REFERENCE_MATCH":raise ValueError("RECENT_SESSION_COVERAGE")
+
+def require_long_sessions(dates):
+    # SMA200 needs 200 closes; its five-bar slope and MA width change
+    # require up to 205. The existing v4 wire schema requires ALL metrics,
+    # so a long-window failure blocks the entire row, not just long metrics.
+    state=window_status(dates,205)
+    if state=="CALENDAR_UNAVAILABLE":raise ValueError("LONG_CALENDAR_UNAVAILABLE")
+    if state!="SCHEDULED_REFERENCE_MATCH":raise ValueError("LONG_SESSION_COVERAGE")
 
 def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False):
     # The provider documents DELAYED as a successful REST aggregate status.
@@ -90,6 +104,7 @@ def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False):
         dates.append(d);o.append(a);h.append(b);l.append(x);c.append(z);v.append(q)
     if not allowed_us_last(day,dates[-1]) or (dates[-1]!=day and not allow_lag):raise ValueError("LAST_BAR_MISSING")
     require_recent_sessions(dates)
+    require_long_sessions(dates)
     m=macd(c);g=ma_geometry(c,(5,20,60,120,200))
     metrics={**{f"sma{n}":sma(c,n)[-1] for n in (5,10,20,60,120,200)},
              "rsi14":rsi_wilder(c)[-1],"macd":m["line"][-1],"macd_signal":m["signal"][-1],
@@ -122,8 +137,10 @@ def collect(at):
             out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start,allow_lag=True)}
             print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY","target",us_day,"observed",out[label]["last"],flush=True)
         except Exception as exc:
-            allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER","UNSCHEDULED_BAR","RECENT_SESSION_COVERAGE","RECENT_CALENDAR_UNAVAILABLE"}
+            allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER","UNSCHEDULED_BAR","RECENT_SESSION_COVERAGE","RECENT_CALENDAR_UNAVAILABLE","LONG_SESSION_COVERAGE","LONG_CALENDAR_UNAVAILABLE"}
             reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else type(exc).__name__
+            if reason in {"LONG_SESSION_COVERAGE","LONG_CALENDAR_UNAVAILABLE"}:
+                print("QT_PRICE_WINDOW",label,"RETURN60_SCHEDULED_REFERENCE_MATCH","LONG_WINDOW_BLOCKED",reason,"ROW_BLOCKED_V4",flush=True)
             print("QT_PRICE_VALIDATION",label,reason,flush=True)
             out[label]={"state":"VALIDATION_BLOCKED"}
     for label,row in out.items():
@@ -172,6 +189,27 @@ def selftest():
         try:us_report({**base,"results":bad},"AAPL")
         except ValueError as exc:assert str(exc)==reason
         else:raise AssertionError("invalid session accepted")
+    # A gap beyond the short window cannot be treated as a valid SMA200.
+    old_gap=rows[:-150]+rows[-149:]
+    def dates_of(bars):
+        return [datetime.fromtimestamp(b["t"]/1000,ET).date().isoformat() for b in bars]
+    assert window_status(dates_of(old_gap),21)=="SCHEDULED_REFERENCE_MATCH"
+    assert window_status(dates_of(old_gap),61)=="SCHEDULED_REFERENCE_MATCH"
+    assert window_status(dates_of(old_gap),200)=="SESSION_GAP"
+    assert window_status(dates_of(old_gap),205)=="SESSION_GAP"
+    try:us_report({**base,"results":old_gap},"AAPL")
+    except ValueError as exc:assert str(exc)=="LONG_SESSION_COVERAGE"
+    else:raise AssertionError("long history gap accepted")
+    slope_gap=rows[:-203]+rows[-202:]
+    assert window_status(dates_of(slope_gap),200)=="SCHEDULED_REFERENCE_MATCH"
+    assert window_status(dates_of(slope_gap),205)=="SESSION_GAP"
+    try:us_report({**base,"results":slope_gap},"AAPL")
+    except ValueError as exc:assert str(exc)=="LONG_SESSION_COVERAGE"
+    else:raise AssertionError("long slope history gap accepted")
+    assert window_status(dates_of(rows[-20:]),21)=="INSUFFICIENT_BARS"
+    assert window_status(dates_of(rows[:205]),205)=="CALENDAR_UNAVAILABLE"
+    for n in (21,61,200,205):
+        assert window_status(dates_of(rows),n)=="SCHEDULED_REFERENCE_MATCH"
     # A known holiday inside an otherwise ordered sample is not a session.
     holiday=dict(rows[-1],t=int(datetime(2026,11,26,tzinfo=ET).timestamp()*1000))
     inserted=sorted(rows+[holiday],key=lambda row:row["t"])
