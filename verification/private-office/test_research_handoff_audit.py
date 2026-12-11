@@ -27,6 +27,32 @@ class HandoffTests(unittest.TestCase):
     def test_no_generic_role_output_credit(self):
         r=a.audit_task(self.tasks["HO-03"],{"departmental_outputs":{"TECH":{"state":"PARTIAL_REFERENCE","facts":{"coverage":100}}}},None)
         self.assertEqual(r["state"],"BLOCKED")
+    def test_case_chain_reference_handoffs(self):
+        from reference_case_chain import build,digest
+        report={"positions":[{"currency":"USD","symbol":"HELD","value":"100"}],
+            "broker_sha256":"a"*64,"market_sha256":"b"*64,
+            "decision_authorized":False,"order_authorized":False}
+        fact={"session":"2026-12-08","relative_spy20_pct":3,"relative_spy60_pct":-2,
+            "rsi14":75,"annualized_volatility20_pct":30,"distance_from_60bar_peak_pct":-12,
+            "above_sma200":False}
+        report["reference_case_chain"]=build(report,{"MARKET:US":{"spy_session":"2026-12-08"},
+            "US:HELD":fact,"US:CANDIDATE":{**fact,"relative_spy20_pct":5}})
+        x=a.audit_task(self.tasks["HO-08"],report,None)
+        y=a.audit_task(self.tasks["HO-15"],report,None)
+        self.assertEqual(x["facts"]["reference_candidate_count"],2)
+        self.assertEqual(x["facts"]["cases_with_comparable_holdings"],1)
+        self.assertEqual(y["facts"]["mechanical_challenge_count"],3)
+        self.assertEqual(y["facts"]["independent_challenge_count"],0)
+        self.assertEqual(x["facts"]["case_chain_sha256"],digest(report["reference_case_chain"]))
+        for result in (x,y):
+            self.assertFalse(result["handoff_accepted"])
+            self.assertFalse(result["independent_review"])
+            self.assertEqual(result["state"],"PARTIAL_INPUT_AUDIT")
+            self.assertNotIn("US:HELD",str(result["facts"]))
+            self.assertNotIn("US:CANDIDATE",str(result["facts"]))
+        report["market_sha256"]="c"*64
+        with self.assertRaisesRegex(ValueError,"HANDOFF_CASE_SOURCE_MISMATCH"):
+            a.audit_task(self.tasks["HO-08"],report,None)
     def test_incomplete_risk(self):
         r=a.audit_task(self.tasks["HO-20"],{"departmental_outputs":{"RISK":{"facts":{"securities_stress_native":{},"actual_nav_stress":None}}}},None)
         self.assertFalse(r["facts"]["nav_stress_available"])
