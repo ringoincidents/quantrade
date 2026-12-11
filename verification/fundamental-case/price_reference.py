@@ -82,7 +82,12 @@ def require_long_sessions(dates):
     if state=="CALENDAR_UNAVAILABLE":raise ValueError("LONG_CALENDAR_UNAVAILABLE")
     if state!="SCHEDULED_REFERENCE_MATCH":raise ValueError("LONG_SESSION_COVERAGE")
 
-def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False):
+def short_metrics(c):
+    return {"close":c[-1],"return20":c[-1]/c[-21]-1,"return60":c[-1]/c[-61]-1,
+        "volatility20":statistics.stdev([math.log(c[j]/c[j-1]) for j in range(len(c)-20,len(c))])*math.sqrt(252),
+        "drawdown60":c[-1]/max(c[-60:])-1}
+
+def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False,allow_short=False):
     # The provider documents DELAYED as a successful REST aggregate status.
     # This function only returns dated historical references, never live quotes.
     if data.get("status") not in {"OK","DELAYED"}:raise ValueError("AGGREGATE_STATUS")
@@ -90,7 +95,7 @@ def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False):
     if data.get("adjusted") is not True:raise ValueError("AGGREGATE_ADJUSTMENT")
     if data.get("next_url"):raise ValueError("AGGREGATE_PAGE_INCOMPLETE")
     rows=data["results"]
-    if not isinstance(rows,list) or not 205<=len(rows)<=370:raise ValueError("HISTORY_COVERAGE")
+    if not isinstance(rows,list) or not (61 if allow_short else 205)<=len(rows)<=370:raise ValueError("HISTORY_COVERAGE")
     dates=[];o=[];h=[];l=[];c=[];v=[]
     for r in rows:
         t=r["t"]
@@ -104,19 +109,23 @@ def us_report(data,symbol,*,day=DAY,start=START,allow_lag=False):
         dates.append(d);o.append(a);h.append(b);l.append(x);c.append(z);v.append(q)
     if not allowed_us_last(day,dates[-1]) or (dates[-1]!=day and not allow_lag):raise ValueError("LAST_BAR_MISSING")
     require_recent_sessions(dates)
-    require_long_sessions(dates)
+    try:require_long_sessions(dates)
+    except ValueError as exc:
+        if not allow_short or str(exc) not in {"LONG_SESSION_COVERAGE","LONG_CALENDAR_UNAVAILABLE"}:raise
+        metrics=short_metrics(c)
+        if not all(math.isfinite(x) for x in metrics.values()):raise ValueError("FEATURE_INCOMPLETE")
+        return {"short_reference":{"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":dates[-61],"last":dates[-1],
+            "features":metrics,"long_blocker":str(exc)}}
     m=macd(c);g=ma_geometry(c,(5,20,60,120,200))
     metrics={**{f"sma{n}":sma(c,n)[-1] for n in (5,10,20,60,120,200)},
              "rsi14":rsi_wilder(c)[-1],"macd":m["line"][-1],"macd_signal":m["signal"][-1],
              "atr14":atr_wilder(h,l,c)[-1],"ma_width":g["width"][-1],
              "ma_width_change":g["width_change"][-1],"volume_ratio20":volume_ratio(v)[-1]}
-    metrics.update({"close":c[-1],"return20":c[-1]/c[-21]-1,"return60":c[-1]/c[-61]-1,
-                    "volatility20":statistics.stdev([math.log(c[j]/c[j-1]) for j in range(len(c)-20,len(c))])*math.sqrt(252),
-                    "drawdown60":c[-1]/max(c[-60:])-1,"sma200_slope5":g["slopes"][200][-1]})
+    metrics.update(short_metrics(c),sma200_slope5=g["slopes"][200][-1])
     if any(x is None or not math.isfinite(x) for x in metrics.values()):raise ValueError("FEATURE_INCOMPLETE")
     return {"bars":len(c),"first":dates[0],"last":dates[-1],"features":metrics}
 
-def collect(at):
+def collect(at,*,short_rows=None):
     sessions=candidates(at)
     kr_day=sessions["KRX"];us_day=sessions["US"];start=start_for(us_day)
     out={}
@@ -134,8 +143,14 @@ def collect(at):
         try:
             status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+start+"/"+us_day+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
             if data is None:out[label]={"state":status};continue
-            out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start,allow_lag=True)}
-            print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY","target",us_day,"observed",out[label]["last"],flush=True)
+            report=us_report(data,symbol,day=us_day,start=start,allow_lag=True,allow_short=short_rows is not None)
+            if "short_reference" in report:
+                short_rows[label]=report["short_reference"]
+                out[label]={"state":"VALIDATION_BLOCKED"}
+                print("QT_PRICE_WINDOW",label,"SHORT_REFERENCE_ONLY",short_rows[label]["long_blocker"],flush=True)
+            else:
+                out[label]={"state":"OBSERVED_FEATURES",**report}
+                print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY","target",us_day,"observed",out[label]["last"],flush=True)
         except Exception as exc:
             allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER","UNSCHEDULED_BAR","RECENT_SESSION_COVERAGE","RECENT_CALENDAR_UNAVAILABLE","LONG_SESSION_COVERAGE","LONG_CALENDAR_UNAVAILABLE"}
             reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else type(exc).__name__
@@ -206,6 +221,14 @@ def selftest():
     try:us_report({**base,"results":slope_gap},"AAPL")
     except ValueError as exc:assert str(exc)=="LONG_SESSION_COVERAGE"
     else:raise AssertionError("long slope history gap accepted")
+    for sample in (old_gap,slope_gap,rows[-61:]):
+        short=us_report({**base,"results":sample},"AAPL",allow_short=True)["short_reference"]
+        assert short["bars"]==61 and short["last"]==DAY
+        assert short["features"]==short_metrics([b["c"] for b in sample])
+        assert "sma200" not in short["features"]
+    try:us_report({**base,"results":rows[:-15]+rows[-14:]},"AAPL",allow_short=True)
+    except ValueError as exc:assert str(exc)=="RECENT_SESSION_COVERAGE"
+    else:raise AssertionError("short gap accepted")
     assert window_status(dates_of(rows[-20:]),21)=="INSUFFICIENT_BARS"
     assert window_status(dates_of(rows[:205]),205)=="CALENDAR_UNAVAILABLE"
     for n in (21,61,200,205):
@@ -228,6 +251,14 @@ def selftest():
     assert len(calls)==5 and "/ticker/SPY/" in calls[2]
     assert "/ticker/AAPL/" in calls[3] and "/ticker/IBM/" in calls[4]
     assert all(row=={"state":"HTTP_429"} for row in observed.values())
+    def mock_short(url,*args):
+        if "/ticker/" not in url:return "HTTP_429",None
+        symbol=url.split("/ticker/")[1].split("/")[0]
+        return "HTTP_200",{**base,"ticker":symbol,"results":rows[-61:]}
+    short_rows={}
+    with patch(__name__+".request_json",side_effect=mock_short),redirect_stdout(StringIO()):
+        observed=collect(datetime(2026,12,7,10,30,tzinfo=timezone.utc),short_rows=short_rows)
+    assert len(short_rows)==3 and all(observed[k]=={"state":"VALIDATION_BLOCKED"} for k in short_rows)
     print("QT_PRICE_REFERENCE_OFFLINE_PASS",flush=True)
 
 if __name__=="__main__":
