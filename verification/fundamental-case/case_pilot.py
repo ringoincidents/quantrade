@@ -140,6 +140,48 @@ def comparative_reference(transport,report):
     if inventory is not None:result["inventory_metrics"]=inventory
     return result
 
+def owner_attribution_reference(transport,report):
+    """Same cached annual filing: exact parent/noncontrolling reconciliation.
+    No share denominator, class rights, owner cash flow or forecast inferred.
+    """
+    if report.get("state")!="REPORT_READY":return None
+    params=tuple(sorted({"corp_code":"00126380","bsns_year":"2025","reprt_code":"11011","fs_div":"CFS"}.items()))
+    payload=transport.cache.get(("fnlttSinglAcntAll.json",params),{})
+    rows=payload.get("list")
+    if payload.get("status")!="000" or not isinstance(rows,list):return None
+    fields={
+        "equity":("BS","ifrs-full_Equity"),
+        "parent_equity":("BS","ifrs-full_EquityAttributableToOwnersOfParent"),
+        "noncontrolling_equity":("BS","ifrs-full_NoncontrollingInterests"),
+        "net_income":("IS","ifrs-full_ProfitLoss"),
+        "parent_profit":("IS","ifrs-full_ProfitLossAttributableToOwnersOfParent"),
+        "noncontrolling_profit":("IS","ifrs-full_ProfitLossAttributableToNoncontrollingInterests"),
+    }
+    try:
+        with localcontext() as ctx:
+            ctx.prec=50
+            amounts={};ordinal=None
+            for name,(statement,account) in fields.items():
+                matches=[r for r in rows if isinstance(r,dict) and r.get("account_id")==account and r.get("sj_div")==statement and str(r.get("account_detail","")).strip() in ("","-")]
+                if len(matches)!=1:return None
+                r=matches[0]
+                if r.get("rcept_no")!=report["filing_ref"] or r.get("currency")!="KRW" or str(r.get("bsns_year","2025"))!="2025" or str(r.get("reprt_code","11011"))!="11011" or r.get("fs_div","CFS")!="CFS":return None
+                label=re.fullmatch(r"제\s*(\d{1,4})\s*기"+(r"(?:말)?" if statement=="BS" else ""),str(r.get("thstrm_nm","")).strip())
+                if not label or (ordinal is not None and int(label[1])!=ordinal):return None
+                ordinal=int(label[1])
+                raw=r.get("thstrm_amount")
+                if not isinstance(raw,str) or not re.fullmatch(r"-?(?:[0-9]{1,24}|[0-9]{1,3}(?:,[0-9]{3}){1,7})",raw.strip()):return None
+                amounts[name]=Decimal(raw.strip().replace(",",""))
+            if amounts["parent_equity"]<=0:return None
+            for total,parent,minority in (("equity","parent_equity","noncontrolling_equity"),("net_income","parent_profit","noncontrolling_profit")):
+                if amounts[total]!=amounts[parent]+amounts[minority]:return None
+                if abs(amounts[total]/Decimal(10**12)-Decimal(report["metrics"][total]))>Decimal(".0005"):return None
+            return {"basis":"CFS_ANNUAL_PARENT_ATTRIBUTION_EXACT_KRW","metric_unit":"KRW",
+                "filing_ref":report["filing_ref"],"period":report["period"],"available_at":report["publication_date_eod"],
+                "metrics":{k:str(v) for k,v in amounts.items()},"share_class_verified":False,
+                "owner_cash_flow_verified":False,"valuation_authorized":False}
+    except (ValueError,ArithmeticError,KeyError,TypeError):return None
+
 def query_report(provider,transport,now):
     base=dict(asset_id="KRX:005930",as_of=now.isoformat(),
         fiscal_period_end_from="2025-12-31",fiscal_period_end_to="2025-12-31")
@@ -153,6 +195,8 @@ def query_report(provider,transport,now):
     report=analyze(result.observations)
     comparative=comparative_reference(transport,report)
     if comparative is not None:report['comparative_reference']=comparative
+    attribution=owner_attribution_reference(transport,report)
+    if attribution is not None:report['owner_attribution_reference']=attribution
     return report
 
 def analyze(rows):
