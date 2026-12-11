@@ -13,7 +13,7 @@ from dataclasses import replace
 from decimal import Decimal, localcontext
 from itertools import combinations
 import math
-from statistics import correlation, stdev
+from statistics import correlation, covariance, stdev, variance
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from feature_bridge import Blocked, MAX_SESSIONS, digest, evidence, instant, iso_day, need
@@ -82,16 +82,20 @@ def measure_window(returns, benchmark_id, n):
     benchmark = sample[benchmark_id]
     stats = {}
     varying = {asset: variable(values) for asset, values in sample.items()}
+    benchmark_variance = variance(benchmark) if varying[benchmark_id] else None
     for asset, values in sample.items():
         active = [v - b for v, b in zip(values, benchmark)]
         stats[asset] = {
             "annual_volatility_pct": 100 * ANNUAL * stdev(values),
             "annual_downside_deviation_pct": 100 * ANNUAL * math.sqrt(math.fsum(min(0, v)**2 for v in values) / n),
             "annual_tracking_error_pct": 100 * ANNUAL * stdev(active),
+            "benchmark_beta": covariance(values, benchmark) / benchmark_variance if benchmark_variance else None,
         }
     pairs = {}
     for a, b in combinations(sorted(sample), 2):
-        value = correlation(sample[a], sample[b]) if varying[a] and varying[b] else None
+        value = None
+        if varying[a] and varying[b]:
+            value = min(1.0, max(-1.0, correlation(sample[a], sample[b])))
         pairs.setdefault(a, {})[b] = value
     flat = sorted(asset for asset, valid in varying.items() if not valid)
     return {"sample_count": n, "assets": stats, "correlations": pairs, "flat_series": flat,
@@ -135,7 +139,7 @@ def analyze(panel, *, as_of, end_session):
                       end_session=end_session, available_returns=count, as_of=instant(as_of).isoformat(),
                       benchmark_id=benchmark, currency=panel["currency"], market=panel["market"],
                       return_basis=panel["return_basis"], source_sha256=digest(panel),
-                      annualization_sessions=252, downside_target_daily_log_return=0,
+                      return_method="CLOSE_TO_CLOSE_LOG", annualization_sessions=252, downside_target_daily_log_return=0,
                       calendar_ref=panel["calendar_ref"], independent_calendar_verified=False,
                       max_price_drawdown_pct=drawdowns, windows=windows)
     except Blocked as exc:
@@ -162,6 +166,9 @@ def prepare_risk_input(request: RiskOpinionInput, panel, *, end_session, holding
              "COMPLETE_HOLDINGS_SCOPE_REQUIRED")
         need(holdings["snapshot_id"] == request.state.snapshot_id and
              instant(holdings["as_of"]) == instant(request.state.as_of) <= instant(as_of), "HOLDINGS_SNAPSHOT_MISMATCH")
+        need(instant(holdings["as_of"]) <= instant(holdings["available_at"]) <= instant(as_of),
+             "HOLDINGS_NOT_AVAILABLE")
+        need(bool(request.candidate.risk_refs), "SCENARIO_RISK_REFERENCES_REQUIRED")
         candidate = request.candidate.asset_id
         ids = holdings["asset_ids"]
         need(isinstance(ids, list) and ids and len(set(ids)) == len(ids) and all(evidence(i) for i in ids),
