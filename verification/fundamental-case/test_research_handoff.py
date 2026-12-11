@@ -29,6 +29,31 @@ class Tests(unittest.TestCase):
         self.assertFalse(r["trade_authority"])
         self.assertEqual(r["workflow"]["state"],"REVIEW_BLOCKED")
         self.assertFalse(r["workflow"]["approved"])
+    def test_short_price_signed_roundtrip(self):
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        from price_packet import pack,pack_short,validate as validate_core,LABELS
+        from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED
+        at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
+        core=pack({k:{"state":"VALIDATION_BLOCKED"} for k in LABELS},at)
+        days=[date(2026,12,4)-timedelta(days=i) for i in range(100)]
+        first=[d for d in days if d.weekday()<5 and d not in ANNUAL_US_CLOSED][60].isoformat()
+        short={"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":first,"last":"2026-12-04",
+            "features":{"close":100.0,"return20":.1,"return60":.2,"volatility20":.3,"drawdown60":-.1},
+            "long_blocker":"LONG_SESSION_COVERAGE"}
+        ext=pack_short({"MASSIVE_SPY":short},core)
+        self.work.price_reference=core;self.work.price_partial_reference=ext
+        # Pin only the packet validation clock. Real HMAC and loopback
+        # request/reply, existing lifecycle time and verification remain active.
+        with patch("price_packet.validate",side_effect=lambda p,now=None:validate_core(p,at)),patch.object(self.work,"refresh_price",return_value=False):
+            out=fetch(KEY,connection_factory=self.conn)
+            self.assertEqual(out["price_reference"],core)
+            self.assertEqual(out["price_partial_reference"],ext)
+            self.assertFalse(out["price_partial_reference"]["decision_authorized"])
+            self.work.price_partial_reference={**ext,"captured_at":"invalid"}
+            out=fetch(KEY,connection_factory=self.conn)
+            self.assertEqual(out["price_reference"],core)
+            self.assertNotIn("price_partial_reference",out)
     def test_optional_cash_flow_signed(self):
         r=fixture()
         cash={"basis":"CFS_ANNUAL_EXACT_CFO_PPE_ONLY","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"metrics":{"operating_cash_flow":"50.000","ppe_cash_purchase":"20.000"},"full_fcf_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}

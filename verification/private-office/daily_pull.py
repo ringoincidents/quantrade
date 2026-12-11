@@ -39,6 +39,7 @@ def legacy_archive_report(report):
     Keep older observations available to the authenticated Office, but do not
     send them to an older local validator until its release is upgraded.
     """
+    report={k:v for k,v in report.items() if k not in {"price_partial_reference","price_partial_reference_state"}}
     price=report.get("price_reference")
     if not price:return report
     target=price["sessions"]["US"]
@@ -138,7 +139,9 @@ def selftest():
         "MASSIVE_AAPL":{"state":"OBSERVED_FEATURES","last":"2026-12-08"},
         "MASSIVE_IBM":{"state":"OBSERVED_FEATURES","last":"2026-12-09"},
         "KRX_KOSPI":{"state":"OBSERVED_BREADTH"}}}}
+    q["price_partial_reference"]={"fixture":True}
     x=legacy_archive_report(q)
+    assert "price_partial_reference" not in x and "price_partial_reference" in q
     assert x["price_reference"]["rows"]["MASSIVE_AAPL"]=={"state":"VALIDATION_BLOCKED"}
     assert x["price_reference"]["rows"]["MASSIVE_IBM"]==q["price_reference"]["rows"]["MASSIVE_IBM"]
     assert q["price_reference"]["rows"]["MASSIVE_AAPL"]["last"]=="2026-12-08"

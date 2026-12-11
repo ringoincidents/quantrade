@@ -86,12 +86,23 @@ def assessment(r, *, held_issuers=None):
         for venue in ("US","KRX"):
             add("MARKET",venue,["fx"],"FRED DEXKOUS dated reference; not account conversion rate")
             facts.setdefault("MARKET:"+venue,{}).update({"fx_date":fx["date"],"krw_per_usd":fx["value"]})
+    short_rows={}
+    if r.get("price_partial_reference") is not None:
+        from price_packet import validate_short
+        try:short_rows=validate_short(r["price_partial_reference"],p)["rows"]
+        except (ValueError,TypeError,KeyError,OverflowError,AttributeError):pass
     bench=rows.get("MASSIVE_SPY",{})
     bf=bench.get("features") if bench.get("state")=="OBSERVED_FEATURES" else None
     if bf:
         add("MARKET","US",["index_returns","trend","volatility"],"SPY ETF proxy, split-adjusted provider bars, not total return index")
         facts.setdefault("MARKET:US",{}).update({"spy_session":bench.get("last",sessions["US"]),"spy_above_sma200":bf["close"]>bf["sma200"],
             "spy_return20_pct":100*bf["return20"],"spy_return60_pct":100*bf["return60"],"spy_volatility20_pct":100*bf["volatility20"]})
+    elif "MASSIVE_SPY" in short_rows:
+        bench=short_rows["MASSIVE_SPY"];bf=bench["features"]
+        add("MARKET","US",["index_returns","volatility"],"SPY short-window scheduled reference only; long trend blocked")
+        facts.setdefault("MARKET:US",{}).update({"spy_session":bench["last"],"spy_return20_pct":100*bf["return20"],
+            "spy_return60_pct":100*bf["return60"],"spy_volatility20_pct":100*bf["volatility20"],
+            "spy_long_window_blocker":bench["long_blocker"],"spy_reference_scope":"SHORT_WINDOW_ONLY"})
     if fund:
         m={k:Decimal(v) for k,v in r["metrics"].items()}
         facts["KRX:005930"]={"period":r["period"],"operating_margin_pct":r["ratios"]["operating_margin_pct"],"net_margin_pct":r["ratios"]["net_margin_pct"],"liabilities_to_equity_pct":r["ratios"]["liabilities_to_equity_pct"],
@@ -124,8 +135,21 @@ def assessment(r, *, held_issuers=None):
     elif quote:facts["KRX:005930"]={"quote_session":sessions["KRX"],"observed_close_krw":quote["close"],"daily_change_pct":quote["change_pct"]}
     for symbol in ("AAPL","IBM"):
         row=rows.get("MASSIVE_"+symbol,{})
-        if row.get("state")!="OBSERVED_FEATURES":continue
-        asset="US:"+symbol;f=row["features"]
+        asset="US:"+symbol
+        if row.get("state")!="OBSERVED_FEATURES":
+            if "MASSIVE_"+symbol not in short_rows:continue
+            row=short_rows["MASSIVE_"+symbol];f=row["features"]
+            add("ISSUER",asset,["quote"],"Short-window split-adjusted reference; long and full chart inputs blocked")
+            facts[asset]={"session":row["last"],"observed_adjusted_close_usd":f["close"],
+                "return20_pct":100*f["return20"],"return60_pct":100*f["return60"],
+                "annualized_volatility20_pct":100*f["volatility20"],"distance_from_60bar_peak_pct":100*f["drawdown60"],
+                "reference_scope":"SHORT_WINDOW_ONLY","long_window_blocker":row["long_blocker"]}
+            if bf and row["last"]==bench.get("last"):
+                add("ISSUER",asset,["relative_strength"],"Matched-session short SPY price returns; parity pending")
+                facts[asset].update({"relative_spy20_pct":100*((1+f["return20"])/(1+bf["return20"])-1),
+                    "relative_spy60_pct":100*((1+f["return60"])/(1+bf["return60"])-1)})
+            continue
+        f=row["features"]
         add("ISSUER",asset,["quote","chart_daily","ma_geometry","momentum","volume_liquidity"],"Massive split-adjusted provider daily bars; reference only")
         facts[asset]={"session":row.get("last",sessions["US"]),"observed_adjusted_close_usd":f["close"],
             "above_sma200":f["close"]>f["sma200"],"sma200_slope5_pct":100*f["sma200_slope5"],
@@ -211,5 +235,22 @@ def selftest():
     assert d["inventory_days"] is None and d["cycle_turning_point"] is None
     fund["comparative_reference"]["inventory_metrics"]["prior_year_end"]="0.000"
     assert assessment(fund)["facts"]["KRX:005930"]["operating_cycle_inputs"]["inventory_diagnostics"]["inventory_growth_pct"] is None
+    from price_packet import pack,pack_short,LABELS
+    from datetime import date,timedelta
+    from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED
+    at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
+    core=pack({k:{"state":"VALIDATION_BLOCKED"} for k in LABELS},at)
+    dates=[date(2026,12,4)-timedelta(days=i) for i in range(100)]
+    first=[d for d in dates if d.weekday()<5 and d not in ANNUAL_US_CLOSED][60].isoformat()
+    sf={"close":100.0,"return20":.1,"return60":.2,"volatility20":.3,"drawdown60":-.1}
+    sr={"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":first,"last":"2026-12-04","features":sf,"long_blocker":"LONG_SESSION_COVERAGE"}
+    ext=pack_short({"MASSIVE_SPY":sr,"MASSIVE_AAPL":{**sr,"features":{**sf,"return20":.21}}},core)
+    result=assessment({"price_reference":core,"price_partial_reference":ext})
+    assert result["reference_cells"]==4 and result["verified_daily_cells"]==0
+    assert abs(result["facts"]["US:AAPL"]["relative_spy20_pct"]-10)<1e-9
+    assert "above_sma200" not in result["facts"]["US:AAPL"] and "spy_above_sma200" not in result["facts"]["MARKET:US"]
+    assert not result["decision_authorized"] and not result["order_authorized"]
+    assert all(c["state"]=="BLOCKED" for c in result["cells"] if c["slot"] in {"trend","ma_geometry","chart_daily","momentum"})
+    assert assessment({"price_reference":core,"price_partial_reference":{**ext,"captured_at":"invalid"}})["reference_cells"]==0
     print("QT_REFERENCE_ASSESSMENT_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()

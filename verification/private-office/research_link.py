@@ -136,6 +136,12 @@ def fetch(key,*,connection_factory=http.client.HTTPConnection,clock=time.time):
                 report["price_reference"]=validate_price(obj["price_reference"],datetime.fromtimestamp(clock(),timezone.utc))
             except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
                 report["price_reference_state"]="INVALID_OR_STALE"
+        if "price_partial_reference" in obj and "price_reference" in report:
+            try:
+                from price_packet import validate_short
+                report["price_partial_reference"]=validate_short(obj["price_partial_reference"],report["price_reference"])
+            except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
+                report["price_partial_reference_state"]="INVALID_OR_UNBOUND"
         return report
     except (ValueError,TypeError,KeyError,InvalidOperation,OverflowError,AttributeError):
         return {"state":"REPORT_INVALID_OR_STALE"}
