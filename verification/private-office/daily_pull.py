@@ -78,7 +78,7 @@ def archived_short_reference(price,core):
         raise ValueError("ARCHIVE_SHORT_SESSION")
     return ext
 
-def archive_envelope(report):
+def archive_envelope(report,*,now=None):
     """Keep old transfer/core shapes; embed optional short input in advisory metadata."""
     from price_packet import validate,validate_short,pack_short
     from reference_assessment import assessment
@@ -91,7 +91,7 @@ def archive_envelope(report):
         if extension is not None:
             try:
                 original=report["price_reference"]
-                validate(original)
+                validate(original,now)
                 validated=validate_short(extension,original)
                 matched={label:row for label,row in validated["rows"].items()
                     if row["last"]==core["sessions"]["US"]}
