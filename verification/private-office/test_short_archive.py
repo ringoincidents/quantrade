@@ -76,6 +76,36 @@ class ShortArchiveTests(unittest.TestCase):
         x["price_reference"]["assessment"]["short_reference_input"]["rows"]["MASSIVE_AAPL"]=short("2026-12-03")
         with self.assertRaisesRegex(ValueError,"ARCHIVE_SHORT_SESSION"):market_assessment(market(x))
 
+    def test_signed_archive_intake(self):
+        from unittest.mock import patch
+        from daily_pull import fetch,key_bytes,mac,reply_message,URL
+        key="a"*64
+        packet=archive_envelope(report(),now=AT)
+        class Reply:
+            status=200
+            def __init__(self,body,sig):self.body=body;self.headers={"X-QT-Response-Signature":sig}
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def geturl(self):return URL
+            def read(self,n):return self.body[:n]
+        class Opener:
+            def __init__(self,p,tamper=False):self.p=p;self.tamper=tamper
+            def open(self,req,timeout):
+                body=canonical(self.p)
+                headers={k.lower():v for k,v in req.header_items()}
+                sig=mac(key_bytes(key),reply_message(headers["x-qt-time"],headers["x-qt-nonce"],body))
+                return Reply(body+b" " if self.tamper else body,sig)
+        with patch("price_packet.validate",side_effect=lambda p,now=None:validate(p,AT)):
+            with patch("daily_pull.build_opener",return_value=Opener(packet)):
+                body,decoded=fetch(key)
+                self.assertEqual(body,canonical(packet))
+                self.assertEqual(decoded,packet)
+            with patch("daily_pull.build_opener",return_value=Opener(packet,True)):
+                with self.assertRaisesRegex(ValueError,"RESPONSE_AUTH"):fetch(key)
+            bad=copy.deepcopy(packet)
+            bad["price_reference"]["assessment"]["short_reference_input"]["captured_at"]="wrong"
+            with patch("daily_pull.build_opener",return_value=Opener(bad)):
+                with self.assertRaises(ValueError):fetch(key)
     def test_daily_work_replay(self):
         p=archive_envelope(report(),now=AT)
         broker={"sha256":"a"*64,"observation":{"finished_at":AT.isoformat(),"qualification":"SYNTHETIC",
