@@ -20,6 +20,28 @@ class ReferenceCaseChainTests(unittest.TestCase):
         self.assertEqual(a["stages"][-1]["facts"]["disposition"],"DEFER_INSUFFICIENT_EVIDENCE")
         self.assertEqual(c["independent_acceptance_count"],0)
         self.assertEqual(c,build(r,f))
+    def test_observed_opportunity_comparison_does_not_imply_replacement(self):
+        r,f=self.setup_inputs()
+        r["positions"] += [{"currency":"USD","symbol":"MISSING","value":"50"},{"currency":"KRW","symbol":"123","value":"10000"}]
+        f["US:B"].update(relative_spy20_pct=5,relative_spy60_pct=0,annualized_volatility20_pct=20,distance_from_60bar_peak_pct=-8)
+        c=build(r,f)
+        b=next(x for x in c["cases"] if x["asset"]=="US:B")
+        port=next(x for x in b["stages"] if x["owner"]=="PORT")
+        comp=port["facts"]["opportunity_comparison"]
+        self.assertEqual(comp["comparable_count"],1)
+        self.assertEqual(comp["other_venue_held_count"],1)
+        self.assertTrue(comp["same_venue_held_comparisons"][0]["observed_dominance"])
+        self.assertEqual(comp["same_venue_held_comparisons"][0]["relative_return20_spread_pp"],2)
+        self.assertEqual(comp["same_venue_held_comparisons"][1]["state"],"MISSING_COMPARABLE_REFERENCE")
+        self.assertIsNone(comp["expected_net_replacement_advantage_pct"])
+        self.assertIsNone(comp["target_weight"])
+        self.assertFalse(comp["decision_authorized"])
+        self.assertEqual(port["state"],"BLOCKED")
+        self.assertTrue(verify(c))
+        f["US:A"]["session"]="2026-12-07"
+        c=build(r,f)
+        comp=next(x for x in c["cases"][0]["stages"] if x["owner"]=="PORT")["facts"]["opportunity_comparison"]
+        self.assertEqual(comp["comparable_count"],0)
     def test_held_review_without_market(self):
         r,_=self.setup_inputs()
         r["positions"] += [{"currency":"USD","symbol":"A","value":"50"},{"currency":"USD","symbol":"B","value":"50"},{"currency":"KRW","symbol":"123","value":"10000"}]
