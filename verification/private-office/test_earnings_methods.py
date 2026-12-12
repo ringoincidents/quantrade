@@ -63,3 +63,57 @@ class NormalizationMethodTests(unittest.TestCase):
         for sector in ("BANK", "INSURANCE"):
             with self.assertRaises(ValueError):
                 run("ROIC", sector)
+
+
+class ReinvestmentDiagnosticsTests(unittest.TestCase):
+    def test_pinned_samsung_history(self):
+        from earnings_methods import reinvestment_diagnostics
+        root = Path(__file__).resolve().parents[2] / "research/valuation-inputs"
+        op = json.loads((root/"samsung_operating.json").read_text())
+        cash = json.loads((root/"samsung_cash.json").read_text())
+        kw = dict(issuer="Samsung Electronics", currency="KRW", as_of="2026-12-13")
+        out = reinvestment_diagnostics(op,cash,**kw)
+        self.assertEqual(len(out["years"]),6)
+        self.assertEqual(len(out["lag_diagnostics"]),12)
+        self.assertEqual(out["years"][-1]["operating_profit"],"43601051")
+        self.assertEqual(out["lag_diagnostics"][2]["operating_profit_change"],"-36809654")
+        self.assertIsNone(out["roiic"])
+        self.assertFalse(out["causality_verified"])
+        with self.assertRaises(ValueError):
+            reinvestment_diagnostics(op[:-1],cash,**kw)
+        op[0]["available_date"]=kw["as_of"]
+        with self.assertRaises(ValueError):
+            reinvestment_diagnostics(op,cash,**kw)
+
+    def capital_rows(self):
+        return [dict(issuer="fixture",currency="KRW",unit="MAJOR",
+                     basis="CONSOLIDATED_OPERATING_CAPITAL_AND_NOPAT",period_end=f"{y}-12-31",
+                     available_date="2026-03-01",source_ref="fixture:filing",
+                     capital_reconciliation_ref="fixture:capital",operating_tax_review_ref="fixture:tax",
+                     comparability_ref="fixture:scope",opening_capital=str(a),closing_capital=str(b),nopat=str(n))
+                for y,a,b,n in ((2022,80,100,9),(2023,100,120,13),(2024,120,140,10),(2025,140,160,18))]
+
+    def test_conditional_roic_and_roiic(self):
+        from earnings_methods import invested_capital_diagnostics
+        from decimal import Decimal
+        out=invested_capital_diagnostics(self.capital_rows(),issuer="fixture",industry="SEMICONDUCTOR",
+                                         currency="KRW",as_of="2026-12-12")
+        self.assertEqual(Decimal(out["annual_roic"][0]["roic_pct"]),10)
+        self.assertEqual(Decimal(out["roiic"][0]["roiic_pct"]),20)
+        self.assertEqual(Decimal(out["roiic"][1]["roiic_pct"]),-15)
+        self.assertEqual(Decimal(out["roiic"][-1]["roiic_pct"]),15)
+        self.assertIsNone(out["sustainable_growth_pct"])
+        self.assertFalse(out["valuation_authorized"])
+
+    def test_nonpositive_delta_and_invalid_continuity(self):
+        from earnings_methods import invested_capital_diagnostics
+        kw=dict(issuer="fixture",industry="SEMICONDUCTOR",currency="KRW",as_of="2026-12-12")
+        rows=self.capital_rows()
+        rows[-1]["closing_capital"]="140"
+        out=invested_capital_diagnostics(rows,**kw)
+        self.assertIsNone(out["roiic"][2]["roiic_pct"])
+        rows[-1]["opening_capital"]="139"
+        with self.assertRaisesRegex(ValueError,"CAPITAL_CONTINUITY"):
+            invested_capital_diagnostics(rows,**kw)
+        with self.assertRaises(ValueError):
+            invested_capital_diagnostics(self.capital_rows(),**dict(kw,industry="BANK"))

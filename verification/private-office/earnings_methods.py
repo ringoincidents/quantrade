@@ -112,3 +112,93 @@ def driver_estimate(method, *, industry, driver, as_of):
             nopat = revenue / turnover * _money(driver["normalized_roic_pct"]) / 100
         estimate = nopat + _money(driver["after_tax_nonoperating_net_of_financing"]) - _money(driver["nci_income"])
     return {"estimate": str(estimate), "basis": "PARENT_INCOME_SCENARIO", "method": method}
+
+
+def reinvestment_diagnostics(operating_rows, cash_rows, *, issuer, currency, as_of):
+    """Matched annual accounting observations; lag ratios are NOT ROIIC or causal."""
+    from owner_cash import capex_diagnostics
+    cash = capex_diagnostics(cash_rows, issuer=issuer, currency=currency, as_of=as_of)
+    if not isinstance(operating_rows, (list, tuple)) or len(operating_rows) != len(cash_rows):
+        raise ValueError("OPERATING_CASH_COVERAGE")
+    result = []
+    with localcontext() as ctx:
+        ctx.prec = 50
+        for op, cr, cd in zip(operating_rows, cash_rows, cash["years"]):
+            end, known = _date(op["period_end"]), _date(op["available_date"])
+            if (op["issuer"] != issuer or op["currency"] != currency
+                    or op["unit"] != "MILLION_MAJOR" or op["basis"] != "CONSOLIDATED_AS_REPORTED"
+                    or op["period_end"] != cr["period_end"]
+                    or not end < known < _date(as_of)):
+                raise ValueError("OPERATING_CASH_SCOPE_OR_DATE")
+            _ref(op["source_ref"])
+            if type(op["printed_page"]) is not int or op["printed_page"] <= 0:
+                raise ValueError("OPERATING_SOURCE_LOCATOR")
+            sales, ebit = _money(op["revenue"]), _money(op["operating_profit"])
+            if sales <= 0:
+                raise ValueError("NONPOSITIVE_REVENUE")
+            capex = Decimal(cd["gross_cash_capex"])
+            result.append({"year": end.year, "revenue": str(sales), "operating_profit": str(ebit),
+                           "gross_cash_capex": str(capex), "operating_margin_pct": str(ebit/sales*100),
+                           "gross_capex_to_sales_pct": str(capex/sales*100),
+                           "source_refs": [op["source_ref"], cr["source_ref"]]})
+        lag = []
+        for horizon in (1, 2, 3):
+            for i in range(horizon, len(result)):
+                earlier, later = result[i-horizon], result[i]
+                # Cash purchases from baseline year through year before endpoint.
+                spending = sum(Decimal(x["gross_cash_capex"]) for x in result[i-horizon:i])
+                delta = Decimal(later["operating_profit"]) - Decimal(earlier["operating_profit"])
+                lag.append({"start_year": earlier["year"], "end_year": later["year"],
+                            "horizon_years": horizon, "gross_capex": str(spending),
+                            "operating_profit_change": str(delta),
+                            "change_over_prior_gross_capex_pct": str(delta/spending*100) if spending > 0 else None})
+    return {"state": "HISTORICAL_REFERENCE_ONLY", "unit": "MILLION_MAJOR", "currency": currency,
+            "years": result, "lag_diagnostics": lag, "roiic": None,
+            "causality_verified": False, "cycle_peak_verified": False,
+            "valuation_authorized": False, "decision_authorized": False, "order_authorized": False}
+
+
+def invested_capital_diagnostics(rows, *, issuer, industry, currency, as_of):
+    """Conditional ROIC and endpoint ROIIC from supplied reconciled capital/NOPAT.
+
+    The caller supplies a consistently scoped NOPAT and operating invested capital
+    bridge. References alone do not certify its economic correctness. ROIIC is
+    descriptive delta NOPAT / delta closing capital, not marginal project IRR.
+    """
+    if industry not in METHODS or "ROIC" not in METHODS[industry]:
+        raise ValueError("ROIC_OUTSIDE_INDUSTRY_PROFILE")
+    if currency not in {"KRW", "USD"} or not isinstance(rows, (list, tuple)) or not 2 <= len(rows) <= 20:
+        raise ValueError("CAPITAL_HISTORY_REQUIRED")
+    values, prior = [], None
+    with localcontext() as ctx:
+        ctx.prec = 50
+        for row in rows:
+            end, known = _date(row["period_end"]), _date(row["available_date"])
+            if (row["issuer"] != issuer or row["currency"] != currency or row["unit"] != "MAJOR"
+                    or row["basis"] != "CONSOLIDATED_OPERATING_CAPITAL_AND_NOPAT"
+                    or not end < known < _date(as_of)):
+                raise ValueError("CAPITAL_SCOPE_OR_DATE")
+            _ref(row["source_ref"])
+            _ref(row["capital_reconciliation_ref"])
+            _ref(row["operating_tax_review_ref"])
+            _ref(row["comparability_ref"])
+            opening, closing, nopat = (_money(row[k]) for k in ("opening_capital", "closing_capital", "nopat"))
+            if min(opening, closing) <= 0:
+                raise ValueError("NONPOSITIVE_OPERATING_CAPITAL")
+            if prior is not None and (end.year != prior[0].year + 1 or (end.month,end.day) != (prior[0].month,prior[0].day) or opening != prior[1]):
+                raise ValueError("CAPITAL_CONTINUITY")
+            prior = (end, closing)
+            values.append((end, closing, nopat, nopat / ((opening+closing)/2)*100))
+        ratios = []
+        for h in (1, 3, 5):
+            for i in range(h, len(values)):
+                start, end = values[i-h], values[i]
+                dc, dn = end[1]-start[1], end[2]-start[2]
+                ratios.append({"start": start[0].isoformat(), "end": end[0].isoformat(),
+                               "delta_capital": str(dc), "delta_nopat": str(dn),
+                               "roiic_pct": str(dn/dc*100) if dc > 0 else None,
+                               "state": "CONDITIONAL_RATIO" if dc > 0 else "NONPOSITIVE_CAPITAL_CHANGE"})
+    return {"state": "CONDITIONAL_ARITHMETIC_ONLY",
+            "annual_roic": [{"period_end": x[0].isoformat(), "roic_pct": str(x[3])} for x in values],
+            "roiic": ratios, "source_verified": False, "sustainable_growth_pct": None,
+            "valuation_authorized": False, "decision_authorized": False, "order_authorized": False}
