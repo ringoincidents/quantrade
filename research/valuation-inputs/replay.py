@@ -150,11 +150,128 @@ def replay(case, *, as_of, sources=None, cycle_report=None):
             "cycle": None if cycle_report is None else cycle_diagnostic(cycle_report, as_of), "valuation": valuation}
 
 
+
+
+def integrated_dossier(*, as_of, sources=None, cycle_report=None):
+    """Replay every existing pilot diagnostic; never promote reference arithmetic.
+
+    The exclusive date is a replay cutoff, not a valuation date or historical
+    availability certification. Source fingerprints identify fixture bytes only.
+    """
+    from owner_cash import capex_diagnostics
+    from earnings_methods import (reinvestment_diagnostics, operating_capital_scenarios,
+        economic_profit_scenarios, long_horizon_capital_diagnostics)
+    from segment_valuation import segment_diagnostics
+    from quantrade.capabilities.valuation_method_applicability import (
+        DomainCheck, ValuationMethodApplicabilityInput, evaluate_method_applicability)
+    from dataclasses import asdict
+
+    cutoff = _date(as_of)
+    names = ("samsung", "samsung_cash", "samsung_operating", "samsung_balance",
+             "samsung_rd", "samsung_capital_2019_2021", "samsung_segments", "samsung_market_reference")
+    inputs, fingerprints = {}, {}
+    for name in names:
+        raw = (HERE / (name + ".json")).read_bytes()
+        inputs[name] = json.loads(raw)
+        fingerprints[name + ".json"] = sha256(raw).hexdigest()
+
+    def exact_periods(rows, first, last):
+        if [r["period_end"] for r in rows] != [f"{y}-12-31" for y in range(first,last+1)]:
+            raise ValueError("DOSSIER_PERIOD_COVERAGE")
+
+    case = inputs["samsung"]
+    cash, op, bal, rd, segments = (inputs[name] for name in
+        ("samsung_cash","samsung_operating","samsung_balance","samsung_rd","samsung_segments"))
+    extra = inputs["samsung_capital_2019_2021"]
+    for rows, first, last in ((cash,2020,2025),(op,2020,2025),(bal,2022,2025),
+                             (rd,2020,2025),(segments,2022,2025),(extra["balance"],2019,2021)):
+        exact_periods(rows,first,last)
+    exact_periods([extra["operating_2019"]],2019,2019)
+    kw = dict(issuer=case["issuer"],currency=case["currency"],as_of=as_of)
+    industrial = dict(kw,industry="SEMICONDUCTOR")
+    reports = {
+        "earnings_and_share_classes": replay(case,as_of=as_of,sources=sources,cycle_report=cycle_report),
+        "cash": capex_diagnostics(cash,**kw),
+        "reinvestment": reinvestment_diagnostics(op,cash,**kw),
+        "book_capital": operating_capital_scenarios(bal,op[-4:],**industrial),
+        "economic_profit": economic_profit_scenarios(bal,op[-4:],rd,**industrial),
+        "long_horizon_capital": long_horizon_capital_diagnostics(extra["balance"]+bal,
+            [extra["operating_2019"]]+op,**industrial),
+        "segments": segment_diagnostics(segments,op[-4:],cash[-4:],as_of=as_of),
+    }
+    market = inputs["samsung_market_reference"]
+    if (market["issuer"] != case["issuer"] or market["currency"] != case["currency"]
+            or not _date(market["session_date"]) <= _date(market["known_by"]) < cutoff
+            or market["evidence_status"] != "SECONDARY_REPORT_ONLY"
+            or market["primary_row_verified"] is not False
+            or not 0 < _money(market["sovereign_10y_pct"]) <= 30):
+        raise ValueError("MARKET_REFERENCE_SCOPE")
+    if any(market[k] is not None for k in ("quote_ordinary","quote_preference","ordinary_beta",
+            "preference_beta","equity_risk_premium_pct","marginal_debt_cost_pct",
+            "target_capital_structure","actual_wacc_pct")):
+        raise ValueError("UNAPPROVED_MARKET_INPUT")
+    from normalized_earnings import _ref
+    _ref(market["primary_source_ref"])
+    if len(market["source_refs"]) < 2:
+        raise ValueError("MARKET_REFERENCE_SOURCES")
+    for ref in market["source_refs"]:
+        _ref(ref)
+
+    # One explicit dependency map rather than a new price-producing model.
+    # These are still missing even if optional raw checks match limited cells.
+    blockers = {
+        "SOURCE_ACCEPTANCE": "Independent exact-cell and vintage review of all used filings, rights and movements.",
+        "CLASS_RIGHTS": "Current diluted/outstanding share bridges and future distribution/liquidation economics per class.",
+        "SAME_SESSION_QUOTES": "Official KRX final regular close for both classes, same session and action basis.",
+        "KRW_10Y_PRIMARY": "Primary KOFIA/ECOS 10-year sovereign yield row; secondary report not approval.",
+        "CLASS_BETA_ERP": "KRW matched total-return beta by class and documented ERP/vintage.",
+        "DEBT_COST_STRUCTURE": "Marginal issuer borrowing cost, market-value claim structure and lease/NCI policy.",
+        "NORMAL_EARNINGS": "Reviewed after-tax parent nonrecurring and full-cycle/structural normalization.",
+        "NORMAL_CASH_REINVESTMENT": "Normal operating WC, tax, lease, SBC, maintenance/growth and cash entitlement bridge.",
+        "CAPITAL_GROWTH": "Comparable operating capital, normalized incremental return and sustainable reinvestment.",
+        "ENTERPRISE_EQUITY_BRIDGE": "Dated excess cash/nonoperating assets, gross debt, other claims and NCI without overlap.",
+        "SEGMENT_ECONOMICS": "Segment cash/investment, other/central scope, peer/discount assumptions.",
+        "RESIDUAL_INCOME_BASIS": "Reviewed opening book capital and future economic profit path, cost and residual value.",
+        "PEER_MULTIPLES": "Comparable period, class and accounting-basis multiples, independently reviewed.",
+        "FORWARD_RETURN": "Exit price and distributions with explicit horizon and probabilities, not intrinsic-value gap.",
+    }
+    common = ("SOURCE_ACCEPTANCE","CLASS_RIGHTS","SAME_SESSION_QUOTES")
+    discount = ("KRW_10Y_PRIMARY","CLASS_BETA_ERP")
+    deps = {
+        "FCFE_DCF":common+discount+("NORMAL_EARNINGS","NORMAL_CASH_REINVESTMENT","CAPITAL_GROWTH"),
+        "FCFF_DCF":common+discount+("DEBT_COST_STRUCTURE","NORMAL_CASH_REINVESTMENT","CAPITAL_GROWTH","ENTERPRISE_EQUITY_BRIDGE"),
+        "NORMALIZED_PE":common+("NORMAL_EARNINGS","PEER_MULTIPLES"),
+        "EVA_RESIDUAL_INCOME":common+discount+("DEBT_COST_STRUCTURE","RESIDUAL_INCOME_BASIS","CAPITAL_GROWTH","ENTERPRISE_EQUITY_BRIDGE"),
+        "SOTP":common+discount+("DEBT_COST_STRUCTURE","SEGMENT_ECONOMICS","ENTERPRISE_EQUITY_BRIDGE"),
+        "EV_EBITDA":common+("NORMAL_EARNINGS","PEER_MULTIPLES","ENTERPRISE_EQUITY_BRIDGE"),
+    }
+    methods = {}
+    for method, needed in deps.items():
+        gate = evaluate_method_applicability(ValuationMethodApplicabilityInput(
+            case_id="SAMSUNG_INTEGRATED_PILOT",method_id=method,semantic_status="MISSING",
+            semantic_artifact_ref="QT05:integrated_dossier",
+            domain_checks=tuple(DomainCheck(k,False,k,("QT05:unresolved_inputs",)) for k in needed)))
+        methods[method] = {"gate":asdict(gate),"missing_inputs":list(needed),
+            "fair_value_by_class":None}
+    return {"schema":"QT-VALUATION-DOSSIER-v1","state":"COMPLETE_WITH_BLOCKERS",
+            "exclusive_replay_cutoff":as_of,"valuation_date":None,
+            "fixture_sha256":fingerprints,"fixture_hashes_are_source_acceptance":False,
+            "reports":reports,"market_reference":market,"unresolved_inputs":blockers,
+            "methods":methods,"cross_method_comparison":{"state":"BLOCKED","reason":"NO_ACCEPTED_COMPARABLE_METHODS",
+            "eligible_method_count":0,"fair_value":None},
+            "expected_total_return_pct":None,"margin_of_safety":None,
+            "independent_review":False,"valuation_authorized":False,
+            "decision_authorized":False,"order_authorized":False}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sources", type=Path, help="Directory of pinned official PDFs and DART HTML")
     parser.add_argument("--cycle-report", type=Path, help="JSON output of the pinned Issue 171 reproduce.py")
     parser.add_argument("--as-of", default="2026-12-12", help="Exclusive UTC date cutoff")
+    parser.add_argument("--dossier", action="store_true", help="Replay all pilot modules and method blockers")
     args = parser.parse_args()
-    print(json.dumps(replay(json.loads((HERE / "samsung.json").read_text()), as_of=args.as_of,
-                            sources=args.sources, cycle_report=args.cycle_report), indent=2))
+    result = (integrated_dossier(as_of=args.as_of,sources=args.sources,cycle_report=args.cycle_report)
+              if args.dossier else replay(json.loads((HERE / "samsung.json").read_text()), as_of=args.as_of,
+                            sources=args.sources, cycle_report=args.cycle_report))
+    print(json.dumps(result, indent=2))

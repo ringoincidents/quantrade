@@ -85,7 +85,9 @@ def driver_estimate(method, *, industry, driver, as_of):
             _ref(driver[ref])
         benchmarks(rows, issuer=driver["issuer"], currency=driver["currency"],
                    unit="MAJOR", as_of=as_of, adjusted=True)
-        if len(rows) < 2 or _date(rows[-1]["available_date"]) > _date(driver["available_date"]):
+        if len(rows) < 2 or any(
+                max(_date(row["available_date"]), _date(row["adjustment_review"]["available_date"])) >
+                _date(driver["available_date"]) for row in rows):
             raise ValueError("CYCLE_COVERAGE")
         vals = [adjusted_profit(_money(r["profit"]), r["adjustment_review"]["items"],
                                 r["adjustment_review"]["source_ref"]) for r in rows]
