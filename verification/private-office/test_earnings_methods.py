@@ -176,3 +176,53 @@ class OperatingCapitalBridgeTests(unittest.TestCase):
         o[-1]["period_end"]="2024-12-31"
         with self.assertRaises(ValueError):
             self.run_bridge(b,o)
+
+
+class EconomicProfitTests(unittest.TestCase):
+    def inputs(self):
+        root=Path(__file__).resolve().parents[2]/"research/valuation-inputs"
+        return tuple(json.loads((root/name).read_text()) for name in
+                     ("samsung_balance.json","samsung_operating.json","samsung_rd.json"))
+
+    def test_pinned_economic_profit_replay(self):
+        from earnings_methods import economic_profit_scenarios
+        from decimal import Decimal
+        b,o,rd=self.inputs()
+        out=economic_profit_scenarios(b,o[-4:],rd,issuer="Samsung Electronics",
+                industry="SEMICONDUCTOR",currency="KRW",as_of="2026-12-13")
+        self.assertEqual(len(out["scenarios"]),24)
+        self.assertEqual(sum(len(s["years"]) for s in out["scenarios"]),48)
+        s=next(s for s in out["scenarios"] if s["life"]==5 and s["eligible_pct"]=="100"
+               and s["operating_cash_pct_of_sales"]=="5" and s["assumed_operating_tax_pct"]=="25")
+        row=s["years"][-1]
+        self.assertEqual(Decimal(row["amortization"]),Decimal("26354056"))
+        self.assertEqual(Decimal(row["adjusted_ebit"]),Decimal("54987387"))
+        self.assertEqual(Decimal(row["cash_reclassification_effect"]),0)
+        self.assertGreater(Decimal(row["eva_by_wacc_pct"]["8"]),Decimal(row["eva_by_wacc_pct"]["12"]))
+        self.assertIsNone(out["actual_eva"])
+        self.assertFalse(out["valuation_authorized"])
+
+    def test_cohort_flat_and_zero_eligibility(self):
+        from earnings_methods import rd_cohorts
+        from decimal import Decimal
+        _,_,rd=self.inputs()
+        for row in rd:
+            row["expense"]="120"
+        kw=dict(issuer="Samsung Electronics",currency="KRW",as_of="2026-12-13",life=3)
+        out=rd_cohorts(rd,eligible_pct="100",**kw)["years"][-1]
+        self.assertEqual(Decimal(out["amortization"]),120)
+        self.assertEqual(Decimal(out["closing_research_asset"]),240)
+        self.assertEqual(Decimal(out["ebit_adjustment"]),0)
+        self.assertEqual(Decimal(rd_cohorts(rd,eligible_pct="0",**kw)["years"][-1]["closing_research_asset"]),0)
+
+    def test_cohort_vintage_and_no_missing_history(self):
+        from earnings_methods import rd_cohorts
+        _,_,rd=self.inputs()
+        kw=dict(issuer="Samsung Electronics",currency="KRW",as_of="2026-12-13",life=5,eligible_pct="100")
+        with self.assertRaisesRegex(ValueError,"RD_COHORT_HISTORY"):
+            rd_cohorts(rd[1:],**kw)
+        with self.assertRaises(ValueError):
+            rd_cohorts(rd,**dict(kw,as_of="2026-12-12"))
+        rd[-1]["basis"]="GROSS_RD_SPEND"
+        with self.assertRaises(ValueError):
+            rd_cohorts(rd,**kw)

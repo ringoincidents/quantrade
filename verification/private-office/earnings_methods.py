@@ -310,3 +310,112 @@ def operating_capital_scenarios(balance_rows, operating_rows, *, issuer, industr
                     blockers=["OPERATING_CASH_AND_FINANCIAL_ASSET_CLASSIFICATION","RESIDUAL_ASSET_LIABILITY_CLASSIFICATION",
                               "OPERATING_TAX_RECONCILIATION","R_AND_D_ACQUISITION_FX_AND_STRUCTURAL_COMPARABILITY",
                               "INDEPENDENT_REVIEW"])
+
+
+def rd_cohorts(rows, *, issuer, currency, as_of, life, eligible_pct):
+    """Straight-line economic reclassification; additions amortize next year.
+
+    Uses expense net of separately capitalized additions, not gross spending.
+    Eligibility is a stress assumption; embedded depreciation/amortization,
+    failed research and tax treatment need separate review. No zero-filled
+    opening cohorts. Units remain millions of major currency.
+    """
+    if type(life) is not int or not 1 <= life <= 10:
+        raise ValueError("RD_USEFUL_LIFE")
+    if not isinstance(rows, (list, tuple)) or not life+1 <= len(rows) <= 30:
+        raise ValueError("RD_COHORT_HISTORY")
+    pct = _money(eligible_pct)
+    if not 0 <= pct <= 100 or currency not in {"KRW","USD"}:
+        raise ValueError("RD_ELIGIBILITY_OR_CURRENCY")
+    with localcontext() as ctx:
+        ctx.prec = 50
+        additions, dates, prior, output = [], [], None, []
+        for row in rows:
+            end, known = _date(row["period_end"]), _date(row["available_date"])
+            if (row["issuer"] != issuer or row["currency"] != currency or row["unit"] != "MILLION_MAJOR"
+                    or row["basis"] != "EXPENSED_R_AND_D_SGA_NET_AS_REPORTED"
+                    or (end.month,end.day) != (12,31) or not end < known < _date(as_of)
+                    or (prior is not None and end.year != prior+1)):
+                raise ValueError("RD_SCOPE_DATE_OR_UNIT")
+            _ref(row["source_ref"])
+            if type(row["printed_page"]) is not int or row["printed_page"] <= 0:
+                raise ValueError("RD_SOURCE_LOCATOR")
+            expense = _money(row["expense"])
+            if expense < 0:
+                raise ValueError("NEGATIVE_RD_EXPENSE")
+            additions.append(expense*pct/100)
+            dates.append(end.isoformat())
+            prior = end.year
+        for i in range(life,len(additions)):
+            previous = additions[i-life:i]
+            opening_num = sum(v*(j+1) for j,v in enumerate(previous))
+            closing_num = sum(v*(j+1) for j,v in enumerate(additions[i-life+1:i+1]))
+            amort_num = sum(previous)
+            if closing_num != opening_num + additions[i]*life - amort_num:
+                raise ValueError("RD_COHORT_ROLLFORWARD")
+            output.append(dict(period_end=dates[i], addition=str(additions[i]),
+                opening_research_asset=str(opening_num/life),
+                closing_research_asset=str(closing_num/life),
+                amortization=str(amort_num/life),
+                ebit_adjustment=str((additions[i]*life-amort_num)/life)))
+    return dict(state="CONDITIONAL_RD_RECLASSIFICATION",life=life,eligible_pct=eligible_pct,
+                years=output,source_verified=False,valuation_authorized=False)
+
+
+def economic_profit_scenarios(balance_rows, operating_rows, rd_rows, *, issuer, industry, currency, as_of):
+    """Extend the existing book-capital stress grid with research cohorts and EVA.
+
+    Tax convention: preserve assumed tax on unadjusted EBIT; do not claim actual
+    deductibility or book deferred-tax adjustments. NOPAT adjustment equals net
+    research investment; its subtraction from NOPAT leaves the cash bridge
+    invariant by construction. Average capital is used consistently for EVA
+    and ROIC. All assumptions are uncalibrated, not forecasts.
+    """
+    book = operating_capital_scenarios(balance_rows,operating_rows,issuer=issuer,industry=industry,
+                                       currency=currency,as_of=as_of)
+    ops={row["period_end"]:row for row in operating_rows}
+    capital_dates=set(ops)
+    if not rd_rows or rd_rows[-1]["period_end"] != operating_rows[-1]["period_end"]:
+        raise ValueError("RD_OPERATING_ENDPOINT_MISMATCH")
+    output=[]
+    with localcontext() as ctx:
+        ctx.prec=50
+        for life in (3,5):
+            for pct in ("50","100"):
+                cohorts=rd_cohorts(rd_rows,issuer=issuer,currency=currency,as_of=as_of,life=life,eligible_pct=pct)
+                for scenario in book["scenarios"]:
+                    capital={row["period_end"]:Decimal(row["invested_capital_proxy"]) for row in scenario["capital"]}
+                    annual=[]
+                    for row in cohorts["years"]:
+                        end=row["period_end"]
+                        if end not in capital_dates:
+                            continue
+                        opening=f"{_date(end).year-1}-12-31"
+                        if opening not in capital:
+                            continue
+                        ebit=_money(ops[end]["operating_profit"])
+                        delta=Decimal(row["ebit_adjustment"])
+                        base_nopat=ebit*(1-Decimal(scenario["assumed_operating_tax_pct"])/100)
+                        adjusted_nopat=base_nopat+delta
+                        opening_capital=capital[opening]+Decimal(row["opening_research_asset"])
+                        closing_capital=capital[end]+Decimal(row["closing_research_asset"])
+                        average=(opening_capital+closing_capital)/2
+                        base_average=(capital[opening]+capital[end])/2
+                        annual.append(dict(**row,reported_ebit=str(ebit),adjusted_ebit=str(ebit+delta),
+                            base_nopat=str(base_nopat),adjusted_nopat=str(adjusted_nopat),
+                            average_adjusted_capital=str(average),base_roic_pct=str(base_nopat/base_average*100),
+                            adjusted_roic_pct=str(adjusted_nopat/average*100),
+                            eva_by_wacc_pct={str(w):str(adjusted_nopat-average*w/100) for w in (8,10,12)},
+                            cash_reclassification_effect="0"))
+                    if not annual:
+                        raise ValueError("NO_MATCHED_RESEARCH_AND_CAPITAL_PERIOD")
+                    output.append(dict(life=life,eligible_pct=pct,
+                        operating_cash_pct_of_sales=scenario["operating_cash_pct_of_sales"],
+                        assumed_operating_tax_pct=scenario["assumed_operating_tax_pct"],years=annual))
+    return dict(state="CONDITIONAL_ECONOMIC_PROFIT_STRESS_ONLY",unit="MILLION_MAJOR",currency=currency,
+                scenarios=output,actual_research_asset=None,actual_wacc=None,actual_eva=None,
+                normalized_roiic=None,sustainable_growth_pct=None,fair_value=None,
+                source_verified=False,valuation_authorized=False,decision_authorized=False,order_authorized=False,
+                blockers=book["blockers"]+["RD_ELIGIBILITY_AND_USEFUL_LIFE_UNCALIBRATED",
+                    "EMBEDDED_AMORTIZATION_AND_DEPRECIATION_UNRECONCILED","RD_TAX_TREATMENT_UNVERIFIED",
+                    "WACC_UNCALIBRATED","CYCLE_AND_STRUCTURAL_NORMALIZATION"])
