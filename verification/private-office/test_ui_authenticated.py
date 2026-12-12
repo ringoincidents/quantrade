@@ -199,3 +199,36 @@ class AuthUI(unittest.TestCase):
             self.assertIn("fixture-lab",self.request("/workspace?space=lab")[2])
             self.assertIn("REVIEW_REQUIRED",self.request("/workspace?space=lab")[2])
 if __name__=="__main__":unittest.main()
+
+    def test_organization_and_report_receipt(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from sop_status_transport import ROLES,SCHEMA
+        self.server.chart_lab=SimpleNamespace()
+        now=int(time.time())
+        p={"schema":SCHEMA,"generated_at":now,"report_at":now-86401,
+           "issuer_count":2,"reference_cells":4,"required_cells":99,"roles":{r:"BLOCKED" for r in ROLES},
+           "attempt_count":3,"accepted":0,"order_authorized":False}
+        p["roles"]["DATA"]="PARTIAL_REFERENCE"
+        def detail(path):return self.request("/workspace/detail?"+urlencode({"path":path}))
+        with patch("sop_status_transport.fetch",return_value=p) as fetch:
+            self.assertEqual(detail("/operations")[0],401)
+            fetch.assert_not_called()
+            self.login()
+            status,_,raw=detail("/operations")
+            self.assertEqual(status,200)
+            h=json.loads(raw)["html"]
+            for label in ("참고 분석 기록","차단 기록","이전 기록","현재 실행 여부는 미확인"):
+                self.assertIn(label,h)
+            for path in ("/operations/live/DATA","/reports","/inbox"):
+                status,_,raw=detail(path)
+                self.assertEqual(status,200)
+                self.assertIn("실제 업무 결과 수신 상태",json.loads(raw)["html"])
+            h=json.loads(detail("/operations/scenario")[2])["html"]
+            self.assertIn("훈련 예시",h)
+            self.assertNotIn("실제 업무 결과 수신 상태",h)
+        with patch("sop_status_transport.fetch",return_value=dict(p,generated_at=now-901,report_at=now-902)):
+            self.assertIn("실제 원장 미연결 또는 검증 실패",json.loads(detail("/operations")[2])["html"])
+        with patch("sop_status_transport.fetch",side_effect=OSError):
+            self.assertIn("실제 원장 미연결 또는 검증 실패",json.loads(detail("/reports")[2])["html"])
