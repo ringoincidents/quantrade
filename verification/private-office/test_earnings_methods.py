@@ -65,6 +65,20 @@ class NormalizationMethodTests(unittest.TestCase):
                 run("ROIC", sector)
 
 
+
+
+    def test_full_cycle_rejects_adjustment_review_after_driver(self):
+        rows=deepcopy(self.rows[-3:])
+        for row in rows:
+            row.update(unit="MAJOR",adjustment_review=dict(available_date="2026-12-11",
+                source_ref="fixture:review",items=[]))
+        driver=dict(rows=rows,issuer=self.kw["issuer"],currency="KRW",unit="MAJOR",
+            available_date="2026-12-11",source_ref="fixture:driver",cycle_start_ref="start",
+            cycle_end_ref="end",industry_indicators_ref="capacity",structural_comparability_ref="scope")
+        rows[0]["adjustment_review"]["available_date"]="2026-12-12"
+        with self.assertRaisesRegex(ValueError,"CYCLE_COVERAGE"):
+            driver_estimate("FULL_CYCLE",industry="ENERGY",driver=driver,as_of="2026-12-13")
+
 class ReinvestmentDiagnosticsTests(unittest.TestCase):
     def test_pinned_samsung_history(self):
         from earnings_methods import reinvestment_diagnostics

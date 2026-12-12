@@ -18,7 +18,7 @@ class IntegratedDossierTests(unittest.TestCase):
         out=REPLAY.integrated_dossier(as_of="2026-12-13")
         self.assertEqual(out["state"],"COMPLETE_WITH_BLOCKERS")
         self.assertEqual(len(out["reports"]),7)
-        self.assertEqual(len(out["fixture_sha256"]),8)
+        self.assertEqual(len(out["fixture_sha256"]),9)
         self.assertEqual(len(out["methods"]),6)
         self.assertEqual(out["reports"]["earnings_and_share_classes"]["earnings"]["windows"]["5"]["median"],"39243791")
         self.assertEqual(Decimal(out["reports"]["cash"]["median_cash_after_gross_capex"]),Decimal("17258704.5"))
@@ -56,3 +56,27 @@ class IntegratedDossierTests(unittest.TestCase):
             with patch.object(REPLAY,"HERE",root):
                 with self.assertRaisesRegex(ValueError,"UNAPPROVED_MARKET_INPUT"):
                     REPLAY.integrated_dossier(as_of="2026-12-13")
+
+
+    def test_actual_source_review_keeps_trade_and_snapshot_bases_separate(self):
+        out=REPLAY.integrated_dossier(as_of="2026-12-13")["source_review"]
+        self.assertEqual(out["october_treasury_snapshot_change"],9056305)
+        self.assertEqual(out["october_reported_trade_shares"],5056305)
+        self.assertEqual(out["unreconciled_snapshot_minus_trade_shares"],4000000)
+        self.assertEqual(out["october_reported_trade_cost_krw"],"1385151928250")
+        self.assertTrue(out["disposal_snapshot_reconciles"])
+        self.assertEqual(out["november_outstanding_if_issued_unchanged"]["ordinary"],5709556199)
+        self.assertIsNone(out["current_outstanding"])
+        self.assertIsNone(out["approved_quotes"])
+        self.assertFalse(out["valuation_authorized"])
+
+    def test_cannot_claim_primary_or_current_rights(self):
+        for key,value in (("quote_source_status","PRIMARY_VERIFIED"),("full_actions_through_quote_verified",True)):
+            case=json.loads((DIR/"samsung_source_review.json").read_text())
+            case[key]=value
+            with self.assertRaises(ValueError):
+                REPLAY.source_review_reference(case,as_of="2026-12-13")
+        case=json.loads((DIR/"samsung_source_review.json").read_text())
+        case["rights"]["current_dart_charter_verified"]=True
+        with self.assertRaises(ValueError):
+            REPLAY.source_review_reference(case,as_of="2026-12-13")

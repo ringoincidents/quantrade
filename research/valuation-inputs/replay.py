@@ -152,6 +152,98 @@ def replay(case, *, as_of, sources=None, cycle_report=None):
 
 
 
+
+
+def source_review_reference(data, *, as_of):
+    """Reconcile dated public observations without promoting quotes or shares.
+
+    Snapshot changes need not equal trade-date transactions (settlement, other
+    events or source basis). The residual remains open; no invented event.
+    """
+    from normalized_earnings import _ref
+    from class_earnings import count
+    cutoff = _date(as_of)
+    known = _date(data["known_by"])
+    session = _date(data["session_date"])
+    if (data["issuer"] != "Samsung Electronics" or data["currency"] != "KRW"
+            or data["scope"] != "PUBLIC_REFERENCE_ONLY" or not session <= known < cutoff
+            or data["quote_source_status"] != "PRIMARY_ROW_NOT_OBTAINED"
+            or data["primary_yield_status"] != "ROW_NOT_ACCESSIBLE"
+            or data["full_actions_through_quote_verified"] is not False
+            or data["independent_review"] is not False):
+        raise ValueError("SOURCE_REVIEW_SCOPE")
+    for key in ("primary_quote_ref","primary_yield_ref","october_buyback_source_ref"):
+        _ref(data[key])
+    quotes = {}
+    for row in data["quote_candidates"]:
+        klass = row["class_id"]
+        if (klass not in {"ordinary","preference"}
+                or row["symbol"] != {"ordinary":"005930","preference":"005935"}[klass]
+                or row["session"] not in {"REGULAR_CANDIDATE","AFTER_HOURS_REPORTED","UNRESOLVED_SESSION_OR_SOURCE"}
+                or _money(row["price"]) <= 0):
+            raise ValueError("QUOTE_REFERENCE_DOMAIN")
+        _ref(row["source_ref"])
+        quotes.setdefault(klass, []).append(row)
+    if set(quotes) != {"ordinary","preference"} or any(
+            sum(r["session"]=="REGULAR_CANDIDATE" for r in rows)!=1 for rows in quotes.values()):
+        raise ValueError("QUOTE_REFERENCE_COVERAGE")
+    snaps = data["snapshots"]
+    if [x["date"] for x in snaps] != ["2026-09-30","2026-10-12","2026-11-04"]:
+        raise ValueError("SHARE_SNAPSHOT_COVERAGE")
+    for row in snaps:
+        if not _date(row["date"]) <= known:
+            raise ValueError("SHARE_SNAPSHOT_VINTAGE")
+        _ref(row["source_ref"])
+        for key in ("treasury_ordinary","treasury_preference"):
+            count(row[key])
+    first, middle, last = snaps
+    issued = {k:count(first["issued_"+k]) for k in ("ordinary","preference")}
+    for row in (middle,last):
+        if row["issued_ordinary"] is not None or row["issued_preference"] is not None:
+            raise ValueError("ISSUED_COUNT_NOT_RECHECKED")
+    for row in snaps:
+        if any(row["treasury_"+k] > issued[k] for k in issued):
+            raise ValueError("TREASURY_EXCEEDS_ISSUED")
+    trades = data["october_buyback_trades"]
+    dates = [_date(t["date"]) for t in trades]
+    if (len(trades)!=3 or dates != sorted(set(dates))
+            or any(not _date(first["date"]) < d <= _date(middle["date"]) for d in dates)):
+        raise ValueError("TRADE_DATE_COVERAGE")
+    bought = sum(count(t["shares"]) for t in trades)
+    costs = [_money(t["cost_krw"]) for t in trades]
+    if any(t["shares"]<=0 for t in trades) or min(costs)<=0:
+        raise ValueError("TRADE_DOMAIN")
+    disposed = data["october_disposal"]
+    _ref(disposed["source_ref"])
+    if not _date(middle["date"]) < _date(disposed["date"]) <= _date(last["date"]):
+        raise ValueError("DISPOSAL_DATE")
+    sold = count(disposed["shares"])
+    change = middle["treasury_ordinary"]-first["treasury_ordinary"]
+    gap = change-bought
+    disposal_reconciles = middle["treasury_ordinary"]-sold==last["treasury_ordinary"]
+    rights=data["rights"]
+    _ref(rights["source_ref"])
+    _ref(rights["locator"])
+    if (rights["legacy_non_cumulative"] is not True or rights["legacy_nonvoting"] is not True
+            or _money(rights["annual_extra_pct_of_par"])!=1
+            or rights["conditional_on_common_dividend"] is not True
+            or rights["current_dart_charter_verified"] is not False
+            or rights["future_profit_participation"] is not None
+            or rights["liquidation_waterfall"] is not None):
+        raise ValueError("CLASS_RIGHTS_NOT_ACCEPTED")
+    return {"state":"PARTIAL_SOURCE_REVIEW_ONLY",
+        "quote_candidates":quotes,"approved_quotes":None,"approved_10y":None,
+        "share_snapshots":snaps,
+        "september_outstanding":{k:issued[k]-first["treasury_"+k] for k in issued},
+        "october_treasury_snapshot_change":change,"october_reported_trade_shares":bought,
+        "october_reported_trade_cost_krw":str(sum(costs)),
+        "unreconciled_snapshot_minus_trade_shares":gap,
+        "settlement_basis_verified":False,"disposal_snapshot_reconciles":disposal_reconciles,
+        "november_outstanding_if_issued_unchanged":{k:issued[k]-last["treasury_"+k] for k in issued},
+        "current_outstanding":None,"current_diluted_shares":None,
+        "rights_reference":rights,"independent_review":False,"valuation_authorized":False}
+
+
 def integrated_dossier(*, as_of, sources=None, cycle_report=None):
     """Replay every existing pilot diagnostic; never promote reference arithmetic.
 
@@ -168,7 +260,7 @@ def integrated_dossier(*, as_of, sources=None, cycle_report=None):
 
     cutoff = _date(as_of)
     names = ("samsung", "samsung_cash", "samsung_operating", "samsung_balance",
-             "samsung_rd", "samsung_capital_2019_2021", "samsung_segments", "samsung_market_reference")
+             "samsung_rd", "samsung_capital_2019_2021", "samsung_segments", "samsung_market_reference", "samsung_source_review")
     inputs, fingerprints = {}, {}
     for name in names:
         raw = (HERE / (name + ".json")).read_bytes()
@@ -217,6 +309,8 @@ def integrated_dossier(*, as_of, sources=None, cycle_report=None):
     for ref in market["source_refs"]:
         _ref(ref)
 
+    source_review = source_review_reference(inputs["samsung_source_review"],as_of=as_of)
+
     # One explicit dependency map rather than a new price-producing model.
     # These are still missing even if optional raw checks match limited cells.
     blockers = {
@@ -256,7 +350,7 @@ def integrated_dossier(*, as_of, sources=None, cycle_report=None):
     return {"schema":"QT-VALUATION-DOSSIER-v1","state":"COMPLETE_WITH_BLOCKERS",
             "exclusive_replay_cutoff":as_of,"valuation_date":None,
             "fixture_sha256":fingerprints,"fixture_hashes_are_source_acceptance":False,
-            "reports":reports,"market_reference":market,"unresolved_inputs":blockers,
+            "reports":reports,"market_reference":market,"source_review":source_review,"unresolved_inputs":blockers,
             "methods":methods,"cross_method_comparison":{"state":"BLOCKED","reason":"NO_ACCEPTED_COMPARABLE_METHODS",
             "eligible_method_count":0,"fair_value":None},
             "expected_total_return_pct":None,"margin_of_safety":None,
