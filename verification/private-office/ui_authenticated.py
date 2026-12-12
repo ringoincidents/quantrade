@@ -121,7 +121,19 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
     h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 금액 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
     return h
 
-def fragment(path,local_status=None,now=None):
+def report_panel(report,now):
+    e=ui.E
+    if report is None:return '<section class="block"><h2>실제 일일 업무보고</h2><p>검증된 보고 요약 미수신 · 원문은 로컬 보관</p></section>'
+    def stamp(at):return datetime.fromtimestamp(at,timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M KST")
+    def missing(x):return ", ".join(x["codes"])+(" · 기타 "+str(x["other_count"])+"건" if x["other_count"] else "")
+    out='<section class="block"><h2>실제 일일 업무보고 · 제한 요약</h2><p>'+e(report["date"]+" · "+stamp(report["report_at"])+(" · 이전 기록" if now-report["report_at"]>86400 else ""))+'</p>'
+    out+='<p>'+e("계좌 관측 기록 "+stamp(report["broker_observation_at"])+" · 시장 아카이브 "+("참조 있음" if report["market_archive_present"] else "없음"))+'</p>'
+    out+='<p>투자 결정 차단 · 현재 연결이나 최신 시세 확인과 별개</p><p>'+e(missing(report["blockers"]))+'</p>'
+    for role in sop_status.ROLES:
+        row=report["departments"][role]
+        out+='<div class="row"><span>'+e(ops.ROLES[role])+'<small>'+e(missing(row["missing"]))+'</small></span><strong>'+e(ops.LIVE_LABELS[row["state"]][0])+'</strong></div>'
+    return out+'<p class="notice">원문·보유종목·금액은 로컬 보관. 화면 제공은 Founder 열람 확인 또는 승인과 별개.</p></section>'
+def fragment(path,local_status=None,now=None,report=None):
     if path in ops.PATHS:return ops.fragment(path,local_status,now)
     if path in PROTECTED:
         page=legacy.page(path).decode()
@@ -132,6 +144,7 @@ def fragment(path,local_status=None,now=None):
         content=page.split(start,1)[1].split(end,1)[0]
         if path in ("/inbox","/inbox/live","/reports","/records","/assets") and now is not None:
             content=ops.receipt_fragment(local_status,now)+content
+            if path in ("/inbox","/reports"):content=report_panel(report,now)+content
         return title.group(1),content
     return ui.fragment(path)
 
@@ -338,8 +351,9 @@ class Handler(legacy.Handler):
                 t,h="공개 업무 원장",render_duty(self.server.duty_view(),"field" if path.startswith("/market") else "office")
             else:
                 now=int(datetime.now(timezone.utc).timestamp())
-                p=self.server.local_status() if path in ops.PATHS or path in ("/inbox","/inbox/live","/reports","/records","/assets") else None
-                t,h=fragment(path,p,now)
+                activity=self.server.local_activity() if path in ("/inbox","/reports") and os.environ.get("QT_SOP_REPORT_SUMMARY_ENABLED")=="1" else None
+                p=activity["base"] if activity is not None else self.server.local_status() if path in ops.PATHS or path in ("/inbox","/inbox/live","/reports","/records","/assets") else None
+                t,h=fragment(path,p,now,activity.get("report") if activity is not None else None)
             return self.workspace_send(200,json.dumps({"title":t,"html":h},ensure_ascii=False),"application/json")
         except (ValueError,KeyError):self.send(404,b"Not found","text/plain")
         except Exception:self.send(503,b"Preview unavailable","text/plain")

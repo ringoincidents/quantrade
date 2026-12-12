@@ -84,8 +84,29 @@ def selftest():
 SCHEMA_V2="QT-SOP-STATUS-v2"
 PATH_V2="/internal/v2/qt-sop-status"
 ATTEMPT_STATES={"PARTIAL_REFERENCE","BLOCKED","MISSED_WINDOW"}
+REPORT_CODES=frozenset("CASH_NAV_UNRECONCILED PENDING_ORDERS_UNVERIFIED VALUATION_AND_ALTERNATIVES_INCOMPLETE INDEPENDENT_RISK_IC_PENDING DAILY_MARKET_ARCHIVE_MISSING HOLDING_RESEARCH_INCOMPLETE CASH INVESTABLE_NAV COMMITTED_LIQUIDITY SOURCE_PARITY COMPLETE_MARKET_SCOPE CURRENT_VINTAGES SECTOR_FLOW CURRENT_FILINGS VALUATION_ASSUMPTIONS INTRADAY FULL_HISTORY CORPORATE_ACTION_PARITY CASH_NAV LOOKTHROUGH ALTERNATIVES COSTS FULL_EXPOSURE CORRELATION DRAWDOWN PENDING_ORDERS INDEPENDENT_OPINION CASH_FLOWS FILLS DIVIDENDS TAX BENCHMARK VALIDATED_STRATEGY UNIVERSE OBSERVED_SECTOR_PANEL_REQUIRED EXACT_CASE INDEPENDENT_CHALLENGE INDEPENDENT_RISK COUNTER_REVIEW CASE ACCEPTED_IC_DIRECTION EXACT_PLAN_RISK ACTUAL_ORDER_STATUS FOUNDER_MANUAL_EXECUTION INDEPENDENT_AUDIT RECOVERY_TEST RECEIVER_ACCEPTANCE FULL_SOP_ACTIVATION".split())
+def validate_report(report,base):
+    require(isinstance(report,dict) and set(report)=={"report_at","date","state","broker_observation_at","market_archive_present","blockers","departments","decision_authorized","order_authorized"})
+    require(base["report_at"] is not None and report["report_at"]==base["report_at"] and report["state"]=="REFERENCE_ONLY_BLOCKED_DECISION")
+    require(report["decision_authorized"] is False and report["order_authorized"] is False)
+    require(isinstance(report["date"],str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",report["date"]))
+    from zoneinfo import ZoneInfo
+    require(datetime.fromtimestamp(report["report_at"],ZoneInfo("Asia/Seoul")).date().isoformat()==report["date"])
+    at=report["broker_observation_at"]
+    require(counter(at,2**40) and at<=report["report_at"] and datetime.fromtimestamp(at,ZoneInfo("Asia/Seoul")).date().isoformat()==report["date"])
+    require(type(report["market_archive_present"]) is bool)
+    def blockers(x):
+        require(isinstance(x,dict) and set(x)=={"codes","other_count"})
+        require(isinstance(x["codes"],list) and all(isinstance(k,str) and k in REPORT_CODES for k in x["codes"]) and x["codes"]==sorted(set(x["codes"])))
+        require(counter(x["other_count"],100000))
+    blockers(report["blockers"])
+    require(isinstance(report["departments"],dict) and set(report["departments"])==set(ROLES))
+    for role,row in report["departments"].items():
+        require(isinstance(row,dict) and set(row)=={"state","missing"} and row["state"]==base["roles"][role] and row["state"] in {"PARTIAL_REFERENCE","BLOCKED"})
+        blockers(row["missing"])
+    return report
 def validate_v2(body,now):
-    require(isinstance(body,dict) and set(body)=={"schema","base","attempts"} and body["schema"]==SCHEMA_V2)
+    require(isinstance(body,dict) and set(body) in ({"schema","base","attempts"},{"schema","base","attempts","report"}) and body["schema"]==SCHEMA_V2)
     base=validate(body["base"],now)
     rows=body["attempts"]
     require(isinstance(rows,list) and len(rows)<=20 and len(rows)<=base["attempt_count"])
@@ -94,6 +115,7 @@ def validate_v2(body,now):
         require(isinstance(x,dict) and set(x)=={"role","state","checked_at"} and x["role"] in ROLES and x["state"] in ATTEMPT_STATES)
         require(counter(x["checked_at"],2**40) and 0<=x["checked_at"]<=previous)
         previous=x["checked_at"]
+    if "report" in body and body["report"] is not None:validate_report(body["report"],base)
     return body
 def key_v2(k,direction):return hmac.new(k,b"qt-sop-status-v2:"+direction,hashlib.sha256).digest()
 def request_v2(now,k):

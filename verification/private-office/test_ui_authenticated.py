@@ -272,4 +272,36 @@ class AuthUI(unittest.TestCase):
         for bad in (dict(activity["attempts"][0],account_id="private"),dict(activity["attempts"][0],state="RUNNING"),dict(activity["attempts"][0],checked_at=now+1)):
             with self.assertRaises(ValueError):s.validate_v2(dict(activity,attempts=[bad]),now)
 
+    def test_report_summary_is_owner_only_and_separate_from_v1(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import sop_status_transport as s
+        now=int(datetime_for_report().timestamp())
+        p={"schema":s.SCHEMA,"generated_at":now,"report_at":now-1,"issuer_count":2,"reference_cells":4,"required_cells":99,
+           "roles":{r:"BLOCKED" for r in s.ROLES},"attempt_count":0,"accepted":0,"order_authorized":False}
+        missing={"codes":["CASH"],"other_count":1}
+        report={"report_at":now-1,"date":__import__("datetime").datetime.fromtimestamp(now-1,__import__("zoneinfo").ZoneInfo("Asia/Seoul")).date().isoformat(),"state":"REFERENCE_ONLY_BLOCKED_DECISION","broker_observation_at":now-2,
+                "market_archive_present":True,"blockers":missing,"departments":{r:{"state":"BLOCKED","missing":missing} for r in s.ROLES},"decision_authorized":False,"order_authorized":False}
+        activity={"schema":s.SCHEMA_V2,"base":p,"attempts":[],"report":report}
+        s.validate_v2(activity,now)
+        self.server.chart_lab=SimpleNamespace()
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"1","QT_SOP_REPORT_SUMMARY_ENABLED":"1"}),patch("sop_status_transport.fetch_v2",return_value=activity) as fetch:
+            self.assertEqual(self.request("/workspace/detail?path=%2Freports")[0],401)
+            fetch.assert_not_called()
+            self.login()
+            for path in ("/reports","/inbox"):
+                status,_,raw=self.request("/workspace/detail?"+urlencode({"path":path}))
+                self.assertEqual(status,200)
+                self.assertIn("실제 일일 업무보고",json.loads(raw)["html"])
+                self.assertIn("CASH",json.loads(raw)["html"])
+            # The polling endpoint deliberately never serializes report content.
+            self.assertNotIn("report",json.loads(self.request("/workspace/sop-clock")[2]))
+        for bad in (dict(report,positions=["private"]),dict(report,blockers={"codes":["PRIVATE_SYMBOL"],"other_count":0}),dict(report,order_authorized=True)):
+            with self.assertRaises(ValueError):s.validate_v2(dict(activity,report=bad),now)
+
+def datetime_for_report():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Asia/Seoul"))
+
 if __name__=="__main__":unittest.main()

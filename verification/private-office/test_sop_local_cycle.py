@@ -326,3 +326,23 @@ class LocalCycleTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 attempts(k.conn,int(now.timestamp()))
         finally:k.close()
+
+
+    def test_report_summary_redacts_private_fields_and_rejects_authority(self):
+        from sop_status_publish import report_summary
+        import sop_status_transport as s
+        at=datetime.fromisoformat("2026-12-11T19:55:00+09:00")
+        now=int(at.timestamp())
+        base={"schema":s.SCHEMA,"generated_at":now,"report_at":now,"issuer_count":1,"reference_cells":0,"required_cells":1,
+              "roles":{r:"BLOCKED" for r in s.ROLES},"attempt_count":0,"accepted":0,"order_authorized":False}
+        row=lambda:{"state":"BLOCKED","facts":{"snapshot_at":at.isoformat(),"secret":"PRIVATE_HOLDING"},"missing":["CASH","PRIVATE_CODE",{"subject":"PRIVATE_SYMBOL"}],
+                    "accepted":False,"independent_review":False,"decision_authorized":False,"order_authorized":False}
+        report={"schema":"QT-LOCAL-DAILY-WORK-v1","date":"2026-12-11","state":"REFERENCE_ONLY_BLOCKED_DECISION",
+                "market_sha256":"a"*64,"positions":[{"symbol":"PRIVATE_SYMBOL","value":"98765"}],"blockers":["CASH_NAV_UNRECONCILED"],
+                "departmental_outputs":{r:row() for r in s.ROLES},"decision_authorized":False,"order_authorized":False}
+        summary=report_summary(report,base)
+        self.assertEqual(summary["departments"]["CLI"]["missing"],{"codes":["CASH"],"other_count":2})
+        self.assertNotIn("PRIVATE",str(summary))
+        self.assertNotIn("98765",str(summary))
+        report["departmental_outputs"]["IC"]["accepted"]=True
+        with self.assertRaises(ValueError):report_summary(report,base)

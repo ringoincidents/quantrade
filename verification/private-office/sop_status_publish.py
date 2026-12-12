@@ -9,7 +9,7 @@ import broker_daily_work as daily
 import sop_status_transport as s
 ROOT=Path("/run/qt-sop-status")
 FILE=ROOT/"status.json"
-def build(now):
+def build_snapshot(now):
     a.check()
     day=datetime.fromtimestamp(now,a.KST).date()
     report=None;at=None
@@ -35,7 +35,33 @@ def build(now):
         c=report["coverage"]
         b.update({k:c[k] for k in ("issuer_count","reference_cells","required_cells")})
         b["roles"]={r:report["departmental_outputs"][r]["state"] for r in s.ROLES}
-    return s.validate(b,now)
+    return s.validate(b,now),report
+
+def build(now):return build_snapshot(now)[0]
+
+def report_summary(report,base):
+    """Explicitly redact everything except fixed blocker codes and timestamps."""
+    if report is None:return None
+    if report["schema"]!="QT-LOCAL-DAILY-WORK-v1" or report["state"]!="REFERENCE_ONLY_BLOCKED_DECISION" or any(report[k] is not False for k in ("decision_authorized","order_authorized")):raise ValueError("REPORT_SCOPE")
+    def codes(items):
+        if not isinstance(items,list) or len(items)>100000:raise ValueError("REPORT_BLOCKERS")
+        allowed=sorted({x for x in items if isinstance(x,str) and x in s.REPORT_CODES})
+        other=sum(not isinstance(x,str) or x not in s.REPORT_CODES for x in items)
+        return {"codes":allowed,"other_count":other}
+    ds=report["departmental_outputs"]
+    if set(ds)!=set(s.ROLES):raise ValueError("REPORT_ROLES")
+    rows={}
+    for role,x in ds.items():
+        if any(x[k] is not False for k in ("accepted","independent_review","decision_authorized","order_authorized")):raise ValueError("REPORT_AUTHORITY")
+        rows[role]={"state":x["state"],"missing":codes(x["missing"])}
+    at=datetime.fromisoformat(ds["CLI"]["facts"]["snapshot_at"])
+    if at.utcoffset() is None:raise ValueError("REPORT_OBSERVATION_TIME")
+    market=report["market_sha256"]
+    if market is not None and (not isinstance(market,str) or len(market)!=64 or any(c not in "0123456789abcdef" for c in market)):raise ValueError("REPORT_MARKET_HASH")
+    return s.validate_report({"report_at":base["report_at"],"date":report["date"],"state":report["state"],
+        "broker_observation_at":int(at.timestamp()),"market_archive_present":market is not None,
+        "blockers":codes(report["blockers"]),"departments":rows,"decision_authorized":False,"order_authorized":False},base)
+
 def attempts(conn,now):
     """Local attempt/result binding; no private payload, ID or start event exported."""
     rows=conn.execute("""SELECT a.artifact_id,a.work_order_id,a.metadata_json,w.issuer_type,w.status,w.constraints_json
@@ -58,7 +84,7 @@ def attempts(conn,now):
         if checked.utcoffset() is None or not 0<=checked.timestamp()<=now:raise ValueError("ATTEMPT_TIME")
         out.append({"role":p["role"],"state":p["state"],"checked_at":int(checked.timestamp())})
     return sorted(out,key=lambda x:x["checked_at"],reverse=True)
-def build_v2(base,now):
+def build_v2(base,now,*,report=None,include_report=False):
     db=a.private_file(a.ROOT/"institutional-work.sqlite")
     with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5) as conn:
         conn.execute("PRAGMA query_only=ON")
@@ -68,7 +94,9 @@ def build_v2(base,now):
         if count!=base["attempt_count"]:raise ValueError("ATTEMPT_SNAPSHOT_CHANGED")
         rows=attempts(conn,now)
         if len(rows)!=min(count,20):raise ValueError("ATTEMPT_COVERAGE")
-    return s.validate_v2({"schema":s.SCHEMA_V2,"base":base,"attempts":rows},now)
+    body={"schema":s.SCHEMA_V2,"base":base,"attempts":rows}
+    if include_report:body["report"]=report_summary(report,base)
+    return s.validate_v2(body,now)
 def publish(body,target=FILE):
     if target not in (FILE,ROOT/"status-v2.json"):raise ValueError("STATUS_TARGET")
     gid=grp.getgrnam("qt-chart-lab").gr_gid
@@ -89,9 +117,9 @@ def publish(body,target=FILE):
 if __name__=="__main__":
     os.umask(0o077)
     try:
-        now=int(time.time());base=build(now);publish(base)
+        now=int(time.time());base,report=build_snapshot(now);publish(base)
         print("QT_SOP_STATUS_PUBLISHED",flush=True)
         if os.environ.get("QT_SOP_STATUS_V2_ENABLED")=="1":
-            publish(build_v2(base,now),ROOT/"status-v2.json")
+            publish(build_v2(base,now,report=report,include_report=os.environ.get("QT_SOP_REPORT_SUMMARY_ENABLED")=="1"),ROOT/"status-v2.json")
             print("QT_SOP_STATUS_V2_PUBLISHED",flush=True)
     except Exception as e:print("QT_SOP_STATUS_BLOCKED",type(e).__name__,flush=True);raise SystemExit(2)
