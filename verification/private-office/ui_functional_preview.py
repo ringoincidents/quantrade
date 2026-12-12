@@ -103,6 +103,11 @@ class Handler(BaseHTTPRequestHandler):
         u=urlsplit(self.path);q=parse_qs(u.query)
         try:
             if u.path=="/health":return self.send(200,"ok","text/plain")
+            if u.path=="/field-preview" and not u.query:
+                import hashlib
+                raw=Path(__file__).with_name("field-preview.html").read_bytes()
+                if hashlib.sha256(raw).hexdigest()!="524d986bddfeb01432e60a408de2b414a13978f1f97b276ad4b3a3e8993db32d":raise ValueError("FIELD_PREVIEW_DIGEST")
+                return self.send(200,raw.decode("utf-8"),"text/html; charset=utf-8")
             if u.path=="/ui.js":return self.send(200,JS,"application/javascript")
             if u.path=="/":
                 space=q.get("space",["field"])[0]
