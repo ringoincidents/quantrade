@@ -1,0 +1,197 @@
+"""Local daily review: actual broker + authenticated public reference archive.
+No private data leaves host; incomplete facts remain blocked."""
+import sys,os,json,hashlib,stat
+from pathlib import Path
+from datetime import datetime,timezone
+from decimal import Decimal,localcontext,Context
+import broker_archive as a
+from ips_diagnostic import load
+PUBLIC=Path("/var/lib/qt-operator-reports/daily-reference")
+def require(ok):
+    if not ok:raise ValueError("REVIEW_VALIDATION")
+def read_private(p,key):
+    x=json.loads(a.private_file(p).read_bytes())
+    require(set(x)=={"sha256",key} and hashlib.sha256(a.canon(x[key])).hexdigest()==x["sha256"])
+    return x
+def public_today(day):
+    records=[]
+    for p in PUBLIC.glob("*.json"):
+        st=p.lstat()
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077 and st.st_size<=32768)
+        raw=p.read_bytes()
+        require(hashlib.sha256(raw).hexdigest()==p.stem)
+        if datetime.fromtimestamp(st.st_mtime,a.KST).date().isoformat()!=day:continue
+        x=json.loads(raw)
+        require(x["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and x["decision_authorized"] is False and x["order_authorized"] is False)
+        records.append((st.st_mtime_ns,p.stem,x))
+    return max(records,key=lambda x:x[0]) if records else None
+def market_assessment(market,*,held_issuers=None):
+    """Run the existing departmental analysis on the actual signed archive.
+    The transfer envelope carries fundamental and price inputs, not an
+    embedded assessment. Historical inputs remain dated references.
+    """
+    from reference_assessment import assessment
+    from price_packet import validate
+    if market is None:return assessment({},held_issuers=held_issuers)
+    obj=market[2]
+    require(obj["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1")
+    require(obj["decision_authorized"] is False and obj["order_authorized"] is False)
+    raw=obj.get("price_reference")
+    if raw:
+        # Validate the underlying packet and recompute the transfer assessment.
+        raw={k:v for k,v in raw.items() if k!="assessment"}
+        validate(raw,datetime.fromisoformat(raw["captured_at"]))
+    fundamental=obj.get("fundamental")
+    report={**fundamental,"state":"REPORT_READY"} if fundamental else {}
+    report["price_reference"]=raw
+    return assessment(report,held_issuers=held_issuers)
+
+def review(day,broker,portfolio,market,policy):
+    require(portfolio["source_sha256"]==broker["sha256"])
+    require(portfolio["decision_authorized"] is False and portfolio["order_authorized"] is False)
+    s=broker["observation"];r=portfolio
+    p=market[2].get("price_reference") or {} if market else {}
+    held=sorted({("KRX:" if h["currency"]=="KRW" else "US:")+h["symbol"]
+                 for acc in s["accounts"] for h in acc["holdings"] if Decimal(h["quantity"])>0})
+    rows=p.get("rows",{});research=market_assessment(market,held_issuers=held);facts=research["facts"]
+    positions=[]
+    with localcontext(Context(prec=80)):
+        for acc in s["accounts"]:
+            for h in acc["holdings"]:
+                # Only exact provider symbol/currency matches, never guessed ISIN mappings.
+                key=("KRX:" if h["currency"]=="KRW" else "US:")+h["symbol"]
+                value=Decimal(h["market_value"])
+                cost=None if h["average_purchase_price"] is None else Decimal(h["quantity"])*Decimal(h["average_purchase_price"])
+                positions.append({"symbol":h["symbol"],"currency":h["currency"],"value":str(value),
+                    "unrealized_pnl_provider":h["unrealized_pnl"],"price_cost_return":str(value/cost-1) if cost and cost>0 else None,
+                    "public_reference":facts.get(key),"research_state":"REFERENCE_ONLY" if key in facts else "MISSING_MATCHED_RESEARCH"})
+    blockers=["CASH_NAV_UNRECONCILED","PENDING_ORDERS_UNVERIFIED","VALUATION_AND_ALTERNATIVES_INCOMPLETE","INDEPENDENT_RISK_IC_PENDING"]
+    if not market:blockers.append("DAILY_MARKET_ARCHIVE_MISSING")
+    if any(x["research_state"]!="REFERENCE_ONLY" for x in positions):blockers.append("HOLDING_RESEARCH_INCOMPLETE")
+    from local_department_review import build
+    departmental_outputs=build(s,r,research,positions,facts,{k:v["state"] for k,v in rows.items()})
+    return {"schema":"QT-LOCAL-DAILY-WORK-v1","date":day,"broker_sha256":broker["sha256"],
+       "market_sha256":market[1] if market else None,"positions":positions,
+       "market_source_states":{k:v["state"] for k,v in rows.items()},
+       "market_facts":{k:v for k,v in facts.items() if k.startswith("MARKET:") or k in held},
+       "coverage":{"scope_kind":research["scope_kind"],"issuer_count":research["issuer_count"],"reference_cells":research["reference_cells"],"required_cells":research["required_cells"],"verified_daily_cells":0,"scope_verified":False},
+       "coverage_cells":research["cells"],
+       "department_preflight":research["departments"],"departmental_outputs":departmental_outputs,
+       "portfolio_concentration":r["top3_securities_weight_fraction"],"policy_target_bps":policy["allocation_bps"],
+       "state":"REFERENCE_ONLY_BLOCKED_DECISION","blockers":blockers,"decision_authorized":False,"order_authorized":False}
+def read_extensions(day,broker,*,as_of=None):
+    """Load only verified local extension archives bound to the same snapshot.
+    No order identifiers or values leave the encrypted local archive.
+    """
+    as_of=as_of or datetime.now(timezone.utc)
+    result={}
+    for prefix,key,schema in (("held-candles-","candles","QT-HELD-CANDLES-v1"),
+                              ("ordinary-orders-","orders","QT-ORDINARY-ORDER-OBSERVATION-v1")):
+        path=a.ROOT/(prefix+day+".json")
+        if not path.exists():continue
+        obj=read_private(path,key);p=obj[key]
+        require(p["schema"]==schema and p["broker_sha256"]==broker["sha256"])
+        require(p["order_authorized"] is False and p["decision_authorized"] is False)
+        at=datetime.fromisoformat(p["observed_at"])
+        started=datetime.fromisoformat(broker["observation"]["finished_at"])
+        require(at.utcoffset() is not None and started<=at<=as_of and at.astimezone(a.KST).date().isoformat()==day)
+        if key=="candles":
+            from held_candles import features
+            universe={(h["currency"],h["symbol"]) for acc in broker["observation"]["accounts"] for h in acc["holdings"] if Decimal(h["quantity"])>0}
+            rows=p["rows"]
+            require(len(rows)==len(universe) and {(r["currency"],r["symbol"]) for r in rows}==universe and p["finality_verified"] is False)
+            result[key]={"sha256":obj["sha256"],"reference":features(p)}
+        else:
+            require(p["conditional_orders_verified"] is False and p["cash_reconciled"] is False)
+            require(len(p["accounts"])==len(broker["observation"]["accounts"]))
+            result[key]={"sha256":obj["sha256"],"reference":p}
+    return result
+
+def extend_departments(report,extensions):
+    departments=report["departmental_outputs"]
+    if "candles" in extensions:
+        c=extensions["candles"]["reference"];tech=departments["TECH"]
+        observed=sum(bool(x["frames"]) for x in c["rows"])
+        tech["facts"]["held_chart_reference"]=c
+        tech["facts"]["held_symbols_with_bars"]=observed
+        if observed:tech["state"]="PARTIAL_REFERENCE"
+        # Distinguish observed chart references from accepted chart coverage.
+        # Existing canonical coverage cells are not promoted by this adapter.
+    if "orders" in extensions:
+        p=extensions["orders"]["reference"];ex=departments["EXEC"]
+        ex["facts"]={"ordinary_open_query_complete":p["ordinary_open_scope_complete"],
+                     "closed_window_query_complete":p["closed_window_complete"],
+                     "ordinary_open_count":sum(len(x["OPEN"]["orders"]) for x in p["accounts"]) if p["ordinary_open_scope_complete"] else None,
+                     "conditional_orders_verified":False,"observed_at":p["observed_at"]}
+        if p["ordinary_open_scope_complete"] or p["closed_window_complete"]:ex["state"]="PARTIAL_REFERENCE"
+        departments["RISK"]["facts"]["ordinary_open_reference"]=ex["facts"].copy()
+        departments["PERF"]["facts"]["closed_order_reference"]={"window_complete":p["closed_window_complete"],
+          "basis":p["closed_window_basis"],"realized_pnl":None}
+    report["read_extensions"]=extensions
+    return report
+
+def attach_sop_readback(organization,archive,now):
+    """Local-only adapter for the existing institutional ledger, called by
+    the reviewed host runtime. No new data acquisition or remote disclosure.
+    Archive must be an actual readback on the private encrypted mount.
+    """
+    from quantrade.institutional import sop_schedule as sop
+    a.check()
+    sop.load_baseline()
+    require(now.utcoffset() is not None)
+    p=a.private_file(Path(archive))
+    require(p.parent==a.ROOT and p.name.startswith("daily-work-"))
+    obj=read_private(p,"review")
+    r=obj["review"]
+    day=datetime.fromisoformat(r["date"]).date()
+    observed=datetime.fromtimestamp(p.stat().st_mtime,timezone.utc)
+    require(observed<=now and observed.astimezone(a.KST).date()==day)
+    require(p.name=="daily-work-"+day.isoformat()+"-"+obj["sha256"]+".json")
+    require(r["schema"]=="QT-LOCAL-DAILY-WORK-v1" and r["state"]=="REFERENCE_ONLY_BLOCKED_DECISION")
+    require(r["order_authorized"] is False and r["decision_authorized"] is False)
+    bp=a.ROOT/(day.isoformat()+".json")
+    a.verify(bp)
+    require(read_private(bp,"observation")["sha256"]==r["broker_sha256"])
+    if r["market_sha256"] is not None:
+        import re
+        require(isinstance(r["market_sha256"],str) and re.fullmatch("[a-f0-9]{64}",r["market_sha256"]))
+        mp=PUBLIC/(r["market_sha256"]+".json")
+        require(mp.is_file() and not mp.is_symlink() and mp.stat().st_uid==0 and not mp.stat().st_mode&0o077 and mp.stat().st_size<=32768)
+        raw=mp.read_bytes()
+        require(hashlib.sha256(raw).hexdigest()==r["market_sha256"])
+        market=json.loads(raw)
+        require(market["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and market["decision_authorized"] is False and market["order_authorized"] is False)
+    occurrence=next(x for x in sop.period_plan(day) if x["sop"]=="EVENING")
+    require(observed>=datetime.fromisoformat(occurrence["window_start"]))
+    wid=organization.stage_sop_reference(occurrence)
+    aid=organization.record_sop_local_receipt(wid,{"schema":"QT-SOP-LOCAL-RECEIPT-v1",
+        "review_sha256":obj["sha256"],"broker_sha256":r["broker_sha256"],
+        "market_sha256":r["market_sha256"],"observed_at":observed.isoformat(),"state":r["state"]})
+    return {"work_order_id":wid,"artifact_id":aid,"handoff_accepted":False,"order_authorized":False}
+
+def main():
+    os.umask(0o077);a.check()
+    day=datetime.now(a.KST).date().isoformat()
+    bp=a.ROOT/(day+".json");a.verify(bp)
+    b=read_private(bp,"observation");p=read_private(a.ROOT/("portfolio-"+day+".json"),"report")
+    m=public_today(day);r=review(day,b,p["report"],m,load())
+    r=extend_departments(r,read_extensions(day,b))
+    # Compare only the immediately preceding available actual observation.
+    # This is inventory movement, never reconciled flow-adjusted performance.
+    prior=sorted(x for x in a.ROOT.glob("????-??-??.json") if x.stem<day)
+    if prior:
+        from local_department_review import compare_observed_securities
+        a.verify(prior[-1])
+        previous=read_private(prior[-1],"observation")
+        r["inventory_movement"]=compare_observed_securities(previous["observation"],b["observation"])
+        r["inventory_movement"]["previous_broker_sha256"]=previous["sha256"]
+    else:r["inventory_movement"]=None
+    raw=a.canon(r);envelope=a.canon({"sha256":hashlib.sha256(raw).hexdigest(),"review":r})
+    dst=a.ROOT/("daily-work-"+day+"-"+hashlib.sha256(raw).hexdigest()+".json")
+    if not dst.exists():a.atomic(dst,envelope)
+    require(a.private_file(dst).read_bytes()==envelope)
+    print("QT_DAILY_WORK_ARCHIVED INTEGRITY_PASS market_present="+str(m is not None)+" order_authorized=false",flush=True)
+if __name__=="__main__":
+    try:main()
+    except Exception:
+        print("QT_DAILY_WORK_BLOCKED",flush=True);sys.exit(2)
