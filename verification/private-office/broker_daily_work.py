@@ -42,7 +42,9 @@ def public_today(day):
     from daily_pull import v2_enabled
     version=2 if v2_enabled() else 1
     root=public_root()
-    if version==2:checked_public_root(root)
+    if version==2:
+        from daily_pull import check_v2_archive
+        check_v2_archive(root)
     records=[]
     for p in root.glob("*.json"):
         item=read_public_reference(p,version)

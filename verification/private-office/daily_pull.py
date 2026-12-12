@@ -1,5 +1,5 @@
 """Read-only private reference-report transfer, no trade or account scope."""
-import hashlib,hmac,json,os,re,secrets,threading,time
+import hashlib,hmac,json,os,re,secrets,threading,time,stat
 from pathlib import Path
 from datetime import datetime,timezone
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler,HTTPSHandler
@@ -138,6 +138,30 @@ def fetch_ready(key,*,reader=fetch,sleep=time.sleep):
             if str(exc)!="NO_CURRENT_REFERENCE" or attempt==2:raise
             sleep(5)
 
+def check_v2_archive(root,*,owner=0):
+    """Read-only prerequisite; reject symlink, unsafe mode or owner."""
+    root=Path(root)
+    if root.resolve()!=root.absolute():raise ValueError("V2_ARCHIVE_PATH")
+    st=root.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid!=owner or stat.S_IMODE(st.st_mode)!=0o700:raise ValueError("V2_ARCHIVE_ROOT")
+    return root
+
+def provision_v2_archive(legacy,*,owner=0):
+    """Explicit operator action only, never called by a timer or reader.
+    Preserve existing paths; never chmod/chown an unexpected existing object.
+    """
+    if os.geteuid()!=owner:raise ValueError("V2_ARCHIVE_OWNER")
+    legacy=check_v2_archive(legacy,owner=owner)
+    check_v2_archive(legacy.parent,owner=owner)
+    target=archive_root(legacy,2)
+    try:target.mkdir(mode=0o700)
+    except FileExistsError:pass
+    check_v2_archive(target,owner=owner)
+    fd=os.open(target.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:os.fsync(fd)
+    finally:os.close(fd)
+    return target
+
 def archive(root,body):
     root=Path(root)
     if not root.is_dir() or root.is_symlink() or root.stat().st_mode & 0o077 or root.stat().st_uid!=os.getuid():raise ValueError("ARCHIVE_ROOT")
@@ -164,6 +188,7 @@ def main():
     root=Path("/var/lib/qt-operator-reports/daily-reference")
     if key.is_symlink() or key.stat().st_mode & 0o077 or key.stat().st_uid!=os.getuid():raise ValueError("KEY_FILE")
     version=2 if v2_enabled() else 1
+    if version==2:check_v2_archive(archive_root(root,version))
     body,p=fetch_ready(key.read_text().strip(),reader=lambda k:fetch(k,version=version))
     sha,state=archive(archive_root(root,version),body)
     print("QT_DAILY_PULL",state,sha,"price",bool(p["price_reference"]),"filing",bool(p["fundamental"]),"decision_authorized=false",flush=True)

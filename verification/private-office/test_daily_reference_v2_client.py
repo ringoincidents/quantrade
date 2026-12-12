@@ -93,6 +93,23 @@ class DailyReferenceV2ClientTests(unittest.TestCase):
         self.assertEqual(self.run_fetch(Opener(old,sign_version=1),version=1)[1],old)
         self.assertEqual(self.run_fetch(Opener(new))[1],new)
 
+    def test_explicit_archive_provision_does_not_modify_legacy(self):
+        import os,tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"daily-reference";root.mkdir(mode=0o700)
+            owner=os.geteuid()
+            dest=d.archive_root(root,2)
+            with self.assertRaises(FileNotFoundError):d.check_v2_archive(dest,owner=owner)
+            self.assertEqual(d.provision_v2_archive(root,owner=owner),dest)
+            self.assertEqual(d.provision_v2_archive(root,owner=owner),dest)
+            self.assertEqual(list(root.iterdir()),[])
+            dest.chmod(0o755)
+            with self.assertRaises(ValueError):d.provision_v2_archive(root,owner=owner)
+            self.assertEqual(dest.stat().st_mode&0o777,0o755)
+            dest.rmdir();dest.symlink_to(root,target_is_directory=True)
+            with self.assertRaises(ValueError):d.provision_v2_archive(root,owner=owner)
+
     def test_v2_signed_intake(self):
         p=d.envelope_v2(fixture(),AT);o=Opener(p)
         body,out=self.run_fetch(o)

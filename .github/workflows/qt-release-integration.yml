@@ -9,6 +9,8 @@ on:
       - 'tests/**'
       - 'scripts/qt_release_offline.py'
       - 'scripts/qt_release_copy_contract.py'
+      - 'scripts/qt_ops_release_preflight.py'
+      - 'scripts/qt_release_cross_pin_v1.py'
       - '.github/workflows/qt-release-integration.yml'
 permissions:
   contents: read
@@ -175,6 +177,8 @@ jobs:
           done
       - name: Verify bidirectional legacy v1 signed transport with pinned versions
         run: python -B scripts/qt_release_cross_pin_v1.py
+      - name: Verify visibility mixed-state rollback and flag inventory (synthetic bytes)
+        run: python -B scripts/qt_ops_release_preflight.py -v
       - name: Verify isolated runtime COPY contracts for actual deployment Dockerfiles
         run: python -B scripts/qt_release_copy_contract.py
 
