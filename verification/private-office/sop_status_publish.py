@@ -103,7 +103,8 @@ def execution_rows(conn,now):
         events=conn.execute("""SELECT event_type,payload,occurred_at FROM ledger_events
             WHERE aggregate_type='SOPExecution' AND aggregate_id=? ORDER BY ledger_id""",(run_id,)).fetchall()
         if len(events) not in (1,2) or tuple(events[0])!=("SOP_EXECUTION_STARTED",raw,at):raise ValueError("EXECUTION_SEQUENCE")
-        row={"role":role,"state":"START_ONLY","started_at":stamp(at),"ended_at":None}
+        start=stamp(at)
+        row={"role":role,"state":"END_UNCONFIRMED_STALE" if now-start>s.UNRESOLVED_AFTER else "START_ONLY","started_at":start,"ended_at":None}
         if len(events)==2:
             event,terminal_raw,terminal_at=events[1];q=json.loads(terminal_raw)
             if q.get("work_order_id")!=wid or q.get("role")!=role:raise ValueError("EXECUTION_BINDING")

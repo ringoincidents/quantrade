@@ -2,7 +2,7 @@
 Only fixed role states, counts and timestamps may leave the local host.
 Existing mTLS client identity is reused, HMAC keys domain-separated.
 """
-import hashlib,hmac,json,re,secrets,time,ssl
+import hashlib,hmac,json,re,secrets,time,ssl,threading
 from datetime import datetime,timezone
 from urllib.parse import urlsplit
 from urllib.request import Request,build_opener,ProxyHandler,HTTPSHandler,HTTPRedirectHandler
@@ -105,7 +105,11 @@ def validate_report(report,base):
         require(isinstance(row,dict) and set(row)=={"state","missing"} and row["state"]==base["roles"][role] and row["state"] in {"PARTIAL_REFERENCE","BLOCKED"})
         blockers(row["missing"])
     return report
-EXECUTION_STATES={"START_ONLY","FAILED","PARTIAL_REFERENCE","BLOCKED"}
+# The existing local oneshot is capped at 60 seconds; allow a conservative
+# 15-minute observation interval before marking missing terminal evidence stale.
+# This is NOT a lease expiry, terminal event, or liveness assertion.
+UNRESOLVED_AFTER=900
+EXECUTION_STATES={"START_ONLY","END_UNCONFIRMED_STALE","FAILED","PARTIAL_REFERENCE","BLOCKED"}
 def validate_execution(rows,base):
     require(isinstance(rows,list) and len(rows)<=10)
     previous=base["generated_at"]
@@ -113,7 +117,9 @@ def validate_execution(rows,base):
         require(isinstance(x,dict) and set(x)=={"role","state","started_at","ended_at"} and x["role"] in ROLES and x["state"] in EXECUTION_STATES)
         require(counter(x["started_at"],2**40) and x["started_at"]<=previous)
         previous=x["started_at"]
-        if x["state"]=="START_ONLY":require(x["ended_at"] is None)
+        if x["state"] in ("START_ONLY","END_UNCONFIRMED_STALE"):
+            require(x["ended_at"] is None)
+            require((base["generated_at"]-x["started_at"]>UNRESOLVED_AFTER)==(x["state"]=="END_UNCONFIRMED_STALE"))
         else:require(counter(x["ended_at"],2**40) and x["started_at"]<=x["ended_at"]<=base["generated_at"])
     return rows
 def validate_v2(body,now):
@@ -133,10 +139,39 @@ def validate_v2(body,now):
 def key_v2(k,direction):return hmac.new(k,b"qt-sop-status-v2:"+direction,hashlib.sha256).digest()
 def request_v2(now,k):
     return sign({"schema":SCHEMA_V2,"nonce":secrets.token_hex(16),"issued_at":now},key_v2(k,b"request"))
-def respond_v2(obj,now,rk,sk,loader):
+class ReplayGuard:
+    """Single backend process, bounded authenticated nonce admission.
+
+    Requests issued in or before the startup second are rejected, including
+    prior-process requests, assuming a trusted nondecreasing host clock.
+    Observed rollback latches closed until operator restart/review. Multiple
+    processes/replicas or untrusted clocks require a different durable design.
+    Reserve before loading, including failures. No eviction of live nonces.
+    """
+    def __init__(self,started_at,capacity=4096):
+        require(counter(started_at,2**40) and type(capacity) is int and 1<=capacity<=4096)
+        self.started_at=started_at
+        self.last_now=started_at
+        self.capacity=capacity
+        self.seen={}
+        self.lock=threading.Lock()
+        self.closed=False
+    def reserve(self,nonce,issued_at,now):
+        with self.lock:
+            if now<self.last_now:self.closed=True
+            require(not self.closed)
+            self.last_now=now
+            require(self.started_at<issued_at<=now<issued_at+TTL)
+            self.seen={n:t for n,t in self.seen.items() if t>now}
+            require(nonce not in self.seen and len(self.seen)<self.capacity)
+            self.seen[nonce]=issued_at+TTL
+
+def respond_v2(obj,now,rk,sk,loader,*,replay_guard):
     v=check(obj,key_v2(rk,b"request"))
     require(set(v)=={"schema","nonce","issued_at"} and v["schema"]==SCHEMA_V2 and isinstance(v["nonce"],str) and re.fullmatch(r"[a-f0-9]{32}",v["nonce"]))
     require(type(v["issued_at"]) is int and 0<=now-v["issued_at"]<TTL)
+    require(isinstance(replay_guard,ReplayGuard))
+    replay_guard.reserve(v["nonce"],v["issued_at"],now)
     b=validate_v2(loader(),now)
     return sign({"schema":SCHEMA_V2,"nonce":v["nonce"],"request_sha":hashlib.sha256(canon(obj)).hexdigest(),"checked_at":now,"body":b},key_v2(sk,b"response"))
 def verify_v2(obj,reply,now,sk):

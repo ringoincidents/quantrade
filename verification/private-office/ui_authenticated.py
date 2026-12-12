@@ -188,7 +188,7 @@ function paintExecution(rows){
  if(!status||!list)return;
  list.replaceChildren();
  status.textContent=rows===null?'실행 구간 미연결':rows.length?'최근 실제 실행 구간 '+rows.length+'건':'기록된 실행 구간 없음';
- const labels={START_ONLY:'종료 미확인',FAILED:'실행 실패',PARTIAL_REFERENCE:'참고 결과 기록',BLOCKED:'차단 결과 기록'};
+ const labels={START_ONLY:'종료 미확인',END_UNCONFIRMED_STALE:'장기 종료 미확인 · 감사 필요',FAILED:'실행 실패',PARTIAL_REFERENCE:'참고 결과 기록',BLOCKED:'차단 결과 기록'};
  const stamp=at=>new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST';
  for(const x of rows||[]){
  const li=document.createElement('li');
@@ -341,14 +341,19 @@ class Handler(legacy.Handler):
                 now=datetime.now(timezone.utc)
                 v=sop_clock.project(now)
                 body={"as_of":v["as_of"],"current":sop_clock.line(v),"next":sop_clock.next_line(v),"actual_execution":v["actual_execution"],"execution_text":sop_clock.execution_line(self.server.duty_view(),now)}
-                activity=self.server.local_activity()
+                v2_enabled=os.environ.get("QT_SOP_STATUS_V2_ENABLED")=="1"
+                activity=self.server.local_activity() if v2_enabled else None
                 p=activity["base"] if activity is not None else self.server.local_status()
-                body["attempts"]=activity["attempts"] if activity is not None else None
-                body["execution"]=activity.get("execution") if activity is not None and os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1" else None
+                if v2_enabled:
+                    body["attempts"]=activity["attempts"] if activity is not None else None
+                    body["execution"]=activity.get("execution") if activity is not None and os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1" else None
+                    body["activity_transport"]="V2_AVAILABLE" if activity is not None else "V2_UNAVAILABLE_V1_FALLBACK" if p is not None else "V2_UNAVAILABLE"
+                    body["execution_projection"]="DISABLED" if os.environ.get("QT_SOP_EXECUTION_ENABLED")!="1" else "AVAILABLE" if body["execution"] is not None else "UNAVAILABLE"
                 body["local_status"]=p
                 if p is not None:
                     body["actual_execution"]="LOCAL_REFERENCE_RECEIPT"
                     body["execution_text"]=sop_status.summary(p)
+                if v2_enabled and activity is None:body["execution_text"]+=" · v2 상태 전달 실패"+(" · v1 참고 기록만 표시" if p is not None else "")
                 return self.workspace_send(200,json.dumps(body,ensure_ascii=False),"application/json")
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]

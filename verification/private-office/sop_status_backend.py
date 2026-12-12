@@ -25,6 +25,7 @@ def main():
     from chart_lab_office import Lab
     from storage_layout import runtime_gate
     from command_contract import read_key
+    replay_guard=s.ReplayGuard(int(time.time()))
     class Handler(remote.Handler):
         def do_POST(self):
             if self.path not in (s.PATH,s.PATH_V2):return super().do_POST()
@@ -40,7 +41,7 @@ def main():
                 ep=self.server.endpoint
                 s.require(ep.lab.ready())
                 if self.path==s.PATH_V2:
-                    body=s.canon(s.respond_v2(obj,int(time.time()),ep.rk,ep.sk,lambda:read_status(Path("/run/qt-sop-status/status-v2.json"))))
+                    body=s.canon(s.respond_v2(obj,int(time.time()),ep.rk,ep.sk,lambda:read_status(Path("/run/qt-sop-status/status-v2.json")),replay_guard=replay_guard))
                 else:body=s.canon(s.respond(obj,int(time.time()),ep.rk,ep.sk,read_status))
                 status=200
             except Exception:body=b'{"state":"REJECTED_OR_UNAVAILABLE"}';status=503

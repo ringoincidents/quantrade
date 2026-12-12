@@ -254,8 +254,10 @@ class AuthUI(unittest.TestCase):
             result=json.loads(self.request("/workspace/sop-clock")[2])
             self.assertIsNone(result["attempts"])
             self.assertEqual(result["local_status"],p)
+            self.assertEqual(result["activity_transport"],"V2_UNAVAILABLE_V1_FALLBACK")
         with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"0"}),patch("sop_status_transport.fetch_v2") as fetch,patch("sop_status_transport.fetch",return_value=p):
-            self.assertIsNone(json.loads(self.request("/workspace/sop-clock")[2])["attempts"])
+            body=json.loads(self.request("/workspace/sop-clock")[2])
+            self.assertEqual(set(body),{"as_of","current","next","actual_execution","execution_text","local_status"})
             fetch.assert_not_called()
 
     def test_activity_v2_signature_and_privacy(self):
@@ -265,9 +267,11 @@ class AuthUI(unittest.TestCase):
         p={"schema":s.SCHEMA,"generated_at":now,"report_at":None,"issuer_count":0,"reference_cells":0,"required_cells":0,
            "roles":{r:"UNAVAILABLE" for r in s.ROLES},"attempt_count":1,"accepted":0,"order_authorized":False}
         activity={"schema":s.SCHEMA_V2,"base":p,"attempts":[{"role":"DATA","state":"BLOCKED","checked_at":now-2}]}
-        obj=s.request_v2(now,rk);reply=s.respond_v2(obj,now,rk,sk,lambda:activity)
+        guard=s.ReplayGuard(now-1)
+        obj=s.request_v2(now,rk);reply=s.respond_v2(obj,now,rk,sk,lambda:activity,replay_guard=guard)
         self.assertEqual(s.verify_v2(obj,reply,now,sk),activity)
-        with self.assertRaises(ValueError):s.respond_v2(s.request(now,rk),now,rk,sk,lambda:activity)
+        with self.assertRaises(ValueError):s.respond_v2(obj,now,rk,sk,lambda:activity,replay_guard=guard)
+        with self.assertRaises(ValueError):s.respond_v2(s.request(now,rk),now,rk,sk,lambda:activity,replay_guard=guard)
         with self.assertRaises(ValueError):s.verify_v2(s.request_v2(now,rk),reply,now,sk)
         for bad in (dict(activity["attempts"][0],account_id="private"),dict(activity["attempts"][0],state="RUNNING"),dict(activity["attempts"][0],checked_at=now+1)):
             with self.assertRaises(ValueError):s.validate_v2(dict(activity,attempts=[bad]),now)
@@ -318,5 +322,26 @@ class ExecutionContractTests(unittest.TestCase):
                     dict(row,state="BLOCKED",ended_at=now+1),dict(row,state="FAILED",ended_at=now-6)):
             with self.assertRaises(ValueError):s.validate_v2(dict(body,execution=[bad]),now)
         s.validate_v2(dict(body,execution=[dict(row,state="BLOCKED",ended_at=now-2)]),now)
+        stale=dict(row,started_at=now-901)
+        with self.assertRaises(ValueError):s.validate_v2(dict(body,execution=[stale]),now)
+        s.validate_v2(dict(body,execution=[dict(stale,state="END_UNCONFIRMED_STALE")]),now)
+        with self.assertRaises(ValueError):s.validate_v2(dict(body,execution=[dict(row,state="END_UNCONFIRMED_STALE")]),now)
+
+    def test_replay_guard_restart_capacity_concurrency_clock(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import sop_status_transport as s
+        guard=s.ReplayGuard(100,capacity=1)
+        def reserve():
+            try:guard.reserve("a",101,101);return True
+            except ValueError:return False
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(sum(pool.map(lambda _:reserve(),range(8))),1)
+        with self.assertRaises(ValueError):guard.reserve("b",101,101)
+        guard.reserve("b",161,161)
+        with self.assertRaises(ValueError):guard.reserve("c",160,160)
+        with self.assertRaises(ValueError):guard.reserve("c",222,222)
+        fresh=s.ReplayGuard(101)
+        with self.assertRaises(ValueError):fresh.reserve("a",101,102)
+        fresh.reserve("new",102,102)
 
 if __name__=="__main__":unittest.main()
