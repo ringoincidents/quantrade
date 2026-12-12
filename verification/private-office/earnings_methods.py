@@ -202,3 +202,111 @@ def invested_capital_diagnostics(rows, *, issuer, industry, currency, as_of):
             "annual_roic": [{"period_end": x[0].isoformat(), "roic_pct": str(x[3])} for x in values],
             "roiic": ratios, "source_verified": False, "sustainable_growth_pct": None,
             "valuation_authorized": False, "decision_authorized": False, "order_authorized": False}
+
+
+def operating_capital_scenarios(balance_rows, operating_rows, *, issuer, industry, currency, as_of):
+    """Reported financing bridge under explicitly uncalibrated operating assumptions.
+
+    Residual assets/liabilities are treated as operating, not certified. Tax grid
+    is a scenario, not reported effective tax or a country statutory rate.
+    Lease debt is a subset of borrowings; never added twice. Reuses existing
+    invested_capital_diagnostics for conditional ratios, not an accepted DCF feed.
+    """
+    if industry not in METHODS or "ROIC" not in METHODS[industry]:
+        raise ValueError("ROIC_OUTSIDE_INDUSTRY_PROFILE")
+    if not isinstance(balance_rows, (list, tuple)) or not 3 <= len(balance_rows) <= 20:
+        raise ValueError("BALANCE_HISTORY_REQUIRED")
+    if len(operating_rows) != len(balance_rows):
+        raise ValueError("BALANCE_OPERATING_COVERAGE")
+    cutoff = _date(as_of)
+    prior = None
+    facts = []
+    with localcontext() as ctx:
+        ctx.prec = 50
+        for bal, op in zip(balance_rows, operating_rows):
+            end = _date(bal["period_end"])
+            for row in (bal, op):
+                if (row["issuer"] != issuer or row["currency"] != currency or currency != "KRW"
+                        or row["unit"] != "MILLION_MAJOR" or row["basis"] != "CONSOLIDATED_AS_REPORTED"
+                        or _date(row["period_end"]) != end
+                        or not end < _date(row["available_date"]) < cutoff):
+                    raise ValueError("CAPITAL_BRIDGE_SCOPE_DATE_OR_UNIT")
+                _ref(row["source_ref"])
+            if (end.month, end.day) != (12, 31) or (prior is not None and end.year != prior + 1):
+                raise ValueError("CAPITAL_BRIDGE_PERIOD_CONTINUITY")
+            prior = end.year
+            _ref(bal["presentation_note"])
+            if (not isinstance(bal["printed_pages"], list) or len(bal["printed_pages"]) != 5
+                    or any(type(p) is not int or p <= 0 for p in bal["printed_pages"])
+                    or type(op["printed_page"]) is not int or op["printed_page"] <= 0):
+                raise ValueError("CAPITAL_SOURCE_LOCATOR")
+
+            def amount(key):
+                value = _money(bal[key])
+                if value < 0:
+                    raise ValueError("NEGATIVE_BALANCE_LINE")
+                return value
+
+            assets, liabilities, equity = (amount(k) for k in ("assets", "liabilities", "equity"))
+            if assets != liabilities + equity or equity != amount("parent_equity") + amount("nci"):
+                raise ValueError("BALANCE_IDENTITY")
+            debt = sum(amount(k) for k in ("short_borrowings","current_long_liabilities","debentures","long_borrowings"))
+            lease = amount("lease_current") + amount("lease_long")
+            if amount("lease_current") > amount("current_long_liabilities") or amount("lease_long") > amount("long_borrowings"):
+                raise ValueError("LEASE_SUBSET_OF_DEBT")
+            other_excluded_assets = sum(amount(k) for k in ("short_financial","short_amortized_cost","short_fvpl",
+                "long_fvoci","long_fvpl","associates","deferred_tax_assets","held_for_sale_assets"))
+            excluded_liabilities = sum(amount(k) for k in ("current_tax_liabilities","deferred_tax_liabilities","held_for_sale_liabilities"))
+            cash = amount("cash")
+            if debt + excluded_liabilities > liabilities or cash + other_excluded_assets > assets:
+                raise ValueError("EXCLUDED_BALANCE_EXCEEDS_TOTAL")
+            operating_liabilities = liabilities - debt - excluded_liabilities
+            sales, ebit = _money(op["revenue"]), _money(op["operating_profit"])
+            if sales <= 0:
+                raise ValueError("NONPOSITIVE_REVENUE")
+            pretax, tax = _money(bal["profit_before_tax"]), _money(bal["income_tax_expense"])
+            facts.append(dict(end=end, known=max(bal["available_date"],op["available_date"]),
+                              refs=[bal["source_ref"],op["source_ref"]], assets=assets, equity=equity,
+                              debt=debt, lease=lease, excluded_assets=other_excluded_assets,
+                              excluded_liabilities=excluded_liabilities, operating_liabilities=operating_liabilities,
+                              cash=cash, sales=sales, ebit=ebit, pretax=pretax, tax=tax))
+        scenarios = []
+        for cash_pct in (Decimal(0), Decimal(5)):
+            capital = []
+            for x in facts:
+                retained = min(x["cash"], x["sales"]*cash_pct/100)
+                excluded = x["cash"]-retained+x["excluded_assets"]
+                asset_side = x["assets"]-excluded-x["operating_liabilities"]
+                finance_side = x["equity"]+x["debt"]+x["excluded_liabilities"]-excluded
+                if asset_side != finance_side or asset_side <= 0:
+                    raise ValueError("CAPITAL_BRIDGE_PARITY_OR_NONPOSITIVE")
+                capital.append(dict(period_end=x["end"].isoformat(), operating_cash=str(retained),
+                                    excluded_assets=str(excluded), invested_capital_proxy=str(asset_side),
+                                    asset_side=str(asset_side), financing_side=str(finance_side)))
+            for tax_pct in (Decimal(20), Decimal(25), Decimal(30)):
+                bridge = []
+                for i in range(1,len(facts)):
+                    x = facts[i]
+                    # Explicit conversion from reported KRW millions to full KRW.
+                    bridge.append(dict(issuer=issuer,currency=currency,unit="MAJOR",
+                        basis="CONSOLIDATED_OPERATING_CAPITAL_AND_NOPAT",period_end=x["end"].isoformat(),
+                        available_date=max(x["known"],facts[i-1]["known"]),source_ref=x["refs"][0],
+                        capital_reconciliation_ref="QT04E:conditional_financing_and_asset_bridge",
+                        operating_tax_review_ref="QT04E:uncalibrated_tax_grid_not_reviewed",
+                        comparability_ref="QT04E:unadjusted_book_basis_not_reviewed",
+                        opening_capital=str(Decimal(capital[i-1]["invested_capital_proxy"])*1000000),
+                        closing_capital=str(Decimal(capital[i]["invested_capital_proxy"])*1000000),
+                        nopat=str(x["ebit"]*(1-tax_pct/100)*1000000)))
+                ratios = invested_capital_diagnostics(bridge,issuer=issuer,industry=industry,currency=currency,as_of=as_of)
+                scenarios.append(dict(operating_cash_pct_of_sales=str(cash_pct), assumed_operating_tax_pct=str(tax_pct),
+                                      capital=capital, ratios=ratios))
+        return dict(state="CONDITIONAL_BOOK_CAPITAL_STRESS_ONLY",unit="MILLION_MAJOR",currency=currency,
+                    years=[dict(period_end=x["end"].isoformat(),source_refs=x["refs"],debt_including_leases=str(x["debt"]),
+                                lease_subset=str(x["lease"]),reported_tax_expense=str(x["tax"]),
+                                reported_effective_tax_pct=str(x["tax"]/x["pretax"]*100) if x["pretax"]>0 else None)
+                           for x in facts], scenarios=scenarios, actual_operating_capital=None,
+                    actual_nopat=None, actual_roiic=None, normalized_growth_pct=None,
+                    source_verified=False, valuation_authorized=False,decision_authorized=False,order_authorized=False,
+                    blockers=["OPERATING_CASH_AND_FINANCIAL_ASSET_CLASSIFICATION","RESIDUAL_ASSET_LIABILITY_CLASSIFICATION",
+                              "OPERATING_TAX_RECONCILIATION","R_AND_D_ACQUISITION_FX_AND_STRUCTURAL_COMPARABILITY",
+                              "INDEPENDENT_REVIEW"])

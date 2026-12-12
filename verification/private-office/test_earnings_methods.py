@@ -117,3 +117,62 @@ class ReinvestmentDiagnosticsTests(unittest.TestCase):
             invested_capital_diagnostics(rows,**kw)
         with self.assertRaises(ValueError):
             invested_capital_diagnostics(self.capital_rows(),**dict(kw,industry="BANK"))
+
+
+class OperatingCapitalBridgeTests(unittest.TestCase):
+    def inputs(self):
+        root=Path(__file__).resolve().parents[2]/"research/valuation-inputs"
+        balance=json.loads((root/"samsung_balance.json").read_text())
+        operating=json.loads((root/"samsung_operating.json").read_text())[-4:]
+        return balance,operating
+
+    def run_bridge(self,balance,operating,**overrides):
+        from earnings_methods import operating_capital_scenarios
+        kw=dict(issuer="Samsung Electronics",industry="SEMICONDUCTOR",currency="KRW",as_of="2026-12-13")
+        kw.update(overrides)
+        return operating_capital_scenarios(balance,operating,**kw)
+
+    def test_pinned_balance_replay(self):
+        from decimal import Decimal
+        b,o=self.inputs()
+        out=self.run_bridge(b,o)
+        self.assertEqual(len(out["scenarios"]),6)
+        self.assertEqual(len(out["scenarios"][0]["ratios"]["annual_roic"]),3)
+        self.assertEqual(out["years"][-1]["lease_subset"],"4841941")
+        self.assertEqual(out["years"][-1]["debt_including_leases"],"25239139")
+        self.assertLess(Decimal(out["years"][1]["reported_effective_tax_pct"]),0)
+        for scenario in out["scenarios"]:
+            for row in scenario["capital"]:
+                self.assertEqual(row["asset_side"],row["financing_side"])
+        self.assertIsNone(out["actual_roiic"])
+        self.assertFalse(out["valuation_authorized"])
+
+    def test_cash_and_tax_stress(self):
+        from decimal import Decimal
+        b,o=self.inputs()
+        scenarios=self.run_bridge(b,o)["scenarios"]
+        self.assertGreater(Decimal(scenarios[3]["capital"][-1]["invested_capital_proxy"]),
+                           Decimal(scenarios[0]["capital"][-1]["invested_capital_proxy"]))
+        self.assertGreater(Decimal(scenarios[0]["ratios"]["annual_roic"][-1]["roic_pct"]),
+                           Decimal(scenarios[2]["ratios"]["annual_roic"][-1]["roic_pct"]))
+
+    def test_identity_and_lease_errors(self):
+        for key,value,reason in (("equity","1","BALANCE_IDENTITY"),
+                                 ("lease_long","999999999","LEASE_SUBSET_OF_DEBT"),
+                                 ("cash","999999999","EXCLUDED_BALANCE_EXCEEDS_TOTAL")):
+            b,o=self.inputs()
+            b[-1][key]=value
+            with self.assertRaisesRegex(ValueError,reason):
+                self.run_bridge(b,o)
+
+    def test_vintage_scope_and_coverage(self):
+        b,o=self.inputs()
+        with self.assertRaises(ValueError):
+            self.run_bridge(b,o,as_of="2026-12-12")
+        with self.assertRaises(ValueError):
+            self.run_bridge(b,o,industry="BANK")
+        with self.assertRaises(ValueError):
+            self.run_bridge(b,o[:-1])
+        o[-1]["period_end"]="2024-12-31"
+        with self.assertRaises(ValueError):
+            self.run_bridge(b,o)
