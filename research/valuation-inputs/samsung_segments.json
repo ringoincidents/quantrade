@@ -1,0 +1,202 @@
+[
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "REPORTED_SEGMENTS_WITH_INTERCOMPANY_RECONCILIATION",
+    "period_end": "2022-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+    "printed_page": 79,
+    "note": 29,
+    "other_segments_separately_disclosed": false,
+    "segment_assets_liabilities_disclosed": false,
+    "segments": [
+      {
+        "segment": "DX",
+        "revenue": "182489720",
+        "operating_profit": "12746074",
+        "depreciation": "2520708",
+        "amortization": "1678572"
+      },
+      {
+        "segment": "DS",
+        "revenue": "98455270",
+        "operating_profit": "23815810",
+        "depreciation": "28196959",
+        "amortization": "809270"
+      },
+      {
+        "segment": "SDC",
+        "revenue": "34382619",
+        "operating_profit": "5952973",
+        "depreciation": "4768498",
+        "amortization": "237182"
+      },
+      {
+        "segment": "HARMAN",
+        "revenue": "13213694",
+        "operating_profit": "880548",
+        "depreciation": "331342",
+        "amortization": "211549"
+      }
+    ],
+    "reported_intercompany_revenue": "-26309943",
+    "consolidated": {
+      "revenue": "302231360",
+      "operating_profit": "43376630",
+      "depreciation": "35952098",
+      "amortization": "3155561"
+    }
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "REPORTED_SEGMENTS_WITH_INTERCOMPANY_RECONCILIATION",
+    "period_end": "2023-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+    "printed_page": 78,
+    "note": 29,
+    "other_segments_separately_disclosed": false,
+    "segment_assets_liabilities_disclosed": false,
+    "segments": [
+      {
+        "segment": "DX",
+        "revenue": "169992337",
+        "operating_profit": "14384705",
+        "depreciation": "2524199",
+        "amortization": "1721938"
+      },
+      {
+        "segment": "DS",
+        "revenue": "66594471",
+        "operating_profit": "-14879458",
+        "depreciation": "29371056",
+        "amortization": "754901"
+      },
+      {
+        "segment": "SDC",
+        "revenue": "30975373",
+        "operating_profit": "5566478",
+        "depreciation": "3108935",
+        "amortization": "222045"
+      },
+      {
+        "segment": "HARMAN",
+        "revenue": "14388454",
+        "operating_profit": "1173702",
+        "depreciation": "327572",
+        "amortization": "200896"
+      }
+    ],
+    "reported_intercompany_revenue": "-23015141",
+    "consolidated": {
+      "revenue": "258935494",
+      "operating_profit": "6566976",
+      "depreciation": "35532411",
+      "amortization": "3134148"
+    }
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "REPORTED_SEGMENTS_WITH_INTERCOMPANY_RECONCILIATION",
+    "period_end": "2024-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "printed_page": 87,
+    "note": 30,
+    "other_segments_separately_disclosed": false,
+    "segment_assets_liabilities_disclosed": false,
+    "segments": [
+      {
+        "segment": "DX",
+        "revenue": "174887683",
+        "operating_profit": "12439897",
+        "depreciation": "2576351",
+        "amortization": "1634046"
+      },
+      {
+        "segment": "DS",
+        "revenue": "111065950",
+        "operating_profit": "15094486",
+        "depreciation": "34097568",
+        "amortization": "674945"
+      },
+      {
+        "segment": "SDC",
+        "revenue": "29157820",
+        "operating_profit": "3733429",
+        "depreciation": "2432338",
+        "amortization": "233604"
+      },
+      {
+        "segment": "HARMAN",
+        "revenue": "14274930",
+        "operating_profit": "1307580",
+        "depreciation": "342627",
+        "amortization": "207607"
+      }
+    ],
+    "reported_intercompany_revenue": "-28515480",
+    "consolidated": {
+      "revenue": "300870903",
+      "operating_profit": "32725961",
+      "depreciation": "39649982",
+      "amortization": "2980840"
+    }
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "REPORTED_SEGMENTS_WITH_INTERCOMPANY_RECONCILIATION",
+    "period_end": "2025-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "printed_page": 86,
+    "note": 30,
+    "other_segments_separately_disclosed": false,
+    "segment_assets_liabilities_disclosed": false,
+    "segments": [
+      {
+        "segment": "DX",
+        "revenue": "187967346",
+        "operating_profit": "12852650",
+        "depreciation": "2670815",
+        "amortization": "1815140"
+      },
+      {
+        "segment": "DS",
+        "revenue": "130128162",
+        "operating_profit": "24858075",
+        "depreciation": "37957308",
+        "amortization": "827043"
+      },
+      {
+        "segment": "SDC",
+        "revenue": "29841661",
+        "operating_profit": "4116308",
+        "depreciation": "2442593",
+        "amortization": "233739"
+      },
+      {
+        "segment": "HARMAN",
+        "revenue": "15783325",
+        "operating_profit": "1531094",
+        "depreciation": "357912",
+        "amortization": "205660"
+      }
+    ],
+    "reported_intercompany_revenue": "-30114556",
+    "consolidated": {
+      "revenue": "333605938",
+      "operating_profit": "43601051",
+      "depreciation": "43605740",
+      "amortization": "3320852"
+    }
+  }
+]
