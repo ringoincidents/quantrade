@@ -156,6 +156,10 @@ jobs:
           python-version: '3.12'
       - name: Run isolated handoff and existing office public offline regression
         run: python scripts/qt_release_offline.py office-public
+      - name: Install existing pinned broker test dependency
+        run: python -m pip install --no-deps urllib3==2.8.0
+      - name: Run guarded local SOP and execution projection regression
+        run: python scripts/qt_release_offline.py office-local
       - name: Verify dated price packet and matched-session reference contracts
         env:
           PYTHONPATH: .:verification/private-office:research/market_data_vault:research/qt_mri

@@ -92,7 +92,7 @@ def execution_rows(conn,now):
     out=[]
     def stamp(value):
         at=datetime.fromisoformat(value)
-        if at.utcoffset() is None or not 0<=at.timestamp()<=now:raise ValueError("EXECUTION_TIME")
+        if at.utcoffset() is None or not 0<=int(at.timestamp())<=now:raise ValueError("EXECUTION_TIME")
         return int(at.timestamp())
     for run_id,raw,at in starts:
         p=json.loads(raw)
