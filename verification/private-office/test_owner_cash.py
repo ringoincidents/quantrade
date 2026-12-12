@@ -160,3 +160,19 @@ class CapexDiagnosticsTests(unittest.TestCase):
         rows = self.fixture()
         rows[0]["cfo"] = "-10"
         self.assertEqual(Decimal(self.run_rows(rows)["years"][0]["cash_after_gross_capex"]), -55)
+
+    def test_pinned_public_cash_history_replay(self):
+        import json
+        from pathlib import Path
+        from owner_cash import capex_diagnostics
+        path = Path(__file__).resolve().parents[2] / "research/valuation-inputs/samsung_cash.json"
+        rows = json.loads(path.read_text())
+        with self.assertRaises(ValueError):
+            capex_diagnostics(rows, issuer="Samsung Electronics", currency="KRW", as_of="2026-12-12")
+        out = capex_diagnostics(rows, issuer="Samsung Electronics", currency="KRW", as_of="2026-12-13")
+        self.assertEqual([r["year"] for r in out["years"]], list(range(2020, 2026)))
+        self.assertEqual(Decimal(out["median_cash_after_gross_capex"]), Decimal("17258704.5"))
+        self.assertEqual(Decimal(out["median_cash_after_proxy_by_multiplier"]["1"]), Decimal("31579214.5"))
+        self.assertEqual(Decimal(out["years"][-1]["cash_after_gross_capex"]), 33161999)
+        self.assertFalse(out["maintenance_verified"])
+        self.assertIsNone(out["fcfe"])
