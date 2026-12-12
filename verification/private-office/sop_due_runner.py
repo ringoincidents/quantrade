@@ -100,7 +100,7 @@ def run(org,now,*,input_loader=load_inputs,track_execution=False):
     if type(track_execution) is not bool:raise ValueError("EXECUTION_FLAG")
     day=now.astimezone(sop.KST).date()
     rows=sop.due_inventory(day-timedelta(days=1),day,now)
-    selected=[];projection=None;loaded=False
+    selected=[];projection=None;loaded=False;input_failed=False;deferred=0
     for row in rows:
         if row["trigger"]!="SCHEDULED" or row["window_start"] is None:continue
         if row["schedule_state"] not in ("DUE","WINDOW_ELAPSED"):continue
@@ -115,13 +115,23 @@ def run(org,now,*,input_loader=load_inputs,track_execution=False):
         if row["sop"]=="EVENING" and now<sop.local(day,19,55) and now<=end:continue
         # Record actual computation boundaries, not scheduled windows.
         # Missed windows never become a fabricated execution.
-        run_id=uuid.uuid4().hex if track_execution and now<=end+timedelta(minutes=5) else None
+        eligible=now<=end+timedelta(minutes=5)
+        if input_failed and eligible:
+            deferred+=1;continue
+        run_id=uuid.uuid4().hex if track_execution and eligible else None
         if run_id:
             org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_STARTED",
                 {"work_order_id":wid,"role":row["owner"]})
         try:
-            if now<=end+timedelta(minutes=5) and not loaded:
-                projection=inputs_projection(*input_loader(now),now);loaded=True
+            if eligible and not loaded:
+                try:projection=inputs_projection(*input_loader(now),now);loaded=True
+                except (ValueError,OSError,KeyError,TypeError,ArithmeticError):
+                    # Do not consume the attempt slot; eligible duties may retry
+                    # next cycle. Missed windows still get their actual record.
+                    input_failed=True;deferred+=1
+                    if run_id:org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",
+                        {"work_order_id":wid,"role":row["owner"]})
+                    continue
             result=evaluate(row,now,projection)
             aid=org.record_sop_attempt(wid,result)
         except Exception:
@@ -135,4 +145,5 @@ def run(org,now,*,input_loader=load_inputs,track_execution=False):
         selected.append(result["state"])
     return {"new_attempts":len(selected),"partial_reference":selected.count("PARTIAL_REFERENCE"),
             "blocked":selected.count("BLOCKED"),"missed_window":selected.count("MISSED_WINDOW"),
+            "input_failed":input_failed,"deferred_input_failure":deferred,
             "accepted":0,"order_authorized":False}

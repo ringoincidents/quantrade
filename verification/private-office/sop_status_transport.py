@@ -123,7 +123,7 @@ def validate_execution(rows,base):
         else:require(counter(x["ended_at"],2**40) and x["started_at"]<=x["ended_at"]<=base["generated_at"])
     return rows
 def validate_v2(body,now):
-    require(isinstance(body,dict) and {"schema","base","attempts"}<=set(body)<={"schema","base","attempts","report","execution"} and body["schema"]==SCHEMA_V2)
+    require(isinstance(body,dict) and {"schema","base","attempts"}<=set(body)<={"schema","base","attempts","report","execution","quality"} and body["schema"]==SCHEMA_V2)
     base=validate(body["base"],now)
     rows=body["attempts"]
     require(isinstance(rows,list) and len(rows)<=20 and len(rows)<=base["attempt_count"])
@@ -134,6 +134,13 @@ def validate_v2(body,now):
         previous=x["checked_at"]
     if "report" in body and body["report"] is not None:validate_report(body["report"],base)
     if "execution" in body:validate_execution(body["execution"],base)
+    if "quality" in body:
+        q=body["quality"]
+        require(isinstance(q,dict) and set(q)=={"attempts_rejected","execution_rejected","report_rejected"})
+        require(counter(q["attempts_rejected"],20) and len(rows)+q["attempts_rejected"]==min(base["attempt_count"],20))
+        require(counter(q["execution_rejected"],10) and len(body.get("execution",[]))+q["execution_rejected"]<=10)
+        require("execution" in body or q["execution_rejected"]==0)
+        require(type(q["report_rejected"]) is bool and (not q["report_rejected"] or "report" in body and body["report"] is None))
     require(len(canon(body))<=MAX-512)
     return body
 def key_v2(k,direction):return hmac.new(k,b"qt-sop-status-v2:"+direction,hashlib.sha256).digest()

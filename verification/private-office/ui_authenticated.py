@@ -347,6 +347,7 @@ class Handler(legacy.Handler):
                 if v2_enabled:
                     body["attempts"]=activity["attempts"] if activity is not None else None
                     body["execution"]=activity.get("execution") if activity is not None and os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1" else None
+                    body["quality"]=activity.get("quality") if activity is not None else None
                     body["activity_transport"]="V2_AVAILABLE" if activity is not None else "V2_UNAVAILABLE_V1_FALLBACK" if p is not None else "V2_UNAVAILABLE"
                     body["execution_projection"]="DISABLED" if os.environ.get("QT_SOP_EXECUTION_ENABLED")!="1" else "AVAILABLE" if body["execution"] is not None else "UNAVAILABLE"
                 body["local_status"]=p
@@ -354,6 +355,8 @@ class Handler(legacy.Handler):
                     body["actual_execution"]="LOCAL_REFERENCE_RECEIPT"
                     body["execution_text"]=sop_status.summary(p)
                 if v2_enabled and activity is None:body["execution_text"]+=" · v2 상태 전달 실패"+(" · v1 참고 기록만 표시" if p is not None else "")
+                if activity is not None and any(activity.get("quality",{}).values()):
+                    q=activity["quality"];body["execution_text"]+=f" · 일부 기록 검증 실패: 시도 {q['attempts_rejected']}건, 실행 {q['execution_rejected']}건"+(" · 보고 요약 제외" if q["report_rejected"] else "")
                 return self.workspace_send(200,json.dumps(body,ensure_ascii=False),"application/json")
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]

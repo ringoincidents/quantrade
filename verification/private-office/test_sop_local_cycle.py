@@ -359,7 +359,11 @@ class LocalCycleTest(unittest.TestCase):
                 org=OrganizationRuntime(k)
                 loader=Mock(side_effect=ValueError("private error")) if fails else Mock(return_value=(None,None))
                 if fails:
-                    with self.assertRaises(ValueError):run(org,now,input_loader=loader,track_execution=True)
+                    result=run(org,now,input_loader=loader,track_execution=True)
+                    self.assertTrue(result["input_failed"])
+                    self.assertGreater(result["deferred_input_failure"],0)
+                    self.assertGreater(result["missed_window"],0)
+                    loader.assert_called_once_with(now)
                 else:run(org,now,input_loader=loader,track_execution=True)
                 rows=execution_rows(k.conn,int(time.time()))
                 self.assertGreater(len(rows),0)
@@ -368,3 +372,33 @@ class LocalCycleTest(unittest.TestCase):
                 self.assertTrue(all(set(x)=={"role","state","started_at","ended_at"} for x in rows))
                 self.assertTrue(k.verify_ledger_chain())
             finally:k.close()
+
+
+    def test_projection_rejects_one_poison_row_without_hiding_gap(self):
+        from sop_due_runner import run
+        from sop_status_publish import attempts,execution_rows
+        import time
+        now=datetime.fromisoformat("2026-12-08T21:31:00+09:00")
+        k=InstitutionalKernel()
+        try:
+            run(OrganizationRuntime(k),now,input_loader=Mock(return_value=(None,None)),track_execution=True)
+            before=attempts(k.conn,int(now.timestamp()))
+            before_exec=execution_rows(k.conn,int(time.time()))
+            self.assertGreater(len(before_exec),0)
+            self.assertGreater(len(before),1)
+            with k.conn:
+                k.conn.execute("UPDATE artifacts SET metadata_json='{}' WHERE artifact_id=(SELECT artifact_id FROM artifacts WHERE artifact_type='SOP_REFERENCE_ATTEMPT' ORDER BY created_at DESC,artifact_id DESC LIMIT 1)")
+            gaps=[]
+            rows=attempts(k.conn,int(now.timestamp()),rejected=gaps)
+            self.assertEqual(len(gaps),1)
+            self.assertEqual(len(rows)+len(gaps),len(before))
+            with self.assertRaises((ValueError,KeyError)):attempts(k.conn,int(now.timestamp()))
+            # A malformed execution start is isolated, without claiming terminal success.
+            with k.conn:
+                k.conn.execute("UPDATE ledger_events SET payload='{}' WHERE ledger_id=(SELECT ledger_id FROM ledger_events WHERE event_type='SOP_EXECUTION_STARTED' ORDER BY ledger_id DESC LIMIT 1)")
+            gaps=[]
+            rows=execution_rows(k.conn,int(time.time()),rejected=gaps)
+            self.assertGreaterEqual(len(gaps),1)
+            self.assertLessEqual(len(rows)+len(gaps),10)
+            self.assertFalse(k.verify_ledger_chain())
+        finally:k.close()

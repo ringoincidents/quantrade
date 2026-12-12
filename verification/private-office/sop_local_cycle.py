@@ -67,6 +67,10 @@ def main():
             from sop_due_runner import run
             result["scheduled_attempts"]=run(OrganizationRuntime(kernel),datetime.now(timezone.utc),
                 track_execution=os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1")
+            if result["scheduled_attempts"]["input_failed"]:
+                if not kernel.verify_ledger_chain():raise ValueError("LEDGER_INTEGRITY")
+                print("QT_SOP_LOCAL_CYCLE_DEGRADED",json.dumps(result,sort_keys=True),flush=True)
+                raise SystemExit(2)
             # Reference admission is explicit opt-in, not runtime policy activation.
             # No new timer; reuse the existing lock, archive and ledger.
             if os.environ.get("QT_RESEARCH_HANDOFF_REFERENCE_ENABLED")=="1":

@@ -93,6 +93,7 @@ def validate_v2(p,now):
     if partial is not None:
         if core is None:raise ValueError("V2_CORE_MISSING")
         validate_short(partial,core)
+    if len(canonical(p))>MAX:raise ValueError("V2_RESPONSE_SIZE")
     return p
 
 def envelope_v2(report,now):

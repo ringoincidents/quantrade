@@ -308,6 +308,19 @@ def datetime_for_report():
     from zoneinfo import ZoneInfo
     return datetime.now(ZoneInfo("Asia/Seoul"))
 
+class ProjectionQualityTests(unittest.TestCase):
+    def test_quality_is_explicit_and_counts_are_bound(self):
+        import time
+        import sop_status_transport as s
+        now=int(time.time())
+        base={"schema":s.SCHEMA,"generated_at":now,"report_at":None,"issuer_count":0,"reference_cells":0,"required_cells":0,
+              "roles":{r:"UNAVAILABLE" for r in s.ROLES},"attempt_count":2,"accepted":0,"order_authorized":False}
+        body={"schema":s.SCHEMA_V2,"base":base,"attempts":[{"role":"DATA","state":"BLOCKED","checked_at":now}],
+              "quality":{"attempts_rejected":1,"execution_rejected":0,"report_rejected":False}}
+        self.assertEqual(s.validate_v2(body,now),body)
+        for bad in (dict(body["quality"],attempts_rejected=0),dict(body["quality"],execution_rejected=1),dict(body["quality"],report_rejected=True)):
+            with self.assertRaises(ValueError):s.validate_v2(dict(body,quality=bad),now)
+
 class ExecutionContractTests(unittest.TestCase):
     def test_execution_intervals_fail_closed(self):
         import time
