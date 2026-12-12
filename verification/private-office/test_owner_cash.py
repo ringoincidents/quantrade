@@ -95,3 +95,25 @@ class OwnerCashTests(unittest.TestCase):
         self.assertEqual(equity_scenarios(self.case, as_of=AS_OF)["state"], "BLOCKED")
         self.case["scope"] = "PUBLIC_FILINGS"
         self.assertIn("INDEPENDENT_SOURCE", equity_scenarios(self.case, as_of=AS_OF)["reasons"][0])
+
+
+class QuoteContextTests(unittest.TestCase):
+    def test_mixed_sessions_rejected(self):
+        case = example()
+        case["class_terms"]["classes"][1]["quote_date"] = "2026-05-01"
+        self.assertIn("MIXED_CLASS_QUOTE_SESSIONS", equity_scenarios(case, as_of=AS_OF)["reasons"])
+
+    def test_future_terms_rejected(self):
+        case = example()
+        case["class_terms"]["available_date"] = "2026-05-01"
+        self.assertIn("CLASS_TERMS_AFTER_QUOTE", equity_scenarios(case, as_of=AS_OF)["reasons"])
+
+    def test_post_quote_scenario_rejected(self):
+        case = example()
+        case["scenarios"]["base"]["available_date"] = "2026-05-01"
+        self.assertIn("SCENARIO_AVAILABILITY", equity_scenarios(case, as_of=AS_OF)["reasons"])
+
+    def test_no_decision_or_order_authority(self):
+        out = equity_scenarios(example(), as_of=AS_OF)
+        self.assertFalse(out["decision_authorized"])
+        self.assertFalse(out["order_authorized"])

@@ -49,7 +49,7 @@ def equity_scenarios(case, *, as_of):
     result = {"state": "BLOCKED", "reasons": [], "enterprise_value": None,
               "equity_value_range": None, "classes": None, "scenarios": None,
               "holding_period_expected_total_return_pct": None, "independent_review": False,
-              "valuation_authorized": False}
+              "valuation_authorized": False, "decision_authorized": False, "order_authorized": False}
     try:
         scope = case["scope"]
         if scope != "SYNTHETIC_ONLY":
@@ -74,6 +74,12 @@ def equity_scenarios(case, *, as_of):
         lo, hi = map(Decimal, cash["fcfe_after_growth"])
         capacity = Decimal(cash["supported_growth_pct"])
         classes, weights = {}, Decimal(0)
+        quote_dates = {_date(share["quote_date"]) for share in terms["classes"]}
+        if len(quote_dates) != 1:
+            raise ValueError("MIXED_CLASS_QUOTE_SESSIONS")
+        quote_date = next(iter(quote_dates))
+        if not _date(terms["available_date"]) <= quote_date < _date(as_of):
+            raise ValueError("CLASS_TERMS_AFTER_QUOTE")
         for share in terms["classes"]:
             name = _ref(share["class_id"])
             pct, count = _money(share["economic_fraction"]), _shares(share["outstanding"])
@@ -87,7 +93,7 @@ def equity_scenarios(case, *, as_of):
             for label in SCENARIOS:
                 row = rows[label]
                 _ref(row["assumption_ref"])
-                if not _date(case["cash_bridge"]["available_date"]) <= _date(row["available_date"]) < _date(as_of):
+                if not _date(case["cash_bridge"]["available_date"]) <= _date(row["available_date"]) <= quote_date:
                     raise ValueError("SCENARIO_AVAILABILITY")
                 anchor = _money(row["parent_fcfe_anchor"])
                 g, t, k = (_money(row[key]) for key in ("explicit_growth_pct", "terminal_growth_pct", "cost_of_equity_pct"))

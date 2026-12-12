@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "verification/private-office")]
 from class_earnings import period_shares, reconcile_eps
+from normalized_earnings import _date, _money
 from earnings_methods import benchmarks
 from equity_cash_scenario import equity_scenarios
 
@@ -93,9 +94,27 @@ def cycle_diagnostic(path, as_of):
 
 
 def replay(case, *, as_of, sources=None, cycle_report=None):
+    cutoff = _date(as_of)
+    if case["issuer"] != "Samsung Electronics" or case["currency"] != "KRW":
+        raise ValueError("SAMSUNG_PILOT_SCOPE")
     for row in case["annual"] + case["eps"]:
-        if row["available_date"] < case["documents"][row["filing_ref"]]["known_by"]:
+        if not _date(case["documents"][row["filing_ref"]]["known_by"]) <= _date(row["available_date"]) < cutoff:
             raise ValueError("UNSUPPORTED_AVAILABILITY")
+    if not _date(case["documents"]["charter"]["known_by"]) < cutoff:
+        raise ValueError("CHARTER_NOT_AVAILABLE")
+    if [r["period_end"] for r in case["annual"]] != [f"{y}-12-31" for y in range(2016, 2026)]:
+        raise ValueError("SAMSUNG_ANNUAL_PERIOD_COVERAGE")
+    if [r["period_end"] for r in case["eps"]] != ["2024-12-31", "2025-12-31"]:
+        raise ValueError("SAMSUNG_EPS_PERIOD_COVERAGE")
+    annual = {r["period_end"]: r for r in case["annual"]}
+    for row in case["eps"]:
+        if (row["filing_ref"] != "eps" or row["amount_unit"] != annual[row["period_end"]]["unit"]
+                or _money(row["parent_profit"]) != _money(annual[row["period_end"]]["profit"])):
+            raise ValueError("EPS_ANNUAL_PROFIT_PARITY")
+        if [c["class_id"] for c in row["classes"]] != ["ordinary", "preference"]:
+            raise ValueError("SAMSUNG_EPS_CLASS_COVERAGE")
+    if set(case["year_end_2025"]) != {"ordinary", "preference"}:
+        raise ValueError("SAMSUNG_YEAR_END_CLASS_COVERAGE")
     if sources is not None:
         check_sources(sources, case)
     context = dict(issuer=case["issuer"], currency=case["currency"], as_of=as_of)
@@ -117,7 +136,15 @@ def replay(case, *, as_of, sources=None, cycle_report=None):
     valuation = equity_scenarios(dict(scope="PUBLIC_FILINGS"), as_of=as_of)
     valuation["reasons"] += ["UNREVIEWED_AFTER_TAX_NONRECURRING_HISTORY", "FUTURE_CLASS_RIGHTS_AND_RESIDUAL",
                              "MAINTENANCE_AND_REINVESTMENT_RANGE", "DATED_CLASS_QUOTES_AND_COST_OF_EQUITY"]
-    return {"as_of": as_of, "raw_sources_rechecked": sources is not None, "reported_eps": eps,
+    source_checks = {
+        "document_sha256": "MATCHED" if sources is not None else "NOT_RECHECKED",
+        "eps_note_cells": "MATCHED" if sources is not None else "NOT_RECHECKED",
+        "annual_parent_profit_cells": "MATCHED" if sources is not None else "NOT_RECHECKED",
+        "year_end_share_movement_cells": "NOT_RECHECKED",
+        "charter_rights_text": "NOT_RECHECKED",
+        "independent_source_acceptance": False,
+    }
+    return {"as_of": as_of, "source_checks": source_checks, "reported_eps": eps,
             "year_end_shares": shares, "rights": case["rights"], "earnings": history,
             "five_year_median_vs_latest_same_multiple_pct": str((five / Decimal(history["latest"]) - 1) * 100),
             "cycle": None if cycle_report is None else cycle_diagnostic(cycle_report, as_of), "valuation": valuation}
