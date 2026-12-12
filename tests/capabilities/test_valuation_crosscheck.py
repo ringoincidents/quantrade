@@ -60,6 +60,8 @@ class ValuationCrossCheckTests(unittest.TestCase):
             105.0,
             result.robust_metrics["weighted_fair_value"],
         )
+        self.assertIsNone(result.robust_metrics["holding_period_expected_total_return_pct"])
+        self.assertEqual(result.robust_metrics["valuation_gap_pct"], result.robust_metrics["expected_return_pct"])
         self.assertEqual(
             5.0,
             result.robust_metrics["expected_return_pct"],

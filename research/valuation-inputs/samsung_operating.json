@@ -1,0 +1,74 @@
+[
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2020-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2021_con_quarter04_all.pdf",
+    "printed_page": 8,
+    "revenue": "236806988",
+    "operating_profit": "35993876"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2021-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2021_con_quarter04_all.pdf",
+    "printed_page": 8,
+    "revenue": "279604799",
+    "operating_profit": "51633856"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2022-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+    "printed_page": 7,
+    "revenue": "302231360",
+    "operating_profit": "43376630"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2023-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+    "printed_page": 7,
+    "revenue": "258935494",
+    "operating_profit": "6566976"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2024-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "printed_page": 9,
+    "revenue": "300870903",
+    "operating_profit": "32725961"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2025-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "printed_page": 9,
+    "revenue": "333605938",
+    "operating_profit": "43601051"
+  }
+]

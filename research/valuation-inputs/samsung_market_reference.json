@@ -1,0 +1,22 @@
+{
+  "issuer": "Samsung Electronics",
+  "currency": "KRW",
+  "session_date": "2026-12-11",
+  "known_by": "2026-12-12",
+  "sovereign_10y_pct": "3.642",
+  "evidence_status": "SECONDARY_REPORT_ONLY",
+  "source_refs": [
+    "https://www.yna.co.kr/amp/view/AKR20261211142400008",
+    "https://snowshagal.com/market/ktb10y/"
+  ],
+  "primary_source_ref": "https://freesis.kofia.or.kr/stat/main.do",
+  "primary_row_verified": false,
+  "quote_ordinary": null,
+  "quote_preference": null,
+  "ordinary_beta": null,
+  "preference_beta": null,
+  "equity_risk_premium_pct": null,
+  "marginal_debt_cost_pct": null,
+  "target_capital_structure": null,
+  "actual_wacc_pct": null
+}

@@ -1,0 +1,103 @@
+{
+  "issuer": "Samsung Electronics",
+  "currency": "KRW",
+  "known_by": "2026-12-12",
+  "scope": "PUBLIC_REFERENCE_ONLY",
+  "session_date": "2026-12-11",
+  "quote_source_status": "PRIMARY_ROW_NOT_OBTAINED",
+  "quote_candidates": [
+    {
+      "class_id": "ordinary",
+      "symbol": "005930",
+      "price": "175900",
+      "session": "REGULAR_CANDIDATE",
+      "source_ref": "https://stockticker.kr/stock/KRX-005930"
+    },
+    {
+      "class_id": "ordinary",
+      "symbol": "005930",
+      "price": "179500",
+      "session": "AFTER_HOURS_REPORTED",
+      "source_ref": "https://stockticker.kr/stock/KRX-005930"
+    },
+    {
+      "class_id": "preference",
+      "symbol": "005935",
+      "price": "147800",
+      "session": "REGULAR_CANDIDATE",
+      "source_ref": "https://memorystock.org/stock/156"
+    },
+    {
+      "class_id": "preference",
+      "symbol": "005935",
+      "price": "148600",
+      "session": "UNRESOLVED_SESSION_OR_SOURCE",
+      "source_ref": "https://ddstock.co.kr/stock/005935/"
+    }
+  ],
+  "primary_quote_ref": "https://data.krx.co.kr/contents/MDC/MAIN/main/index.cmd",
+  "primary_yield_ref": "https://freesis.kofia.or.kr/stat/main.do",
+  "primary_yield_status": "ROW_NOT_ACCESSIBLE",
+  "snapshots": [
+    {
+      "date": "2026-09-30",
+      "source_ref": "https://www.samsung.com/sec/ir/stock-information/listing-info/",
+      "issued_ordinary": 5846278608,
+      "issued_preference": 802371203,
+      "treasury_ordinary": 127670794,
+      "treasury_preference": 0
+    },
+    {
+      "date": "2026-10-12",
+      "source_ref": "https://www.samsung.com/sec/ir/reports-disclosures/public-disclosure/4072/",
+      "issued_ordinary": null,
+      "issued_preference": null,
+      "treasury_ordinary": 136727099,
+      "treasury_preference": 0
+    },
+    {
+      "date": "2026-11-04",
+      "source_ref": "https://www.samsung.com/sec/ir/reports-disclosures/public-disclosure/4096/",
+      "issued_ordinary": null,
+      "issued_preference": null,
+      "treasury_ordinary": 136722409,
+      "treasury_preference": 0
+    }
+  ],
+  "october_buyback_trades": [
+    {
+      "date": "2026-10-01",
+      "shares": 2000000,
+      "cost_krw": "541656993500"
+    },
+    {
+      "date": "2026-10-02",
+      "shares": 2000000,
+      "cost_krw": "551268962000"
+    },
+    {
+      "date": "2026-10-06",
+      "shares": 1056305,
+      "cost_krw": "292225972750"
+    }
+  ],
+  "october_buyback_source_ref": "https://www.samsung.com/sec/ir/reports-disclosures/public-disclosure/4072/",
+  "october_disposal": {
+    "date": "2026-10-30",
+    "shares": 4690,
+    "source_ref": "https://www.samsung.com/sec/ir/reports-disclosures/public-disclosure/4096/"
+  },
+  "rights": {
+    "source_ref": "https://www.samsung.com/global/ir/governance-csr/articles-of-incorporation/",
+    "locator": "Supplemental Provisions Article 5(2); English web version amendment list ends 2024-03-20",
+    "legacy_non_cumulative": true,
+    "legacy_nonvoting": true,
+    "annual_extra_pct_of_par": "1",
+    "conditional_on_common_dividend": true,
+    "current_dart_charter_verified": false,
+    "future_profit_participation": null,
+    "liquidation_waterfall": null
+  },
+  "full_actions_through_quote_verified": false,
+  "independent_review": false
+}

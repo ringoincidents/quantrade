@@ -212,6 +212,9 @@ def evaluate_valuation_crosscheck(
                     weighted_value,
                     6,
                 ),
+                "valuation_gap_pct": round(expected_return, 6),
+                "holding_period_expected_total_return_pct": None,
+                "return_metric_basis": "PRESENT_VALUE_GAP_NO_HOLDING_PERIOD",
                 "expected_return_pct": round(
                     expected_return,
                     6,
@@ -304,6 +307,9 @@ def evaluate_valuation_crosscheck(
                 robust_weighted_value,
                 6,
             ),
+            "valuation_gap_pct": round(robust_expected_return, 6),
+            "holding_period_expected_total_return_pct": None,
+            "return_metric_basis": "PRESENT_VALUE_GAP_NO_HOLDING_PERIOD",
             "expected_return_pct": round(
                 robust_expected_return,
                 6,

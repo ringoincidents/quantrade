@@ -1,0 +1,74 @@
+[
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "EXPENSED_R_AND_D_SGA_NET_AS_REPORTED",
+    "period_end": "2020-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2021_con_quarter04_all.pdf",
+    "printed_page": 71,
+    "note": 22,
+    "expense": "21111490"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "EXPENSED_R_AND_D_SGA_NET_AS_REPORTED",
+    "period_end": "2021-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2021_con_quarter04_all.pdf",
+    "printed_page": 71,
+    "note": 22,
+    "expense": "22401726"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "EXPENSED_R_AND_D_SGA_NET_AS_REPORTED",
+    "period_end": "2022-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+    "printed_page": 62,
+    "note": 22,
+    "expense": "24919198"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "EXPENSED_R_AND_D_SGA_NET_AS_REPORTED",
+    "period_end": "2023-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+    "printed_page": 62,
+    "note": 22,
+    "expense": "28339724"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "EXPENSED_R_AND_D_SGA_NET_AS_REPORTED",
+    "period_end": "2024-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "printed_page": 70,
+    "note": 22,
+    "expense": "34998142"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "EXPENSED_R_AND_D_SGA_NET_AS_REPORTED",
+    "period_end": "2025-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "printed_page": 70,
+    "note": 22,
+    "expense": "37740392"
+  }
+]

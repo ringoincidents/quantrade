@@ -684,7 +684,7 @@ def build_thesis(
                 statement=(
                     "Pre-registered cash-flow DCF weighted fair value="
                     f"{dcf.metrics['weighted_fair_value']:.6f} KRW; "
-                    f"expected return={dcf.metrics['expected_return_pct']:.6f}%."
+                    f"present-value gap={dcf.metrics['valuation_gap_pct']:.6f}%."
                 ),
                 input_refs=(
                     "INF-TTM-CASH-FLOW",
@@ -734,7 +734,7 @@ def build_thesis(
                 statement=(
                     "Lower-of-two cross-method weighted fair value="
                     f"{robust_economics.metrics['weighted_fair_value']:.6f} "
-                    "KRW; expected return="
+                    "KRW; lower-of-methods value gap="
                     f"{robust_economics.metrics['expected_return_pct']:.6f}%; "
                     "hurdle="
                     + (
@@ -872,7 +872,7 @@ def render_report(result: dict) -> str:
     for row in dcf["scenarios"]:
         lines.append(
             f"- {row['label']}: **{row['fair_value']:,.0f} KRW** "
-            f"(return {row['scenario_return_pct']:.2f}%, "
+            f"(valuation gap {row['scenario_return_pct']:.2f}%, "
             f"p={row['probability']:.0%})"
         )
     lines.extend(
@@ -880,7 +880,7 @@ def render_report(result: dict) -> str:
             "",
             f"- DCF weighted fair value: "
             f"**{dcf['metrics']['weighted_fair_value']:,.0f} KRW**",
-            f"- DCF expected return: "
+            f"- DCF present-value gap: "
             f"**{dcf['metrics']['expected_return_pct']:.2f}%**",
             "",
             "## Cross-method robustness",
@@ -893,9 +893,9 @@ def render_report(result: dict) -> str:
             f"**{result['cross_method']['classification']}**",
             f"- Lower-of-two weighted fair value: "
             f"**{robust['metrics']['weighted_fair_value']:,.0f} KRW**",
-            f"- Robust expected return: "
+            f"- Lower-of-methods value gap: "
             f"**{robust['metrics']['expected_return_pct']:.2f}%**",
-            f"- 15% hurdle: "
+            f"- Frozen 15% gap comparison: "
             f"**{'CLEARED' if robust['metrics']['expected_return_hurdle_met'] else 'NOT CLEARED'}**",
             "",
             "## Deterministic Counter-Research",
