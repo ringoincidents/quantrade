@@ -226,3 +226,46 @@ class EconomicProfitTests(unittest.TestCase):
         rd[-1]["basis"]="GROSS_RD_SPEND"
         with self.assertRaises(ValueError):
             rd_cohorts(rd,**kw)
+
+
+class LongHorizonCapitalTests(unittest.TestCase):
+    def inputs(self):
+        root=Path(__file__).resolve().parents[2]/"research/valuation-inputs"
+        extra=json.loads((root/"samsung_capital_2019_2021.json").read_text())
+        return (extra["balance"]+json.loads((root/"samsung_balance.json").read_text()),
+                [extra["operating_2019"]]+json.loads((root/"samsung_operating.json").read_text()))
+
+    def run_case(self,b,o,**overrides):
+        from earnings_methods import long_horizon_capital_diagnostics
+        kw=dict(issuer="Samsung Electronics",industry="SEMICONDUCTOR",currency="KRW",as_of="2026-12-13")
+        kw.update(overrides)
+        return long_horizon_capital_diagnostics(b,o,**kw)
+
+    def test_pinned_long_horizon_replay(self):
+        from decimal import Decimal
+        b,o=self.inputs()
+        out=self.run_case(b,o)
+        self.assertEqual(len(out["scenarios"]),6)
+        s=next(s for s in out["scenarios"] if s["operating_cash_pct_of_sales"]=="5"
+               and s["assumed_operating_tax_pct"]=="25")
+        self.assertEqual(len(s["annual_roic"]),6)
+        self.assertEqual(s["windows"]["5"]["start"],"2021-12-31")
+        self.assertEqual(s["windows"]["7"]["state"],"INSUFFICIENT_HISTORY")
+        self.assertIsNone(s["windows"]["10"]["pooled_roic_pct"])
+        self.assertEqual(s["endpoint_roiic"]["5"]["start"],"2020-12-31")
+        self.assertEqual(s["endpoint_roiic"]["5"]["end"],"2025-12-31")
+        self.assertLess(Decimal(s["endpoint_roiic"]["5"]["roiic_pct"]),
+                        Decimal(s["endpoint_roiic"]["1"]["roiic_pct"]))
+        self.assertLess(Decimal(s["nonoverlapping_three_year_blocks"]["ratio_pct"]),0)
+        self.assertIsNone(out["normalized_roiic"])
+        self.assertFalse(out["valuation_authorized"])
+
+    def test_short_history_and_vintage(self):
+        b,o=self.inputs()
+        s=self.run_case(b[-4:],o[-4:])["scenarios"][0]
+        self.assertEqual(s["windows"]["5"]["state"],"INSUFFICIENT_HISTORY")
+        self.assertEqual(s["nonoverlapping_three_year_blocks"]["state"],"INSUFFICIENT_NONOVERLAPPING_HISTORY")
+        with self.assertRaises(ValueError):
+            self.run_case(b,o,as_of="2026-12-12")
+        with self.assertRaises(ValueError):
+            self.run_case(b[:2]+b[3:],o[:2]+o[3:])

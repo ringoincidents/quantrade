@@ -419,3 +419,69 @@ def economic_profit_scenarios(balance_rows, operating_rows, rd_rows, *, issuer, 
                 blockers=book["blockers"]+["RD_ELIGIBILITY_AND_USEFUL_LIFE_UNCALIBRATED",
                     "EMBEDDED_AMORTIZATION_AND_DEPRECIATION_UNRECONCILED","RD_TAX_TREATMENT_UNVERIFIED",
                     "WACC_UNCALIBRATED","CYCLE_AND_STRUCTURAL_NORMALIZATION"])
+
+
+def long_horizon_capital_diagnostics(balance_rows, operating_rows, *, issuer, industry, currency, as_of):
+    """Descriptive book-capital windows; no assertion that a window spans a cycle.
+
+    Pooled ROIC is sum NOPAT / sum annual average capital, distinct from
+    unweighted mean/median. Endpoint ROIIC and block-smoothed change ratios
+    are separate and may diverge substantially; neither forecasts marginal ROIC.
+    """
+    book=operating_capital_scenarios(balance_rows,operating_rows,issuer=issuer,industry=industry,
+                                    currency=currency,as_of=as_of)
+    out=[]
+    with localcontext() as ctx:
+        ctx.prec=50
+        for s in book["scenarios"]:
+            tax=Decimal(s["assumed_operating_tax_pct"])
+            capital=[Decimal(x["invested_capital_proxy"]) for x in s["capital"]]
+            dates=[x["period_end"] for x in s["capital"]]
+            nopat=[_money(x["operating_profit"])*(1-tax/100) for x in operating_rows]
+            annual=[dict(period_end=dates[i],nopat=nopat[i],
+                         average_capital=(capital[i-1]+capital[i])/2)
+                    for i in range(1,len(capital))]
+            windows={}
+            for n in (3,5,7,10):
+                if len(annual)<n:
+                    windows[str(n)]=dict(state="INSUFFICIENT_HISTORY",available_years=len(annual),
+                                         required_years=n,pooled_roic_pct=None)
+                    continue
+                sample=annual[-n:]
+                ratios=[x["nopat"]/x["average_capital"]*100 for x in sample]
+                windows[str(n)]=dict(state="DESCRIPTIVE_WINDOW_ONLY",
+                    start=sample[0]["period_end"],end=sample[-1]["period_end"],
+                    pooled_roic_pct=str(sum(x["nopat"] for x in sample)/sum(x["average_capital"] for x in sample)*100),
+                    mean_roic_pct=str(mean(ratios)),median_roic_pct=str(median(ratios)),
+                    cycle_coverage_verified=False)
+            endpoint={}
+            for n in (1,3,5,7,10):
+                if len(annual)<n+1:
+                    endpoint[str(n)]=dict(state="INSUFFICIENT_HISTORY",roiic_pct=None)
+                    continue
+                earlier, later=len(capital)-1-n,len(capital)-1
+                dc=capital[later]-capital[earlier]
+                endpoint[str(n)]=dict(start=dates[earlier],end=dates[later],
+                    delta_capital=str(dc),delta_nopat=str(nopat[later]-nopat[earlier]),
+                    state="CONDITIONAL_ENDPOINT_RATIO" if dc>0 else "NONPOSITIVE_CAPITAL_CHANGE",
+                    roiic_pct=str((nopat[later]-nopat[earlier])/dc*100) if dc>0 else None)
+            smooth=dict(state="INSUFFICIENT_NONOVERLAPPING_HISTORY",ratio_pct=None)
+            if len(annual)>=6:
+                first,last=annual[-6:-3],annual[-3:]
+                dc=mean(x["average_capital"] for x in last)-mean(x["average_capital"] for x in first)
+                dn=mean(x["nopat"] for x in last)-mean(x["nopat"] for x in first)
+                smooth=dict(state="DESCRIPTIVE_BLOCK_CHANGE_ONLY" if dc>0 else "NONPOSITIVE_CAPITAL_CHANGE",
+                    first=[first[0]["period_end"],first[-1]["period_end"]],
+                    last=[last[0]["period_end"],last[-1]["period_end"]],
+                    delta_mean_capital=str(dc),delta_mean_nopat=str(dn),
+                    ratio_pct=str(dn/dc*100) if dc>0 else None)
+            out.append(dict(operating_cash_pct_of_sales=s["operating_cash_pct_of_sales"],
+                            assumed_operating_tax_pct=s["assumed_operating_tax_pct"],
+                            annual_roic=s["ratios"]["annual_roic"],windows=windows,
+                            endpoint_roiic=endpoint,nonoverlapping_three_year_blocks=smooth))
+    return dict(state="DESCRIPTIVE_LONG_HORIZON_REFERENCE_ONLY",scenarios=out,
+                full_cycle_verified=False, normalized_roic=None, normalized_roiic=None,
+                sustainable_growth_pct=None, fair_value=None, valuation_authorized=False,
+                decision_authorized=False, order_authorized=False,
+                blockers=book["blockers"]+["FULL_CYCLE_AND_SEGMENT_COMPARABILITY_NOT_ESTABLISHED",
+                    "CAPITAL_CHANGE_NOT_RECONCILED_TO_NET_REINVESTMENT"])
