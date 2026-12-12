@@ -198,8 +198,6 @@ class AuthUI(unittest.TestCase):
             self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
             self.assertIn("fixture-lab",self.request("/workspace?space=lab")[2])
             self.assertIn("REVIEW_REQUIRED",self.request("/workspace?space=lab")[2])
-if __name__=="__main__":unittest.main()
-
     def test_organization_and_report_receipt(self):
         import time
         from types import SimpleNamespace
@@ -232,3 +230,5 @@ if __name__=="__main__":unittest.main()
             self.assertIn("실제 원장 미연결 또는 검증 실패",json.loads(detail("/operations")[2])["html"])
         with patch("sop_status_transport.fetch",side_effect=OSError):
             self.assertIn("실제 원장 미연결 또는 검증 실패",json.loads(detail("/reports")[2])["html"])
+
+if __name__=="__main__":unittest.main()
