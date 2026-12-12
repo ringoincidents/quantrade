@@ -134,12 +134,24 @@ def execution_rows(conn,now,*,rejected=None):
             if rejected is None:raise
             rejected.append(1)
     return sorted(out,key=lambda x:x["started_at"],reverse=True)
+def verify_projection_ledger(conn):
+    # Reuse the canonical verifier on the existing read-only snapshot;
+    # do not instantiate a kernel (which would initialize/write the DB).
+    from types import SimpleNamespace
+    from quantrade.institutional.service import InstitutionalKernel
+    previous=conn.row_factory
+    try:
+        conn.row_factory=sqlite3.Row
+        if not InstitutionalKernel.verify_ledger_chain(SimpleNamespace(conn=conn)):raise ValueError("LEDGER_INTEGRITY")
+    finally:conn.row_factory=previous
+
 def build_v2(base,now,*,report=None,include_report=False,include_execution=False):
     db=a.private_file(a.ROOT/"institutional-work.sqlite")
     with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5) as conn:
         conn.execute("PRAGMA query_only=ON")
         conn.execute("BEGIN")
         if conn.execute("PRAGMA quick_check(1)").fetchone()[0]!="ok":raise ValueError("DB_INTEGRITY")
+        verify_projection_ledger(conn)
         count=conn.execute("SELECT count(*) FROM artifacts WHERE artifact_type='SOP_REFERENCE_ATTEMPT'").fetchone()[0]
         if count!=base["attempt_count"]:raise ValueError("ATTEMPT_SNAPSHOT_CHANGED")
         bad_attempts=[];bad_execution=[]

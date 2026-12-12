@@ -376,7 +376,7 @@ class LocalCycleTest(unittest.TestCase):
 
     def test_projection_rejects_one_poison_row_without_hiding_gap(self):
         from sop_due_runner import run
-        from sop_status_publish import attempts,execution_rows
+        from sop_status_publish import attempts,execution_rows,verify_projection_ledger
         import time
         now=datetime.fromisoformat("2026-12-08T21:31:00+09:00")
         k=InstitutionalKernel()
@@ -401,4 +401,5 @@ class LocalCycleTest(unittest.TestCase):
             self.assertGreaterEqual(len(gaps),1)
             self.assertLessEqual(len(rows)+len(gaps),10)
             self.assertFalse(k.verify_ledger_chain())
+            with self.assertRaises(ValueError):verify_projection_ledger(k.conn)
         finally:k.close()
