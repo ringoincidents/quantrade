@@ -100,6 +100,8 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
     if space=="office" and not stage_pull:
+        h=h.replace("</main>",ui.section("실제 업무 활동 기록",'<p id="qt-execution-state">실행 구간 연결 확인 중</p><ol id="qt-execution-list"></ol><p id="qt-attempt-state">업무 기록 연결 확인 중</p><ol id="qt-attempt-list"></ol><p class="muted">최근 20건의 분석 시도 기록 · 실시간 실행, 업무 인수, 투자 승인과 별도</p>')+"</main>",1)
+    if space=="office" and not stage_pull:
         rows="".join('<div class="row"><span>'+r+'</span><strong id="qt-role-'+r+'">미확인</strong></div>' for r in sop_status.ROLES)
         h=h.replace("</main>",ui.section("실제 기관 연구 원장",'<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows)+"</main>",1)
     if stage_pull and space=="field":
@@ -119,15 +121,31 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
     h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 금액 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
     return h
 
-def fragment(path):
-    if path in ops.PATHS:return ops.fragment(path)
+def report_panel(report,now):
+    e=ui.E
+    if report is None:return '<section class="block"><h2>실제 일일 업무보고</h2><p>검증된 보고 요약 미수신 · 원문은 로컬 보관</p></section>'
+    def stamp(at):return datetime.fromtimestamp(at,timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M KST")
+    def missing(x):return ", ".join(x["codes"])+(" · 기타 "+str(x["other_count"])+"건" if x["other_count"] else "")
+    out='<section class="block"><h2>실제 일일 업무보고 · 제한 요약</h2><p>'+e(report["date"]+" · "+stamp(report["report_at"])+(" · 이전 기록" if now-report["report_at"]>86400 else ""))+'</p>'
+    out+='<p>'+e("계좌 관측 기록 "+stamp(report["broker_observation_at"])+" · 시장 아카이브 "+("참조 있음" if report["market_archive_present"] else "없음"))+'</p>'
+    out+='<p>투자 결정 차단 · 현재 연결이나 최신 시세 확인과 별개</p><p>'+e(missing(report["blockers"]))+'</p>'
+    for role in sop_status.ROLES:
+        row=report["departments"][role]
+        out+='<div class="row"><span>'+e(ops.ROLES[role])+'<small>'+e(missing(row["missing"]))+'</small></span><strong>'+e(ops.LIVE_LABELS[row["state"]][0])+'</strong></div>'
+    return out+'<p class="notice">원문·보유종목·금액은 로컬 보관. 화면 제공은 Founder 열람 확인 또는 승인과 별개.</p></section>'
+def fragment(path,local_status=None,now=None,report=None):
+    if path in ops.PATHS:return ops.fragment(path,local_status,now)
     if path in PROTECTED:
         page=legacy.page(path).decode()
         title=re.search(r'<h1 class="title">(.*?)</h1>',page)
         start='<div class="rule"></div>';end='<p class="notice">개인 인증 검증용 화면.'
         if not title or page.count(start)!=1 or page.count(end)!=1:
             raise RuntimeError("UPSTREAM_MARKUP_CHANGED")
-        return title.group(1),page.split(start,1)[1].split(end,1)[0]
+        content=page.split(start,1)[1].split(end,1)[0]
+        if path in ("/inbox","/inbox/live","/reports","/records","/assets") and now is not None:
+            content=ops.receipt_fragment(local_status,now)+content
+            if path in ("/inbox","/reports"):content=report_panel(report,now)+content
+        return title.group(1),content
     return ui.fragment(path)
 
 JS=r"""
@@ -146,27 +164,64 @@ d.querySelector('.close').onclick=()=>d.close();d.addEventListener('click',e=>{i
 const sopClock=document.getElementById('qt-sop-clock');
 if(sopClock){
 let sopBusy=false;
+function paintReceipt(p){
+ const labels={PARTIAL_REFERENCE:['참고 분석 기록','#92641d'],BLOCKED:['차단 기록','#a43737'],UNAVAILABLE:['미확인','#777']};
+ const age=p&&p.report_at!==null?Date.now()/1000-p.report_at:null;
+ for(const el of document.querySelectorAll('[data-qt-live-role],[data-qt-dot]')){
+ const role=el.dataset.qtLiveRole||el.dataset.qtDot;
+ const label=labels[p&&p.report_at!==null?p.roles[role]:'UNAVAILABLE']||labels.UNAVAILABLE;
+ if(el.dataset.qtLiveRole)el.textContent=label[0];
+ el.style.color=label[1];
+ }
+ const stamp=p&&p.report_at!==null?new Date(p.report_at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST':null;
+ for(const el of document.querySelectorAll('[data-qt-receipt]'))el.textContent=stamp?stamp+(age>86400?' · 이전 기록 (24시간 초과)':' · 최근 참고분석 기록'):p?'실제 보고서 기록 없음':'실제 원장 미연결 또는 검증 실패';
+ for(const el of document.querySelectorAll('[data-qt-counts]'))el.textContent=p?'참고 '+p.reference_cells+'/'+p.required_cells+' · 누적 시도 '+p.attempt_count+' · 정식 인수 0건':'검증된 결과 수치 없음';
+ const scope=document.getElementById('qt-actual-scope'), report=document.getElementById('qt-actual-report');
+ if(scope)scope.textContent=p?'실제 보유종목 '+p.issuer_count+'개 · 참고 '+p.reference_cells+'/'+p.required_cells+'개 항목 · 금액 미연결':'실제 연구 상태 미확인';
+ if(report)report.textContent=stamp?stamp+' · 누적 참고 업무 시도 '+p.attempt_count+'건 · 정식 인수 0건':p?'실제 보고서 기록 없음':'실제 원장 미연결 또는 기록 지연';
+ for(const role of Object.keys(p?p.roles:labels).concat(['HQ','CLI','STR','DATA','MACRO','FUND','TECH','CTR','PORT','RISK','IC','DEC','EXEC','PERF','AUD'])){
+ const el=document.getElementById('qt-role-'+role);if(el)el.textContent=(labels[p&&p.report_at!==null?p.roles[role]:'UNAVAILABLE']||labels.UNAVAILABLE)[0];
+ }
+}
+function paintExecution(rows){
+ const status=document.getElementById('qt-execution-state'),list=document.getElementById('qt-execution-list');
+ if(!status||!list)return;
+ list.replaceChildren();
+ status.textContent=rows===null?'실행 구간 미연결':rows.length?'최근 실제 실행 구간 '+rows.length+'건':'기록된 실행 구간 없음';
+ const labels={START_ONLY:'종료 미확인',END_UNCONFIRMED_STALE:'장기 종료 미확인 · 감사 필요',FAILED:'실행 실패',PARTIAL_REFERENCE:'참고 결과 기록',BLOCKED:'차단 결과 기록'};
+ const stamp=at=>new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST';
+ for(const x of rows||[]){
+ const li=document.createElement('li');
+ li.textContent=stamp(x.started_at)+' · '+x.role+' · '+labels[x.state]+(x.ended_at===null?' · 실행 중 여부 미확인':' · 종료 '+stamp(x.ended_at)+' · '+(x.ended_at-x.started_at)+'초(초 단위)');
+ list.append(li);
+ }
+}
+function paintAttempts(rows){
+ const status=document.getElementById('qt-attempt-state'), list=document.getElementById('qt-attempt-list');
+ if(!status||!list)return;
+ list.replaceChildren();
+ status.textContent=rows===null?'실제 업무 활동 기록 미연결':rows.length?'최근 업무 시도 기록 '+rows.length+'건':'기록 없음';
+ const labels={PARTIAL_REFERENCE:'참고 분석',BLOCKED:'차단',MISSED_WINDOW:'업무시간 경과'};
+ for(const x of rows||[]){
+ const li=document.createElement('li');
+ li.textContent=new Date(x.checked_at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST · '+x.role+' · '+labels[x.state];
+ list.append(li);
+ }
+}
 async function refreshSopClock(){
  if(document.hidden||sopBusy)return;
  sopBusy=true;
  try{
  const r=await fetch('/workspace/sop-clock',{cache:'no-store',credentials:'same-origin'});
- if(r.status===401){document.getElementById('qt-sop-status').textContent='세션 만료 · 다시 로그인';return}
+ if(r.status===401){paintReceipt(null);paintAttempts(null);paintExecution(null);document.getElementById('qt-sop-status').textContent='세션 만료 · 다시 로그인';return}
  if(!r.ok)throw Error();
  const v=await r.json();
  document.getElementById('qt-sop-at').textContent=v.as_of;
  document.getElementById('qt-sop-current').textContent=v.current;
  document.getElementById('qt-sop-next').textContent=v.next;
  document.getElementById('qt-sop-status').textContent=v.execution_text;
- const scope=document.getElementById('qt-actual-scope'), report=document.getElementById('qt-actual-report');
- const p=v.local_status;
- if(scope)scope.textContent=p?'실제 보유종목 '+p.issuer_count+'개 · 참고 '+p.reference_cells+'/'+p.required_cells+'개 항목 · 금액 미연결':'실제 연구 상태 미확인';
- if(report)report.textContent=p?'분석 기록 '+(p.report_at?new Date(p.report_at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'없음')+' KST · 누적 참고 업무 시도 '+p.attempt_count+'건 · 정식 인수 0건':'실제 원장 미연결 또는 기록 지연';
- const labels={PARTIAL_REFERENCE:'참고 분석',BLOCKED:'차단',UNAVAILABLE:'미확인'};
- for(const r of ['HQ','CLI','STR','DATA','MACRO','FUND','TECH','CTR','PORT','RISK','IC','DEC','EXEC','PERF','AUD']){
- const el=document.getElementById('qt-role-'+r);if(el)el.textContent=p?(labels[p.roles[r]]||'미확인'):'미확인';
- }
- }catch{document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 마지막 표시 참고'}
+ paintReceipt(v.local_status);paintAttempts(v.attempts??null);paintExecution(v.execution??null);
+ }catch{paintReceipt(null);paintAttempts(null);paintExecution(null);document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 실제 기록 미확인'}
  finally{sopBusy=false}
 }
 refreshSopClock();
@@ -206,8 +261,10 @@ class Handler(legacy.Handler):
             return manual_office.post(self)
         return super().do_POST()
     def do_GET(self):
-        from daily_pull import PATH as PULL_PATH, canonical, envelope, mac, reply_message, MAX
-        if self.path==PULL_PATH:
+        from daily_pull import PATH as PULL_PATH, PATH_V2, canonical, envelope, envelope_v2, mac, reply_message, MAX, v2_enabled
+        if self.path in (PULL_PATH,PATH_V2):
+            version=2 if self.path==PATH_V2 else 1
+            if version==2 and not v2_enabled():return self.send(404,b"Not Found","text/plain")
             if self.server.stage_source:return self.send(503,b"STAGE_A_ROUTE_DISABLED","text/plain")
             if not self.preflight():
                 print("QT_DAILY_PULL_REJECT PREFLIGHT",flush=True)
@@ -217,7 +274,7 @@ class Handler(legacy.Handler):
                 v=self.headers.get_all(name) or []
                 return v[0] if len(v)==1 else ""
             stamp,nonce,sig=(single(k) for k in ("X-QT-Time","X-QT-Nonce","X-QT-Signature"))
-            result=verifier.check(stamp,nonce,sig) if verifier is not None else "NOT_CONFIGURED"
+            result=verifier.check(stamp,nonce,sig,version=version) if verifier is not None else "NOT_CONFIGURED"
             if result!="PASS":
                 print("QT_DAILY_PULL_REJECT",result,flush=True)
                 return self.send(403,b"Forbidden","text/plain")
@@ -231,10 +288,12 @@ class Handler(legacy.Handler):
                     refreshed=legacy.research_report()
                     if refreshed.get("price_reference") or refreshed.get("state")=="REPORT_READY":
                         report=refreshed
-                packet=envelope(report)
+                from daily_pull import legacy_archive_report
+                if version==1:report=legacy_archive_report(report)
+                packet=envelope(report) if version==1 else envelope_v2(report,datetime.now(timezone.utc))
                 # Preserve existing on-host client's top-level schema. The
                 # nested assessment is derived only after authenticated intake.
-                if packet["price_reference"]:
+                if version==1 and packet["price_reference"]:
                     from reference_assessment import assessment
                     a=assessment(report)
                     packet["price_reference"]={**packet["price_reference"],
@@ -244,7 +303,7 @@ class Handler(legacy.Handler):
                 self.send_response(200)
                 self.send_header("Content-Type","application/json")
                 self.send_header("Cache-Control","no-store, private")
-                self.send_header("X-QT-Response-Signature",mac(verifier.key,reply_message(stamp,nonce,raw)))
+                self.send_header("X-QT-Response-Signature",mac(verifier.key,reply_message(stamp,nonce,raw,version=version)))
                 self.send_header("Content-Length",str(len(raw)))
                 self.end_headers();self.wfile.write(raw)
                 print("QT_DAILY_PULL_SERVED",packet["status"],
@@ -282,14 +341,22 @@ class Handler(legacy.Handler):
                 now=datetime.now(timezone.utc)
                 v=sop_clock.project(now)
                 body={"as_of":v["as_of"],"current":sop_clock.line(v),"next":sop_clock.next_line(v),"actual_execution":v["actual_execution"],"execution_text":sop_clock.execution_line(self.server.duty_view(),now)}
-                body["local_status"]=None
-                if self.server.chart_lab and not self.server.stage_source:
-                    try:
-                        p=sop_status.fetch(self.server.chart_lab)
-                        body["local_status"]=p
-                        body["actual_execution"]="LOCAL_REFERENCE_RECEIPT"
-                        body["execution_text"]=sop_status.summary(p)
-                    except (ValueError,TypeError,KeyError,OSError):pass
+                v2_enabled=os.environ.get("QT_SOP_STATUS_V2_ENABLED")=="1"
+                activity=self.server.local_activity() if v2_enabled else None
+                p=activity["base"] if activity is not None else self.server.local_status()
+                if v2_enabled:
+                    body["attempts"]=activity["attempts"] if activity is not None else None
+                    body["execution"]=activity.get("execution") if activity is not None and os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1" else None
+                    body["quality"]=activity.get("quality") if activity is not None else None
+                    body["activity_transport"]="V2_AVAILABLE" if activity is not None else "V2_UNAVAILABLE_V1_FALLBACK" if p is not None else "V2_UNAVAILABLE"
+                    body["execution_projection"]="DISABLED" if os.environ.get("QT_SOP_EXECUTION_ENABLED")!="1" else "AVAILABLE" if body["execution"] is not None else "UNAVAILABLE"
+                body["local_status"]=p
+                if p is not None:
+                    body["actual_execution"]="LOCAL_REFERENCE_RECEIPT"
+                    body["execution_text"]=sop_status.summary(p)
+                if v2_enabled and activity is None:body["execution_text"]+=" · v2 상태 전달 실패"+(" · v1 참고 기록만 표시" if p is not None else "")
+                if activity is not None and any(activity.get("quality",{}).values()):
+                    q=activity["quality"];body["execution_text"]+=f" · 일부 기록 검증 실패: 시도 {q['attempts_rejected']}건, 실행 {q['execution_rejected']}건"+(" · 보고 요약 제외" if q["report_rejected"] else "")
                 return self.workspace_send(200,json.dumps(body,ensure_ascii=False),"application/json")
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
@@ -304,7 +371,11 @@ class Handler(legacy.Handler):
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
             if self.server.stage_source and path in PROTECTED:
                 t,h="공개 업무 원장",render_duty(self.server.duty_view(),"field" if path.startswith("/market") else "office")
-            else:t,h=fragment(path)
+            else:
+                now=int(datetime.now(timezone.utc).timestamp())
+                activity=self.server.local_activity() if path in ("/inbox","/reports") and os.environ.get("QT_SOP_REPORT_SUMMARY_ENABLED")=="1" else None
+                p=activity["base"] if activity is not None else self.server.local_status() if path in ops.PATHS or path in ("/inbox","/inbox/live","/reports","/records","/assets") else None
+                t,h=fragment(path,p,now,activity.get("report") if activity is not None else None)
             return self.workspace_send(200,json.dumps({"title":t,"html":h},ensure_ascii=False),"application/json")
         except (ValueError,KeyError):self.send(404,b"Not found","text/plain")
         except Exception:self.send(503,b"Preview unavailable","text/plain")
@@ -319,6 +390,16 @@ class Server(ThreadingHTTPServer):
         self.chart_lab=None
         if stage_source and (stage_receiver or manual_db or fx_db or projection_file):raise ValueError("STAGE_A_SOURCE_SCOPE")
         if stage_receiver and manual_db:raise ValueError('STAGE_A_PRIVATE_DATA_PROHIBITED')
+    def local_activity(self):
+        if not self.chart_lab or self.stage_source or os.environ.get("QT_SOP_STATUS_V2_ENABLED")!="1":return None
+        try:return sop_status.validate_v2(sop_status.fetch_v2(self.chart_lab),int(__import__("time").time()))
+        except (ValueError,TypeError,KeyError,OSError):return None
+    def local_status(self):
+        if not self.chart_lab or self.stage_source:return None
+        try:
+            p=sop_status.fetch(self.chart_lab)
+            return ops.receipt(p,int(__import__("time").time()))
+        except (ValueError,TypeError,KeyError,OSError):return None
     def duty_view(self):
         if self.stage_source:
             try:return self.stage_source.view(int(__import__("time").time()))

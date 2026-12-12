@@ -57,6 +57,27 @@ class Audit(unittest.TestCase):
         d=sqlite3.connect(dst)
         try:self.assertEqual(d.execute("SELECT count(*) FROM audits").fetchone()[0],1)
         finally:d.close()
+    def test_coverage_is_not_elapsed_acceptance(self):
+        v=self.audit(at(7,11))["coverage_evidence"]
+        self.assertEqual(v["observed_span_seconds"],0)
+        self.assertFalse(v["actual_elapsed_verified"])
+        self.assertFalse(v["independent_acceptance"])
+    def test_stage_chronology_and_future_period(self):
+        with self.db:
+            self.db.execute("UPDATE duty_handoffs SET at=? WHERE sop='UST_PAR' AND stage='ASSURE'",(at(7,11),))
+        self.assertIn("DEPENDENCY_VIOLATION",self.audit(at(7,11))["findings"])
+        # Even a valid payload digest cannot attest a future period.
+        end=at(7,11)+86400
+        p={"kind":"DAILY","period_start":end-86400,"period_end":end,"created_at":end,
+           "trade_authorized":False,"llm_calls":0,"expected_source_jobs":4,"all_completed":False}
+        with self.db:
+            self.db.execute("INSERT INTO duty_period_reports(kind,period_end,created,body,digest) VALUES(?,?,?,?,?)",("DAILY",end,end,a.canon(p),a.digest(p)))
+        self.assertIn("PERIOD_REPORT_INVALID",self.audit(at(7,11))["findings"])
+    def test_conflicting_same_time_audit(self):
+        p=self.audit(at(7,11));dst=Path(self.tmp.name)/"audit.sqlite"
+        a.save(dst,p)
+        with self.assertRaisesRegex(ValueError,"AUDIT_TIMESTAMP_CONFLICT"):
+            a.save(dst,{**p,"state":"EXCEPTION"})
     def test_no_activation_claim(self):
         with self.db:self.db.execute("DELETE FROM public_meta WHERE k='coverage_start'")
         self.assertIn("COVERAGE_UNVERIFIED",self.audit(at(7,11))["findings"])

@@ -42,6 +42,44 @@ class AuthUI(unittest.TestCase):
         self.assertEqual(obj["status"],"UNAVAILABLE")
         self.assertFalse(obj["order_authorized"])
         self.assertEqual(self.request(d.PATH,extra=h)[0],403)
+    def test_versioned_daily_export_is_opt_in_and_domain_bound(self):
+        import daily_pull as d
+        import time
+        from datetime import datetime,timezone,date,timedelta
+        from unittest.mock import patch
+        from price_packet import pack,pack_short,LABELS
+        from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED
+        at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
+        core=pack({k:{"state":"VALIDATION_BLOCKED"} for k in LABELS},at)
+        dates=[date(2026,12,4)-timedelta(days=i) for i in range(100)]
+        first=[x for x in dates if x.weekday()<5 and x not in ANNUAL_US_CLOSED][60].isoformat()
+        row={"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":first,"last":"2026-12-04",
+             "features":{"close":100.,"return20":.1,"return60":.2,"volatility20":.3,"drawdown60":-.1},
+             "long_blocker":"LONG_SESSION_COVERAGE"}
+        partial=pack_short({"MASSIVE_SPY":row},core)
+        report={"price_reference":core,"price_partial_reference":partial}
+        k="b"*64
+        self.server.daily_pull_verifier=d.Verifier(k)
+        def headers(nonce,version):
+            stamp=str(int(time.time()))
+            return {"X-QT-Time":stamp,"X-QT-Nonce":nonce,"X-QT-Signature":d.mac(d.key_bytes(k),d.request_message(stamp,nonce,version=version))}
+        h=headers("1"*32,2)
+        with patch.dict("os.environ",{"QT_DAILY_REFERENCE_V2_ENABLED":"0"}):
+            self.assertEqual(self.request(d.PATH_V2,extra=h)[0],404)
+        with patch.dict("os.environ",{"QT_DAILY_REFERENCE_V2_ENABLED":"1"}),patch("server.research_report",return_value=report),patch("ui_authenticated.datetime") as clock:
+            clock.now.return_value=at
+            self.assertEqual(self.request(d.PATH_V2,extra=headers("2"*32,1))[0],403)
+            status,meta,body=self.request(d.PATH_V2,extra=h)
+            self.assertEqual(status,200)
+            self.assertEqual(meta["X-QT-Response-Signature"],d.mac(d.key_bytes(k),d.reply_message(h["X-QT-Time"],h["X-QT-Nonce"],body.encode(),version=2)))
+            obj=d.validate_v2(json.loads(body),at)
+            self.assertEqual(obj["price_partial_reference"],partial)
+            self.assertFalse(obj["decision_authorized"])
+            self.assertEqual(self.request(d.PATH_V2,extra=h)[0],403)
+            status,_,body=self.request(d.PATH,extra=headers("3"*32,1))
+            self.assertEqual(status,200)
+            self.assertNotIn("price_partial_reference",json.loads(body))
+            self.assertEqual(json.loads(body)["schema"],d.V1_SCHEMA)
     def test_private_routes_stay_locked_without_storage(self):
         self.assertEqual(self.request("/chart-lab")[0],303)
         self.login()
@@ -160,4 +198,163 @@ class AuthUI(unittest.TestCase):
             self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
             self.assertIn("fixture-lab",self.request("/workspace?space=lab")[2])
             self.assertIn("REVIEW_REQUIRED",self.request("/workspace?space=lab")[2])
+    def test_organization_and_report_receipt(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from sop_status_transport import ROLES,SCHEMA
+        self.server.chart_lab=SimpleNamespace()
+        now=int(time.time())
+        p={"schema":SCHEMA,"generated_at":now,"report_at":now-86401,
+           "issuer_count":2,"reference_cells":4,"required_cells":99,"roles":{r:"BLOCKED" for r in ROLES},
+           "attempt_count":3,"accepted":0,"order_authorized":False}
+        p["roles"]["DATA"]="PARTIAL_REFERENCE"
+        def detail(path):return self.request("/workspace/detail?"+urlencode({"path":path}))
+        with patch("sop_status_transport.fetch",return_value=p) as fetch:
+            self.assertEqual(detail("/operations")[0],401)
+            fetch.assert_not_called()
+            self.login()
+            status,_,raw=detail("/operations")
+            self.assertEqual(status,200)
+            h=json.loads(raw)["html"]
+            for label in ("참고 분석 기록","차단 기록","이전 기록","현재 실행 여부는 미확인"):
+                self.assertIn(label,h)
+            for path in ("/operations/live/DATA","/reports","/inbox"):
+                status,_,raw=detail(path)
+                self.assertEqual(status,200)
+                self.assertIn("실제 업무 결과 수신 상태",json.loads(raw)["html"])
+            h=json.loads(detail("/operations/scenario")[2])["html"]
+            self.assertIn("훈련 예시",h)
+            self.assertNotIn("실제 업무 결과 수신 상태",h)
+        with patch("sop_status_transport.fetch",return_value=dict(p,generated_at=now-901,report_at=now-902)):
+            self.assertIn("실제 원장 미연결 또는 검증 실패",json.loads(detail("/operations")[2])["html"])
+        with patch("sop_status_transport.fetch",side_effect=OSError):
+            self.assertIn("실제 원장 미연결 또는 검증 실패",json.loads(detail("/reports")[2])["html"])
+
+    def test_activity_v2_auth_and_fallback(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import sop_status_transport as s
+        now=int(time.time())
+        p={"schema":s.SCHEMA,"generated_at":now,"report_at":now-1,
+           "issuer_count":2,"reference_cells":4,"required_cells":99,"roles":{r:"BLOCKED" for r in s.ROLES},
+           "attempt_count":3,"accepted":0,"order_authorized":False}
+        activity={"schema":s.SCHEMA_V2,"base":p,"attempts":[{"role":"DATA","state":"BLOCKED","checked_at":now-2}]}
+        self.server.chart_lab=SimpleNamespace()
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"1"}),patch("sop_status_transport.fetch_v2",return_value=activity) as fetch:
+            self.assertEqual(self.request("/workspace/sop-clock")[0],401)
+            fetch.assert_not_called()
+            self.login()
+            result=json.loads(self.request("/workspace/sop-clock")[2])
+            self.assertEqual(result["attempts"],activity["attempts"])
+            self.assertEqual(result["local_status"],p)
+            self.assertIn("실제 업무 활동 기록",self.request("/workspace?space=office")[2])
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"1"}),patch("sop_status_transport.fetch_v2",side_effect=OSError),patch("sop_status_transport.fetch",return_value=p):
+            result=json.loads(self.request("/workspace/sop-clock")[2])
+            self.assertIsNone(result["attempts"])
+            self.assertEqual(result["local_status"],p)
+            self.assertEqual(result["activity_transport"],"V2_UNAVAILABLE_V1_FALLBACK")
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"0"}),patch("sop_status_transport.fetch_v2") as fetch,patch("sop_status_transport.fetch",return_value=p):
+            body=json.loads(self.request("/workspace/sop-clock")[2])
+            self.assertEqual(set(body),{"as_of","current","next","actual_execution","execution_text","local_status"})
+            fetch.assert_not_called()
+
+    def test_activity_v2_signature_and_privacy(self):
+        import time
+        import sop_status_transport as s
+        now=int(time.time());rk=b"a"*32;sk=b"b"*32
+        p={"schema":s.SCHEMA,"generated_at":now,"report_at":None,"issuer_count":0,"reference_cells":0,"required_cells":0,
+           "roles":{r:"UNAVAILABLE" for r in s.ROLES},"attempt_count":1,"accepted":0,"order_authorized":False}
+        activity={"schema":s.SCHEMA_V2,"base":p,"attempts":[{"role":"DATA","state":"BLOCKED","checked_at":now-2}]}
+        guard=s.ReplayGuard(now-1)
+        obj=s.request_v2(now,rk);reply=s.respond_v2(obj,now,rk,sk,lambda:activity,replay_guard=guard)
+        self.assertEqual(s.verify_v2(obj,reply,now,sk),activity)
+        with self.assertRaises(ValueError):s.respond_v2(obj,now,rk,sk,lambda:activity,replay_guard=guard)
+        with self.assertRaises(ValueError):s.respond_v2(s.request(now,rk),now,rk,sk,lambda:activity,replay_guard=guard)
+        with self.assertRaises(ValueError):s.verify_v2(s.request_v2(now,rk),reply,now,sk)
+        for bad in (dict(activity["attempts"][0],account_id="private"),dict(activity["attempts"][0],state="RUNNING"),dict(activity["attempts"][0],checked_at=now+1)):
+            with self.assertRaises(ValueError):s.validate_v2(dict(activity,attempts=[bad]),now)
+
+    def test_report_summary_is_owner_only_and_separate_from_v1(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import sop_status_transport as s
+        now=int(datetime_for_report().timestamp())
+        p={"schema":s.SCHEMA,"generated_at":now,"report_at":now-1,"issuer_count":2,"reference_cells":4,"required_cells":99,
+           "roles":{r:"BLOCKED" for r in s.ROLES},"attempt_count":0,"accepted":0,"order_authorized":False}
+        missing={"codes":["CASH"],"other_count":1}
+        report={"report_at":now-1,"date":__import__("datetime").datetime.fromtimestamp(now-1,__import__("zoneinfo").ZoneInfo("Asia/Seoul")).date().isoformat(),"state":"REFERENCE_ONLY_BLOCKED_DECISION","broker_observation_at":now-2,
+                "market_archive_present":True,"blockers":missing,"departments":{r:{"state":"BLOCKED","missing":missing} for r in s.ROLES},"decision_authorized":False,"order_authorized":False}
+        activity={"schema":s.SCHEMA_V2,"base":p,"attempts":[],"report":report}
+        s.validate_v2(activity,now)
+        self.server.chart_lab=SimpleNamespace()
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"1","QT_SOP_REPORT_SUMMARY_ENABLED":"1"}),patch("sop_status_transport.fetch_v2",return_value=activity) as fetch:
+            self.assertEqual(self.request("/workspace/detail?path=%2Freports")[0],401)
+            fetch.assert_not_called()
+            self.login()
+            for path in ("/reports","/inbox"):
+                status,_,raw=self.request("/workspace/detail?"+urlencode({"path":path}))
+                self.assertEqual(status,200)
+                self.assertIn("실제 일일 업무보고",json.loads(raw)["html"])
+                self.assertIn("CASH",json.loads(raw)["html"])
+            # The polling endpoint deliberately never serializes report content.
+            self.assertNotIn("report",json.loads(self.request("/workspace/sop-clock")[2]))
+        for bad in (dict(report,positions=["private"]),dict(report,blockers={"codes":["PRIVATE_SYMBOL"],"other_count":0}),dict(report,order_authorized=True)):
+            with self.assertRaises(ValueError):s.validate_v2(dict(activity,report=bad),now)
+
+def datetime_for_report():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Asia/Seoul"))
+
+class ProjectionQualityTests(unittest.TestCase):
+    def test_quality_is_explicit_and_counts_are_bound(self):
+        import time
+        import sop_status_transport as s
+        now=int(time.time())
+        base={"schema":s.SCHEMA,"generated_at":now,"report_at":None,"issuer_count":0,"reference_cells":0,"required_cells":0,
+              "roles":{r:"UNAVAILABLE" for r in s.ROLES},"attempt_count":2,"accepted":0,"order_authorized":False}
+        body={"schema":s.SCHEMA_V2,"base":base,"attempts":[{"role":"DATA","state":"BLOCKED","checked_at":now}],
+              "quality":{"attempts_rejected":1,"execution_rejected":0,"report_rejected":False}}
+        self.assertEqual(s.validate_v2(body,now),body)
+        for bad in (dict(body["quality"],attempts_rejected=0),dict(body["quality"],execution_rejected=1),dict(body["quality"],report_rejected=True)):
+            with self.assertRaises(ValueError):s.validate_v2(dict(body,quality=bad),now)
+
+class ExecutionContractTests(unittest.TestCase):
+    def test_execution_intervals_fail_closed(self):
+        import time
+        import sop_status_transport as s
+        now=int(time.time())
+        base={"schema":s.SCHEMA,"generated_at":now,"report_at":None,"issuer_count":0,"reference_cells":0,"required_cells":0,
+           "roles":{r:"UNAVAILABLE" for r in s.ROLES},"attempt_count":0,"accepted":0,"order_authorized":False}
+        row={"role":"DATA","state":"START_ONLY","started_at":now-5,"ended_at":None}
+        body={"schema":s.SCHEMA_V2,"base":base,"attempts":[],"execution":[row]}
+        self.assertEqual(s.validate_v2(body,now),body)
+        for bad in (dict(row,state="RUNNING"),dict(row,ended_at=now),dict(row,work_order_id="private"),
+                    dict(row,state="BLOCKED",ended_at=now+1),dict(row,state="FAILED",ended_at=now-6)):
+            with self.assertRaises(ValueError):s.validate_v2(dict(body,execution=[bad]),now)
+        s.validate_v2(dict(body,execution=[dict(row,state="BLOCKED",ended_at=now-2)]),now)
+        stale=dict(row,started_at=now-901)
+        with self.assertRaises(ValueError):s.validate_v2(dict(body,execution=[stale]),now)
+        s.validate_v2(dict(body,execution=[dict(stale,state="END_UNCONFIRMED_STALE")]),now)
+        with self.assertRaises(ValueError):s.validate_v2(dict(body,execution=[dict(row,state="END_UNCONFIRMED_STALE")]),now)
+
+    def test_replay_guard_restart_capacity_concurrency_clock(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import sop_status_transport as s
+        guard=s.ReplayGuard(100,capacity=1)
+        def reserve():
+            try:guard.reserve("a",101,101);return True
+            except ValueError:return False
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(sum(pool.map(lambda _:reserve(),range(8))),1)
+        with self.assertRaises(ValueError):guard.reserve("b",101,101)
+        guard.reserve("b",161,161)
+        with self.assertRaises(ValueError):guard.reserve("c",160,160)
+        with self.assertRaises(ValueError):guard.reserve("c",222,222)
+        fresh=s.ReplayGuard(101)
+        with self.assertRaises(ValueError):fresh.reserve("a",101,102)
+        fresh.reserve("new",102,102)
+
 if __name__=="__main__":unittest.main()

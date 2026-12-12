@@ -29,6 +29,98 @@ class Tests(unittest.TestCase):
         self.assertFalse(r["trade_authority"])
         self.assertEqual(r["workflow"]["state"],"REVIEW_BLOCKED")
         self.assertFalse(r["workflow"]["approved"])
+    def test_short_price_signed_roundtrip(self):
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        from price_packet import pack,pack_short,validate as validate_core,LABELS
+        from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED
+        at=datetime(2026,12,7,10,30,tzinfo=timezone.utc)
+        core=pack({k:{"state":"VALIDATION_BLOCKED"} for k in LABELS},at)
+        days=[date(2026,12,4)-timedelta(days=i) for i in range(100)]
+        first=[d for d in days if d.weekday()<5 and d not in ANNUAL_US_CLOSED][60].isoformat()
+        short={"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":first,"last":"2026-12-04",
+            "features":{"close":100.0,"return20":.1,"return60":.2,"volatility20":.3,"drawdown60":-.1},
+            "long_blocker":"LONG_SESSION_COVERAGE"}
+        ext=pack_short({"MASSIVE_SPY":short},core)
+        self.work.price_reference=core;self.work.price_partial_reference=ext
+        # Pin only the packet validation clock. Real HMAC and loopback
+        # request/reply, existing lifecycle time and verification remain active.
+        with patch("price_packet.validate",side_effect=lambda p,now=None:validate_core(p,at)),patch.object(self.work,"refresh_price",return_value=False):
+            out=fetch(KEY,connection_factory=self.conn)
+            self.assertEqual(out["price_reference"],core)
+            self.assertEqual(out["price_partial_reference"],ext)
+            self.assertFalse(out["price_partial_reference"]["decision_authorized"])
+            self.work.price_partial_reference={**ext,"captured_at":"invalid"}
+            out=fetch(KEY,connection_factory=self.conn)
+            self.assertEqual(out["price_reference"],core)
+            self.assertNotIn("price_partial_reference",out)
+    def test_share_counts_signed_and_reconciled(self):
+        from copy import deepcopy
+        r=fixture()
+        sc={"basis":"DART_ANNUAL_SHARE_COUNTS_AS_REPORTED","filing_ref":r["filing_ref"],"period":r["period"],"available_at":r["publication_date_eod"],
+            "classes":{label:dict(zip(("cumulative_issued","cumulative_reduced","issued","treasury","outstanding"),counts)) for label,counts in (("COMMON",(110,10,100,5,95)),("PREFERRED",(30,10,20,2,18)),("TOTAL",(140,20,120,7,113)))},
+            "current_share_count_verified":False,"class_rights_verified":False,"eps_denominator_verified":False,"valuation_authorized":False}
+        r["share_count_reference"]=sc
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        self.assertEqual(fetch(KEY,connection_factory=self.conn)["share_count_reference"],sc)
+        for key,value in (("valuation_authorized",True),("period","2024-12-31")):
+            bad=deepcopy(r);bad["share_count_reference"][key]=value
+            with self.assertRaises(ValueError):validate(bad)
+        bad=deepcopy(r);bad["share_count_reference"]["classes"]["COMMON"]["outstanding"]=96
+        with self.assertRaises(ValueError):validate(bad)
+    def test_owner_attribution_signed_reference_only(self):
+        from copy import deepcopy
+        r=fixture()
+        o={"basis":"CFS_ANNUAL_PARENT_ATTRIBUTION_EXACT_KRW","metric_unit":"KRW",
+            "filing_ref":r["filing_ref"],"period":r["period"],"available_at":r["publication_date_eod"],
+            "metrics":{k:str(v*10**12) for k,v in {"equity":200,"parent_equity":190,"noncontrolling_equity":10,
+                "net_income":15,"parent_profit":16,"noncontrolling_profit":-1}.items()},
+            "share_class_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
+        r["owner_attribution_reference"]=o
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        out=fetch(KEY,connection_factory=self.conn)
+        self.assertEqual(out["owner_attribution_reference"],o)
+        for key,value in (("filing_ref","20260310002821"),("valuation_authorized",True),("metrics",{**o["metrics"],"parent_profit":"0"})):
+            bad=deepcopy(r);bad["owner_attribution_reference"][key]=value
+            with self.assertRaises(ValueError):validate(bad)
+    def test_optional_cash_flow_signed(self):
+        r=fixture()
+        cash={"basis":"CFS_ANNUAL_EXACT_CFO_PPE_ONLY","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"metrics":{"operating_cash_flow":"50.000","ppe_cash_purchase":"20.000"},"full_fcf_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
+        r["cash_flow_reference"]=cash
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        out=fetch(KEY,connection_factory=self.conn)
+        self.assertEqual(out["cash_flow_reference"],cash)
+        r["cash_flow_reference"]["filing_ref"]="20260310002821"
+        with self.assertRaisesRegex(ValueError,"CASH_FLOW_IDENTITY"):validate(r)
+        r["cash_flow_reference"]["filing_ref"]=r["filing_ref"]
+        r["cash_flow_reference"]["valuation_authorized"]=True
+        with self.assertRaisesRegex(ValueError,"CASH_FLOW_AUTHORITY"):validate(r)
+    def test_comparative_signed_and_point_in_time_blocked(self):
+        r=fixture()
+        c={"basis":"CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"prior_period":"2024-12-31","available_at":r["publication_date_eod"],"metrics":{"revenue":"125.000","operating_income":"10.000","net_income":"-5.000"},"historical_pit_verified":False,"industry_cycle_verified":False,"valuation_authorized":False}
+        r["comparative_reference"]=c
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        self.assertEqual(fetch(KEY,connection_factory=self.conn)["comparative_reference"],c)
+        c["available_at"]="2025-01-01T00:00:00+09:00"
+        with self.assertRaisesRegex(ValueError,"COMPARATIVE_IDENTITY"):validate(r)
+        c["available_at"]=r["publication_date_eod"];c["historical_pit_verified"]=True
+        with self.assertRaisesRegex(ValueError,"COMPARATIVE_AUTHORITY"):validate(r)
+    def test_inventory_reference_validation(self):
+        from research_link import validate_comparative
+        r=fixture()
+        c={"basis":"CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"prior_period":"2024-12-31","available_at":r["publication_date_eod"],"metrics":{"revenue":"125.000","operating_income":"10.000","net_income":"-5.000"},"historical_pit_verified":False,"industry_cycle_verified":False,"valuation_authorized":False,"inventory_metrics":{"current_year_end":"20.000","prior_year_end":"25.000"}}
+        r["comparative_reference"]=c
+        self.work.lifecycle=Lifecycle(launch=lambda target:target())
+        self.work.lifecycle.dispatch(lambda:r)
+        self.assertEqual(fetch(KEY,connection_factory=self.conn)["comparative_reference"],c)
+        c["inventory_metrics"]["current_year_end"]="301.000"
+        with self.assertRaisesRegex(ValueError,"INVENTORY_ASSETS"):validate(r)
+        c["inventory_metrics"]["current_year_end"]="-1.000"
+        with self.assertRaisesRegex(ValueError,"INVENTORY_NUMBER"):validate(r)
     def test_wrong_key(self):
         self.assertEqual(fetch("b"*64,connection_factory=self.conn)["state"],"WORKER_PENDING_OR_REJECTED")
     def test_unsigned(self):

@@ -19,6 +19,7 @@ SUITES = {
     "counter": "verification/counter-review",
     "office": "verification/private-office",
     "office-public": "verification/private-office",
+    "office-local": "verification/private-office",
     "worker": "verification/fundamental-case",
     "office-register": "verification/office-preview",
 }
@@ -61,7 +62,7 @@ def main():
     suite = sys.argv[1]
     directory = ROOT / SUITES[suite]
     sys.path.insert(0, str(ROOT))
-    if suite in ("office", "office-public", "worker"):
+    if suite in ("office", "office-public", "office-local", "worker"):
         for p in ("verification/private-office", "verification/operations-duty", "research/market_data_vault", "research/qt_mri"):
             sys.path.insert(0, str(ROOT / p))
     restrict_network()
@@ -71,6 +72,8 @@ def main():
         raise SystemExit(pytest.main(["-q", str(directory)]))
     if suite == "sec":
         tests = unittest.defaultTestLoader.discover(str(directory), pattern="test_sec_edgar.py")
+    elif suite == "office-local":
+        tests = unittest.defaultTestLoader.discover(str(directory), pattern="test_sop_local_cycle.py")
     elif suite == "office-public":
         # Explicit boundary: broker test remains in full office suite with pinned dependency.
         tests = unittest.TestSuite()

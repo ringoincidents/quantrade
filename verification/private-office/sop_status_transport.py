@@ -2,7 +2,7 @@
 Only fixed role states, counts and timestamps may leave the local host.
 Existing mTLS client identity is reused, HMAC keys domain-separated.
 """
-import hashlib,hmac,json,re,secrets,time,ssl
+import hashlib,hmac,json,re,secrets,time,ssl,threading
 from datetime import datetime,timezone
 from urllib.parse import urlsplit
 from urllib.request import Request,build_opener,ProxyHandler,HTTPSHandler,HTTPRedirectHandler
@@ -80,4 +80,123 @@ def selftest():
     except ValueError:pass
     else:raise AssertionError("reply binding")
     print("QT_SOP_STATUS_CONTRACT_PASS")
+
+SCHEMA_V2="QT-SOP-STATUS-v2"
+PATH_V2="/internal/v2/qt-sop-status"
+ATTEMPT_STATES={"PARTIAL_REFERENCE","BLOCKED","MISSED_WINDOW"}
+REPORT_CODES=frozenset("CASH_NAV_UNRECONCILED PENDING_ORDERS_UNVERIFIED VALUATION_AND_ALTERNATIVES_INCOMPLETE INDEPENDENT_RISK_IC_PENDING DAILY_MARKET_ARCHIVE_MISSING HOLDING_RESEARCH_INCOMPLETE CASH INVESTABLE_NAV COMMITTED_LIQUIDITY SOURCE_PARITY COMPLETE_MARKET_SCOPE CURRENT_VINTAGES SECTOR_FLOW CURRENT_FILINGS VALUATION_ASSUMPTIONS INTRADAY FULL_HISTORY CORPORATE_ACTION_PARITY CASH_NAV LOOKTHROUGH ALTERNATIVES COSTS FULL_EXPOSURE CORRELATION DRAWDOWN PENDING_ORDERS INDEPENDENT_OPINION CASH_FLOWS FILLS DIVIDENDS TAX BENCHMARK VALIDATED_STRATEGY UNIVERSE OBSERVED_SECTOR_PANEL_REQUIRED EXACT_CASE INDEPENDENT_CHALLENGE INDEPENDENT_RISK COUNTER_REVIEW CASE ACCEPTED_IC_DIRECTION EXACT_PLAN_RISK ACTUAL_ORDER_STATUS FOUNDER_MANUAL_EXECUTION INDEPENDENT_AUDIT RECOVERY_TEST RECEIVER_ACCEPTANCE FULL_SOP_ACTIVATION".split())
+def validate_report(report,base):
+    require(isinstance(report,dict) and set(report)=={"report_at","date","state","broker_observation_at","market_archive_present","blockers","departments","decision_authorized","order_authorized"})
+    require(base["report_at"] is not None and report["report_at"]==base["report_at"] and report["state"]=="REFERENCE_ONLY_BLOCKED_DECISION")
+    require(report["decision_authorized"] is False and report["order_authorized"] is False)
+    require(isinstance(report["date"],str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",report["date"]))
+    from zoneinfo import ZoneInfo
+    require(datetime.fromtimestamp(report["report_at"],ZoneInfo("Asia/Seoul")).date().isoformat()==report["date"])
+    at=report["broker_observation_at"]
+    require(counter(at,2**40) and at<=report["report_at"] and datetime.fromtimestamp(at,ZoneInfo("Asia/Seoul")).date().isoformat()==report["date"])
+    require(type(report["market_archive_present"]) is bool)
+    def blockers(x):
+        require(isinstance(x,dict) and set(x)=={"codes","other_count"})
+        require(isinstance(x["codes"],list) and all(isinstance(k,str) and k in REPORT_CODES for k in x["codes"]) and x["codes"]==sorted(set(x["codes"])))
+        require(counter(x["other_count"],100000))
+    blockers(report["blockers"])
+    require(isinstance(report["departments"],dict) and set(report["departments"])==set(ROLES))
+    for role,row in report["departments"].items():
+        require(isinstance(row,dict) and set(row)=={"state","missing"} and row["state"]==base["roles"][role] and row["state"] in {"PARTIAL_REFERENCE","BLOCKED"})
+        blockers(row["missing"])
+    return report
+# The existing local oneshot is capped at 60 seconds; allow a conservative
+# 15-minute observation interval before marking missing terminal evidence stale.
+# This is NOT a lease expiry, terminal event, or liveness assertion.
+UNRESOLVED_AFTER=900
+EXECUTION_STATES={"START_ONLY","END_UNCONFIRMED_STALE","FAILED","PARTIAL_REFERENCE","BLOCKED"}
+def validate_execution(rows,base):
+    require(isinstance(rows,list) and len(rows)<=10)
+    previous=base["generated_at"]
+    for x in rows:
+        require(isinstance(x,dict) and set(x)=={"role","state","started_at","ended_at"} and x["role"] in ROLES and x["state"] in EXECUTION_STATES)
+        require(counter(x["started_at"],2**40) and x["started_at"]<=previous)
+        previous=x["started_at"]
+        if x["state"] in ("START_ONLY","END_UNCONFIRMED_STALE"):
+            require(x["ended_at"] is None)
+            require((base["generated_at"]-x["started_at"]>UNRESOLVED_AFTER)==(x["state"]=="END_UNCONFIRMED_STALE"))
+        else:require(counter(x["ended_at"],2**40) and x["started_at"]<=x["ended_at"]<=base["generated_at"])
+    return rows
+def validate_v2(body,now):
+    require(isinstance(body,dict) and {"schema","base","attempts"}<=set(body)<={"schema","base","attempts","report","execution","quality"} and body["schema"]==SCHEMA_V2)
+    base=validate(body["base"],now)
+    rows=body["attempts"]
+    require(isinstance(rows,list) and len(rows)<=20 and len(rows)<=base["attempt_count"])
+    previous=base["generated_at"]
+    for x in rows:
+        require(isinstance(x,dict) and set(x)=={"role","state","checked_at"} and x["role"] in ROLES and x["state"] in ATTEMPT_STATES)
+        require(counter(x["checked_at"],2**40) and 0<=x["checked_at"]<=previous)
+        previous=x["checked_at"]
+    if "report" in body and body["report"] is not None:validate_report(body["report"],base)
+    if "execution" in body:validate_execution(body["execution"],base)
+    if "quality" in body:
+        q=body["quality"]
+        require(isinstance(q,dict) and set(q)=={"attempts_rejected","execution_rejected","report_rejected"})
+        require(counter(q["attempts_rejected"],20) and len(rows)+q["attempts_rejected"]==min(base["attempt_count"],20))
+        require(counter(q["execution_rejected"],10) and len(body.get("execution",[]))+q["execution_rejected"]<=10)
+        require("execution" in body or q["execution_rejected"]==0)
+        require(type(q["report_rejected"]) is bool and (not q["report_rejected"] or "report" in body and body["report"] is None))
+    require(len(canon(body))<=MAX-512)
+    return body
+def key_v2(k,direction):return hmac.new(k,b"qt-sop-status-v2:"+direction,hashlib.sha256).digest()
+def request_v2(now,k):
+    return sign({"schema":SCHEMA_V2,"nonce":secrets.token_hex(16),"issued_at":now},key_v2(k,b"request"))
+class ReplayGuard:
+    """Single backend process, bounded authenticated nonce admission.
+
+    Requests issued in or before the startup second are rejected, including
+    prior-process requests, assuming a trusted nondecreasing host clock.
+    Observed rollback latches closed until operator restart/review. Multiple
+    processes/replicas or untrusted clocks require a different durable design.
+    Reserve before loading, including failures. No eviction of live nonces.
+    """
+    def __init__(self,started_at,capacity=4096):
+        require(counter(started_at,2**40) and type(capacity) is int and 1<=capacity<=4096)
+        self.started_at=started_at
+        self.last_now=started_at
+        self.capacity=capacity
+        self.seen={}
+        self.lock=threading.Lock()
+        self.closed=False
+    def reserve(self,nonce,issued_at,now):
+        with self.lock:
+            if now<self.last_now:self.closed=True
+            require(not self.closed)
+            self.last_now=now
+            require(self.started_at<issued_at<=now<issued_at+TTL)
+            self.seen={n:t for n,t in self.seen.items() if t>now}
+            require(nonce not in self.seen and len(self.seen)<self.capacity)
+            self.seen[nonce]=issued_at+TTL
+
+def respond_v2(obj,now,rk,sk,loader,*,replay_guard):
+    v=check(obj,key_v2(rk,b"request"))
+    require(set(v)=={"schema","nonce","issued_at"} and v["schema"]==SCHEMA_V2 and isinstance(v["nonce"],str) and re.fullmatch(r"[a-f0-9]{32}",v["nonce"]))
+    require(type(v["issued_at"]) is int and 0<=now-v["issued_at"]<TTL)
+    require(isinstance(replay_guard,ReplayGuard))
+    replay_guard.reserve(v["nonce"],v["issued_at"],now)
+    b=validate_v2(loader(),now)
+    return sign({"schema":SCHEMA_V2,"nonce":v["nonce"],"request_sha":hashlib.sha256(canon(obj)).hexdigest(),"checked_at":now,"body":b},key_v2(sk,b"response"))
+def verify_v2(obj,reply,now,sk):
+    v=check(reply,key_v2(sk,b"response"))
+    require(set(v)=={"schema","nonce","request_sha","checked_at","body"} and v["schema"]==SCHEMA_V2 and v["nonce"]==obj["nonce"] and v["request_sha"]==hashlib.sha256(canon(obj)).hexdigest())
+    require(type(v["checked_at"]) is int and obj["issued_at"]<=v["checked_at"]<=now<obj["issued_at"]+TTL)
+    return validate_v2(v["body"],now)
+def fetch_v2(lab):
+    u=urlsplit(lab.url)
+    require(u.scheme=="https" and u.hostname and u.port and not(u.username or u.password or u.query or u.fragment) and u.path=="/internal/v1/qt-chart-lab")
+    require(lab.ctx.check_hostname and lab.ctx.verify_mode==ssl.CERT_REQUIRED)
+    obj=request_v2(int(time.time()),lab.rk)
+    url=u._replace(path=PATH_V2).geturl()
+    with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=lab.ctx)).open(Request(url,data=canon(obj),headers={"Content-Type":"application/json"},method="POST"),timeout=5) as r:
+        require(r.status==200 and r.geturl()==url)
+        raw=r.read(MAX+1)
+    require(len(raw)<=MAX)
+    v=json.loads(raw);require(canon(v)==raw)
+    return verify_v2(obj,v,int(time.time()),lab.sk)
 if __name__=="__main__":selftest()
+

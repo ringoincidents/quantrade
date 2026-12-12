@@ -3,6 +3,7 @@ Source: https://openapi.tossinvest.com/openapi-docs/latest/openapi.json
 Does not submit, modify or cancel orders. Not cash/settlement reconciliation.
 """
 from datetime import datetime,timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 import hashlib,re
 from portfolio_projection import number,require
@@ -30,7 +31,7 @@ def parse_page(body,group,now):
         e=r["execution"];require(isinstance(e,dict),"EXECUTION_SCHEMA")
         q=nullable(r.get("quantity"));filled=nullable(e.get("filledQuantity"))
         require(filled is not None,"FILLED_QUANTITY_MISSING")
-        if q is not None:require(number(filled)<=number(q),"FILLED_QUANTITY")
+        if q is not None:require(Decimal(filled)<=Decimal(q),"FILLED_QUANTITY")
         f=e.get("filledAt")
         if f is not None:
             ft=datetime.fromisoformat(f)

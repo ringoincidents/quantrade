@@ -50,6 +50,8 @@ def expected(start,end):
         day+=timedelta(days=1)
 def audit(db,now):
     counts=Counter(); samples=[]; checked=Counter(); delivery=[]
+    coverage={"declared_start":None,"last_tick":None,"audit_activation":None,"observed_span_seconds":None,
+              "actual_elapsed_verified":False,"independent_acceptance":False}
     def finding(code,sop=None,due=None):
         counts[code]+=1
         if len(samples)<SAMPLE_LIMIT:
@@ -62,6 +64,7 @@ def audit(db,now):
                 "finding_count":sum(counts.values()),"findings":dict(sorted(counts.items())),
                 "samples":samples,"checked":dict(checked),"scope_days":30,
                 "audit_execution":"COMPLETED","hq_delivery_unconfirmed":delivery,
+                "coverage_evidence":coverage,
                 "source_independently_verified":False,"execution_authorized":False,
                 "llm_calls":0,"trade_authorized":False}
     required={"public_meta","public_jobs","public_reports","duty_handoffs","duty_reviews","duty_period_reports"}
@@ -74,6 +77,8 @@ def audit(db,now):
     last=meta.get("last_tick");start=meta.get("coverage_start");activation=meta.get("audit_activation")
     if any(type(x) is not int for x in (last,start,activation)) or not 0<=start<=activation<=last<=now:
         finding("COVERAGE_UNVERIFIED");return finish()
+    coverage.update(declared_start=start,last_tick=last,audit_activation=activation,
+                    observed_span_seconds=last-activation)
     if now-last>HEARTBEAT_LIMIT:finding("SCHEDULER_STALE")
     if "history_gap" in meta:finding("HISTORY_GAP")
     lower=max(start,now-LOOKBACK)
@@ -128,11 +133,12 @@ def audit(db,now):
         for stage in ("ASSURE","COMPARE"):
             if stage in decoded and decoded[stage].get("input_digest")!=r["digest"]:
                 finding("SOURCE_STAGE_LINK_INVALID",sop,due)
-        if "COMPARE" in decoded and "ASSURE" not in decoded:finding("DEPENDENCY_VIOLATION",sop,due)
+        if "COMPARE" in decoded and ("ASSURE" not in decoded or stages["COMPARE"]["at"]<stages["ASSURE"]["at"]):finding("DEPENDENCY_VIOLATION",sop,due)
         if "HANDOFF" in decoded:
             p=decoded["HANDOFF"]
             if ("COMPARE" not in decoded or p.get("comparison_digest")!=stages["COMPARE"]["digest"]
                 or p.get("trade_authorized") is not False or p.get("llm_calls")!=0
+                or ("COMPARE" in stages and stages["HANDOFF"]["at"]<stages["COMPARE"]["at"])
                 or state!="COLLECTED"):finding("HANDOFF_LINK_INVALID",sop,due)
         if state!="COLLECTED" and decoded:finding("COMPLETION_WITHOUT_SOURCE",sop,due)
     orphan=db.execute("""SELECT count(*) FROM duty_handoffs h LEFT JOIN public_jobs j
@@ -156,6 +162,7 @@ def audit(db,now):
             p=verified(r["body"],r["digest"])
             if p["kind"]!=r["kind"] or p["period_end"]!=r["period_end"] or p["created_at"]!=r["created"] or p["trade_authorized"] is not False or p["llm_calls"]!=0:
                 raise ValueError("PERIOD_CONTRACT")
+            if not all(type(p[k]) is int for k in ("period_start","period_end","created_at")) or not 0<=p["period_start"]<p["period_end"]<=p["created_at"]<=now:raise ValueError("PERIOD_TIME")
             if p["expected_source_jobs"]!=(p["period_end"]-p["period_start"])//86400*4:raise ValueError("EXPECTED")
             if p["all_completed"] and (not p["coverage_complete"] or p["source_states"].get("COLLECTED",0)!=p["expected_source_jobs"] or p["handoff_states"].get("COMPLETED",0)!=p["expected_source_jobs"]):
                 raise ValueError("FALSE_COMPLETION")
@@ -190,7 +197,13 @@ def save(path,result):
     db=sqlite3.connect(path,timeout=5)
     try:
         db.execute("CREATE TABLE IF NOT EXISTS audits(at INTEGER PRIMARY KEY,body TEXT NOT NULL,digest TEXT NOT NULL)")
-        with db:db.execute("INSERT OR IGNORE INTO audits VALUES(?,?,?)",(result["checked_at"],canon(result),digest(result)))
+        body,sha=canon(result),digest(result)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            prior=db.execute("SELECT body,digest FROM audits WHERE at=?",(result["checked_at"],)).fetchone()
+            if prior is not None:
+                if tuple(prior)!=(body,sha):raise ValueError("AUDIT_TIMESTAMP_CONFLICT")
+            else:db.execute("INSERT INTO audits VALUES(?,?,?)",(result["checked_at"],body,sha))
     finally:db.close()
 def main():
     p=argparse.ArgumentParser();p.add_argument("--source-db",required=True);p.add_argument("--audit-db",required=True)

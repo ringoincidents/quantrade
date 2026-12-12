@@ -13,18 +13,70 @@ def read_private(p,key):
     x=json.loads(a.private_file(p).read_bytes())
     require(set(x)=={"sha256",key} and hashlib.sha256(a.canon(x[key])).hexdigest()==x["sha256"])
     return x
-def public_today(day):
-    records=[]
-    for p in PUBLIC.glob("*.json"):
-        st=p.lstat()
+def public_root():
+    from daily_pull import archive_root,v2_enabled
+    return archive_root(PUBLIC,2 if v2_enabled() else 1)
+
+def read_public_reference(path,version):
+    from daily_pull import V1_SCHEMA,V2_SCHEMA,validate_v2,canonical
+    # Bind metadata and bytes to the same open descriptor; never follow symlinks.
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
+        st=os.fstat(f.fileno())
         require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077 and st.st_size<=32768)
-        raw=p.read_bytes()
-        require(hashlib.sha256(raw).hexdigest()==p.stem)
-        if datetime.fromtimestamp(st.st_mtime,a.KST).date().isoformat()!=day:continue
-        x=json.loads(raw)
-        require(x["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and x["decision_authorized"] is False and x["order_authorized"] is False)
-        records.append((st.st_mtime_ns,p.stem,x))
+        raw=f.read(32769)
+        after=os.fstat(f.fileno())
+        require(len(raw)==st.st_size and after.st_mtime_ns==st.st_mtime_ns and after.st_size==st.st_size)
+    require(hashlib.sha256(raw).hexdigest()==path.stem)
+    x=json.loads(raw)
+    require(x["schema"]==(V2_SCHEMA if version==2 else V1_SCHEMA) and x["decision_authorized"] is False and x["order_authorized"] is False)
+    if version==2:
+        require(canonical(x)==raw)
+        validate_v2(x,datetime.fromtimestamp(st.st_mtime,timezone.utc))
+    return st.st_mtime_ns,path.stem,x
+
+def checked_public_root(root):
+    st=root.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077)
+
+def public_today(day):
+    from daily_pull import v2_enabled
+    version=2 if v2_enabled() else 1
+    root=public_root()
+    if version==2:
+        from daily_pull import check_v2_archive
+        check_v2_archive(root)
+    records=[]
+    for p in root.glob("*.json"):
+        item=read_public_reference(p,version)
+        if datetime.fromtimestamp(item[0]/1e9,a.KST).date().isoformat()==day:records.append(item)
     return max(records,key=lambda x:x[0]) if records else None
+
+def historical_public_reference(sha,day,as_of):
+    """Exact previously recorded digest only, never a current-data fallback.
+    Retain historical receipt access across flags without selecting new data
+    from an inactive root. A pre-v2 executable still cannot read v2 receipts.
+    """
+    import re
+    from daily_pull import archive_root
+    require(isinstance(sha,str) and re.fullmatch("[a-f0-9]{64}",sha))
+    require(as_of.utcoffset() is not None)
+    require(datetime.fromisoformat(day).date().isoformat()==day)
+    matches=[]
+    for version in (1,2):
+        root=archive_root(PUBLIC,version)
+        try:checked_public_root(root)
+        except FileNotFoundError:continue
+        p=root/(sha+".json")
+        try:p.lstat()
+        except FileNotFoundError:continue
+        # Any invalid exact match blocks instead of falling through.
+        item=read_public_reference(p,version)
+        t=datetime.fromtimestamp(item[0]/1e9,timezone.utc)
+        require(t<=as_of and t.astimezone(a.KST).date().isoformat()==day)
+        matches.append(item)
+    require(len(matches)==1)
+    return matches[0]
+
 def market_assessment(market,*,held_issuers=None):
     """Run the existing departmental analysis on the actual signed archive.
     The transfer envelope carries fundamental and price inputs, not an
@@ -34,7 +86,9 @@ def market_assessment(market,*,held_issuers=None):
     from price_packet import validate
     if market is None:return assessment({},held_issuers=held_issuers)
     obj=market[2]
-    require(obj["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1")
+    from daily_pull import V1_SCHEMA,V2_SCHEMA,validate_v2
+    require(obj["schema"] in (V1_SCHEMA,V2_SCHEMA))
+    if obj["schema"]==V2_SCHEMA:validate_v2(obj,datetime.fromtimestamp(market[0]/1e9,timezone.utc))
     require(obj["decision_authorized"] is False and obj["order_authorized"] is False)
     raw=obj.get("price_reference")
     if raw:
@@ -44,6 +98,7 @@ def market_assessment(market,*,held_issuers=None):
     fundamental=obj.get("fundamental")
     report={**fundamental,"state":"REPORT_READY"} if fundamental else {}
     report["price_reference"]=raw
+    if obj["schema"]==V2_SCHEMA:report["price_partial_reference"]=obj["price_partial_reference"]
     return assessment(report,held_issuers=held_issuers)
 
 def review(day,broker,portfolio,market,policy):
@@ -70,7 +125,7 @@ def review(day,broker,portfolio,market,policy):
     if any(x["research_state"]!="REFERENCE_ONLY" for x in positions):blockers.append("HOLDING_RESEARCH_INCOMPLETE")
     from local_department_review import build
     departmental_outputs=build(s,r,research,positions,facts,{k:v["state"] for k,v in rows.items()})
-    return {"schema":"QT-LOCAL-DAILY-WORK-v1","date":day,"broker_sha256":broker["sha256"],
+    report={"schema":"QT-LOCAL-DAILY-WORK-v1","date":day,"broker_sha256":broker["sha256"],
        "market_sha256":market[1] if market else None,"positions":positions,
        "market_source_states":{k:v["state"] for k,v in rows.items()},
        "market_facts":{k:v for k,v in facts.items() if k.startswith("MARKET:") or k in held},
@@ -79,6 +134,11 @@ def review(day,broker,portfolio,market,policy):
        "department_preflight":research["departments"],"departmental_outputs":departmental_outputs,
        "portfolio_concentration":r["top3_securities_weight_fraction"],"policy_target_bps":policy["allocation_bps"],
        "state":"REFERENCE_ONLY_BLOCKED_DECISION","blockers":blockers,"decision_authorized":False,"order_authorized":False}
+    from reference_case_chain import build as build_cases,verify as verify_cases
+    report["reference_case_chain"]=build_cases(report,facts)
+    verify_cases(report["reference_case_chain"])
+    return report
+
 def read_extensions(day,broker,*,as_of=None):
     """Load only verified local extension archives bound to the same snapshot.
     No order identifiers or values leave the encrypted local archive.
@@ -95,6 +155,8 @@ def read_extensions(day,broker,*,as_of=None):
         at=datetime.fromisoformat(p["observed_at"])
         started=datetime.fromisoformat(broker["observation"]["finished_at"])
         require(at.utcoffset() is not None and started<=at<=as_of and at.astimezone(a.KST).date().isoformat()==day)
+        # Both packets are collected after observed_at and become available on disk.
+        require(datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) <= as_of)
         if key=="candles":
             from held_candles import features
             universe={(h["currency"],h["symbol"]) for acc in broker["observation"]["accounts"] for h in acc["holdings"] if Decimal(h["quantity"])>0}
@@ -115,8 +177,8 @@ def extend_departments(report,extensions):
         tech["facts"]["held_chart_reference"]=c
         tech["facts"]["held_symbols_with_bars"]=observed
         if observed:tech["state"]="PARTIAL_REFERENCE"
-        # Distinguish observed chart references from accepted chart coverage.
-        # Existing canonical coverage cells are not promoted by this adapter.
+        from reference_case_chain import reconcile_held_coverage
+        reconcile_held_coverage(report,c)
     if "orders" in extensions:
         p=extensions["orders"]["reference"];ex=departments["EXEC"]
         ex["facts"]={"ordinary_open_query_complete":p["ordinary_open_scope_complete"],
@@ -128,6 +190,8 @@ def extend_departments(report,extensions):
         departments["PERF"]["facts"]["closed_order_reference"]={"window_complete":p["closed_window_complete"],
           "basis":p["closed_window_basis"],"realized_pnl":None}
     report["read_extensions"]=extensions
+    from reference_case_chain import refresh_held_cases
+    refresh_held_cases(report)
     return report
 
 def attach_sop_readback(organization,archive,now):
@@ -153,14 +217,7 @@ def attach_sop_readback(organization,archive,now):
     a.verify(bp)
     require(read_private(bp,"observation")["sha256"]==r["broker_sha256"])
     if r["market_sha256"] is not None:
-        import re
-        require(isinstance(r["market_sha256"],str) and re.fullmatch("[a-f0-9]{64}",r["market_sha256"]))
-        mp=PUBLIC/(r["market_sha256"]+".json")
-        require(mp.is_file() and not mp.is_symlink() and mp.stat().st_uid==0 and not mp.stat().st_mode&0o077 and mp.stat().st_size<=32768)
-        raw=mp.read_bytes()
-        require(hashlib.sha256(raw).hexdigest()==r["market_sha256"])
-        market=json.loads(raw)
-        require(market["schema"]=="QT-DAILY-REFERENCE-TRANSFER-v1" and market["decision_authorized"] is False and market["order_authorized"] is False)
+        historical_public_reference(r["market_sha256"],day.isoformat(),observed)
     occurrence=next(x for x in sop.period_plan(day) if x["sop"]=="EVENING")
     require(observed>=datetime.fromisoformat(occurrence["window_start"]))
     wid=organization.stage_sop_reference(occurrence)
@@ -169,23 +226,50 @@ def attach_sop_readback(organization,archive,now):
         "market_sha256":r["market_sha256"],"observed_at":observed.isoformat(),"state":r["state"]})
     return {"work_order_id":wid,"artifact_id":aid,"handoff_accepted":False,"order_authorized":False}
 
+def attach_quantity_review(report, previous, broker, *, as_of):
+    from local_department_review import compare_observed_securities
+    from ordinary_quantity_review import quantity_review
+    current = broker["observation"]
+    require(datetime.fromisoformat(current["finished_at"]) <= as_of)
+    movement = None
+    opening = None
+    if previous is not None:
+        opening = previous["observation"]
+        movement = compare_observed_securities(opening, current)
+        movement["previous_broker_sha256"] = previous["sha256"]
+    report["inventory_movement"] = movement
+    orders = report["read_extensions"].get("orders")
+    packet = orders["reference"] if orders else None
+    if packet is not None:
+        require(packet["broker_sha256"] == broker["sha256"])
+    result = quantity_review(opening, current, movement, packet, as_of)
+    result.update(previous_broker_sha256=previous["sha256"] if previous else None,
+                  current_broker_sha256=broker["sha256"], orders_sha256=orders["sha256"] if orders else None)
+    departments = report["departmental_outputs"]
+    departments["EXEC"]["facts"]["quantity_comparison"] = result
+    summary = {k:result[k] for k in ("state","reason","currencies","cash_reconciled","nav_reconciled",
+                                     "realized_pnl","total_return","account_scope_reconciled")}
+    for role in ("PERF", "RISK"):
+        departments[role]["facts"]["quantity_comparison"] = summary.copy()
+
+
 def main():
     os.umask(0o077);a.check()
     day=datetime.now(a.KST).date().isoformat()
     bp=a.ROOT/(day+".json");a.verify(bp)
     b=read_private(bp,"observation");p=read_private(a.ROOT/("portfolio-"+day+".json"),"report")
     m=public_today(day);r=review(day,b,p["report"],m,load())
-    r=extend_departments(r,read_extensions(day,b))
+    as_of=datetime.now(timezone.utc)
+    r=extend_departments(r,read_extensions(day,b,as_of=as_of))
     # Compare only the immediately preceding available actual observation.
     # This is inventory movement, never reconciled flow-adjusted performance.
     prior=sorted(x for x in a.ROOT.glob("????-??-??.json") if x.stem<day)
+    previous=None
     if prior:
-        from local_department_review import compare_observed_securities
         a.verify(prior[-1])
+        require(datetime.fromtimestamp(prior[-1].stat().st_mtime, timezone.utc) <= as_of)
         previous=read_private(prior[-1],"observation")
-        r["inventory_movement"]=compare_observed_securities(previous["observation"],b["observation"])
-        r["inventory_movement"]["previous_broker_sha256"]=previous["sha256"]
-    else:r["inventory_movement"]=None
+    attach_quantity_review(r,previous,b,as_of=as_of)
     raw=a.canon(r);envelope=a.canon({"sha256":hashlib.sha256(raw).hexdigest(),"review":r})
     dst=a.ROOT/("daily-work-"+day+"-"+hashlib.sha256(raw).hexdigest()+".json")
     if not dst.exists():a.atomic(dst,envelope)
