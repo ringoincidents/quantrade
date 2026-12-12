@@ -60,21 +60,25 @@ def legacy_archive_report(report):
         for k,r in price["rows"].items()}
     return {**report,"price_reference":{**price,"rows":rows}}
 
-def envelope(report):
+def _envelope(report,*,extensions=False):
     # Strict allowlist; never forward account data, arbitrary prose or workflow contents.
     fund=None
     if report.get("state")=="REPORT_READY":
         fund={k:report[k] for k in ("asset_id","period","metric_unit","filing_ref","publication_date_eod","observed_at","metrics","ratios","independent_review","accounting_identity_check")}
-    if fund is not None and "cash_flow_reference" in report:
+    if extensions and fund is not None and "cash_flow_reference" in report:
         from research_link import validate_cash_flow
         fund["cash_flow_reference"]=validate_cash_flow(report["cash_flow_reference"],fund["filing_ref"],fund["period"])
-    if fund is not None and "comparative_reference" in report:
+    if extensions and fund is not None and "comparative_reference" in report:
         from research_link import validate_comparative
         fund["comparative_reference"]=validate_comparative(report["comparative_reference"],fund["filing_ref"],fund["period"],fund["publication_date_eod"],current_assets=fund["metrics"]["assets"])
     price=report.get("price_reference")
     return {"schema":"QT-DAILY-REFERENCE-TRANSFER-v1","status":"PARTIAL" if fund or price else "UNAVAILABLE",
         "fundamental":fund,"price_reference":price,"decision_authorized":False,"order_authorized":False,
         "independent_review_verified":False}
+def envelope(report):
+    """Frozen v1 nested field allowlist; extensions require v2."""
+    return _envelope(report)
+
 def validate_v2(p,now):
     from price_packet import validate,validate_short
     fields={"schema","status","fundamental","price_reference","price_partial_reference","decision_authorized","order_authorized","independent_review_verified"}
@@ -85,7 +89,7 @@ def validate_v2(p,now):
     if fund is not None:
         from research_link import validate as validate_fund
         clean=validate_fund({**fund,"state":"REPORT_READY","valuation_authority":False,"portfolio_authority":False,"trade_authority":False},clock=now.timestamp)
-        expected=envelope(clean)["fundamental"]
+        expected=_envelope(clean,extensions=True)["fundamental"]
         if "owner_attribution_reference" in clean:expected["owner_attribution_reference"]=clean["owner_attribution_reference"]
         if "share_count_reference" in clean:expected["share_count_reference"]=clean["share_count_reference"]
         if expected!=fund:raise ValueError("V2_FUNDAMENTAL")
@@ -97,7 +101,7 @@ def validate_v2(p,now):
     return p
 
 def envelope_v2(report,now):
-    p={**envelope(report),"schema":V2_SCHEMA,"price_partial_reference":report.get("price_partial_reference")}
+    p={**_envelope(report,extensions=True),"schema":V2_SCHEMA,"price_partial_reference":report.get("price_partial_reference")}
     if p["fundamental"] is not None and "owner_attribution_reference" in report:
         from research_link import validate_owner_attribution
         f=p["fundamental"]

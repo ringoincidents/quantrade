@@ -77,6 +77,22 @@ class DailyReferenceV2ClientTests(unittest.TestCase):
         self.assertIsNone(shares["common_eps"])
         self.assertIsNone(shares["common_book_value_per_share"])
         self.assertFalse(result["order_authorized"])
+    def test_v1_nested_extensions_not_forwarded_v2_retained(self):
+        r={"state":"REPORT_READY","asset_id":"KRX:005930","period":"2025-12-31","metric_unit":"KRW_TRILLION",
+            "independent_review":"PENDING","accounting_identity_check":"PASS_WITHIN_1000_KRW",
+            "valuation_authority":False,"portfolio_authority":False,"trade_authority":False,
+            "filing_ref":"20260310002820","publication_date_eod":"2026-03-10T23:59:59+09:00",
+            "observed_at":AT.isoformat(),"metrics":{"assets":"300.000","liabilities":"100.000","equity":"200.000","revenue":"150.000","operating_income":"30.000","net_income":"15.000"},
+            "ratios":{"operating_margin_pct":"20.00","net_margin_pct":"10.00","liabilities_to_equity_pct":"50.00"}}
+        r["cash_flow_reference"]={"basis":"CFS_ANNUAL_EXACT_CFO_PPE_ONLY","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"metrics":{"operating_cash_flow":"50.000","ppe_cash_purchase":"20.000"},"full_fcf_verified":False,"owner_cash_flow_verified":False,"valuation_authorized":False}
+        r["comparative_reference"]={"basis":"CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","metric_unit":"KRW_TRILLION","filing_ref":r["filing_ref"],"period":r["period"],"prior_period":"2024-12-31","available_at":r["publication_date_eod"],"metrics":{"revenue":"125.000","operating_income":"10.000","net_income":"-5.000"},"historical_pit_verified":False,"industry_cycle_verified":False,"valuation_authorized":False}
+        old=d.envelope(r);new=d.envelope_v2(r,AT)
+        for key in ("cash_flow_reference","comparative_reference"):
+            self.assertNotIn(key,old["fundamental"])
+            self.assertIn(key,new["fundamental"])
+        self.assertEqual(self.run_fetch(Opener(old,sign_version=1),version=1)[1],old)
+        self.assertEqual(self.run_fetch(Opener(new))[1],new)
+
     def test_v2_signed_intake(self):
         p=d.envelope_v2(fixture(),AT);o=Opener(p)
         body,out=self.run_fetch(o)
