@@ -306,3 +306,23 @@ class LocalCycleTest(unittest.TestCase):
         self.assertEqual(p[0]["filled_quantity"],"2")
         self.assertNotIn("orderId",p[0]);self.assertNotIn("fixture-order",str(p))
         with self.assertRaises(ValueError):order_page({"orders":[order],"hasNext":True,"nextCursor":"x"},"OPEN",now)
+
+
+    def test_status_v2_projects_only_bound_attempt_metadata(self):
+        from sop_due_runner import run
+        from sop_status_publish import attempts
+        import json
+        now=datetime.fromisoformat("2026-12-08T21:31:00+09:00")
+        k=InstitutionalKernel()
+        try:
+            run(OrganizationRuntime(k),now,input_loader=Mock(return_value=(None,None)))
+            projected=attempts(k.conn,int(now.timestamp()))
+            self.assertGreater(len(projected),0)
+            self.assertLessEqual(len(projected),20)
+            self.assertTrue(all(set(x)=={"role","state","checked_at"} for x in projected))
+            self.assertTrue(all(x["state"] in {"BLOCKED","MISSED_WINDOW"} for x in projected))
+            with k.conn:
+                k.conn.execute("UPDATE artifacts SET metadata_json=json_set(metadata_json,'$.state','PARTIAL_REFERENCE') WHERE artifact_type='SOP_REFERENCE_ATTEMPT'")
+            with self.assertRaises(ValueError):
+                attempts(k.conn,int(now.timestamp()))
+        finally:k.close()

@@ -67,6 +67,7 @@ def build_v2(base,now):
         count=conn.execute("SELECT count(*) FROM artifacts WHERE artifact_type='SOP_REFERENCE_ATTEMPT'").fetchone()[0]
         if count!=base["attempt_count"]:raise ValueError("ATTEMPT_SNAPSHOT_CHANGED")
         rows=attempts(conn,now)
+        if len(rows)!=min(count,20):raise ValueError("ATTEMPT_COVERAGE")
     return s.validate_v2({"schema":s.SCHEMA_V2,"base":base,"attempts":rows},now)
 def publish(body,target=FILE):
     if target not in (FILE,ROOT/"status-v2.json"):raise ValueError("STATUS_TARGET")
