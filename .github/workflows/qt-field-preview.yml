@@ -1,0 +1,28 @@
+name: QuanTrade Field offline preview package
+on:
+  push:
+    branches: [release/field-offline-preview-20261212]
+    paths:
+      - '.github/workflows/qt-field-preview.yml'
+      - 'scripts/qt_field_package.py'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Package and test existing offline Field without providers
+        run: python -B scripts/qt_field_package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuanTrade-Field-offline-preview
+          path: dist/QuanTrade-Field/
+          retention-days: 7
+          if-no-files-found: error
