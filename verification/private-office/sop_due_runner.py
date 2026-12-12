@@ -4,7 +4,7 @@ No historical observation is called live. No attempt is accepted investment work
 """
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
-import json
+import json,uuid
 import broker_archive as a
 import broker_daily_work as daily
 from broker_local_assessment import assess
@@ -96,7 +96,8 @@ def evaluate(row,now,inputs):
     # pass with one observation. Explicitly retain all material requirements.
     return base
 
-def run(org,now,*,input_loader=load_inputs):
+def run(org,now,*,input_loader=load_inputs,track_execution=False):
+    if type(track_execution) is not bool:raise ValueError("EXECUTION_FLAG")
     day=now.astimezone(sop.KST).date()
     rows=sop.due_inventory(day-timedelta(days=1),day,now)
     selected=[];projection=None;loaded=False
@@ -112,10 +113,25 @@ def run(org,now,*,input_loader=load_inputs):
         if existing:continue
         # Report is produced separately after the existing 19:55 batch.
         if row["sop"]=="EVENING" and now<sop.local(day,19,55) and now<=end:continue
-        if now<=end+timedelta(minutes=5) and not loaded:
-            projection=inputs_projection(*input_loader(now),now);loaded=True
-        result=evaluate(row,now,projection)
-        org.record_sop_attempt(wid,result)
+        # Record actual computation boundaries, not scheduled windows.
+        # Missed windows never become a fabricated execution.
+        run_id=uuid.uuid4().hex if track_execution and now<=end+timedelta(minutes=5) else None
+        if run_id:
+            org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_STARTED",
+                {"work_order_id":wid,"role":row["owner"]})
+        try:
+            if now<=end+timedelta(minutes=5) and not loaded:
+                projection=inputs_projection(*input_loader(now),now);loaded=True
+            result=evaluate(row,now,projection)
+            aid=org.record_sop_attempt(wid,result)
+        except Exception:
+            if run_id:
+                org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",
+                    {"work_order_id":wid,"role":row["owner"]})
+            raise
+        if run_id:
+            org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_RECORDED",
+                {"work_order_id":wid,"role":row["owner"],"artifact_id":aid,"state":result["state"]})
         selected.append(result["state"])
     return {"new_attempts":len(selected),"partial_reference":selected.count("PARTIAL_REFERENCE"),
             "blocked":selected.count("BLOCKED"),"missed_window":selected.count("MISSED_WINDOW"),

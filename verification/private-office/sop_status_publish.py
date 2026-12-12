@@ -84,7 +84,44 @@ def attempts(conn,now):
         if checked.utcoffset() is None or not 0<=checked.timestamp()<=now:raise ValueError("ATTEMPT_TIME")
         out.append({"role":p["role"],"state":p["state"],"checked_at":int(checked.timestamp())})
     return sorted(out,key=lambda x:x["checked_at"],reverse=True)
-def build_v2(base,now,*,report=None,include_report=False):
+def execution_rows(conn,now):
+    """Project local ledger-recorded starts and terminals, never liveness."""
+    starts=conn.execute("""SELECT aggregate_id,payload,occurred_at FROM ledger_events
+        WHERE aggregate_type='SOPExecution' AND event_type='SOP_EXECUTION_STARTED'
+        ORDER BY ledger_id DESC LIMIT 10""").fetchall()
+    out=[]
+    def stamp(value):
+        at=datetime.fromisoformat(value)
+        if at.utcoffset() is None or not 0<=at.timestamp()<=now:raise ValueError("EXECUTION_TIME")
+        return int(at.timestamp())
+    for run_id,raw,at in starts:
+        p=json.loads(raw)
+        if set(p)!={"work_order_id","role"}:raise ValueError("EXECUTION_SCOPE")
+        wid=p["work_order_id"];role=p["role"]
+        work=conn.execute("SELECT issuer_type,constraints_json FROM work_orders WHERE work_order_id=?",(wid,)).fetchone()
+        if not work or work[0]!="SOP_REFERENCE" or json.loads(work[1])["occurrence"]["owner"]!=role:raise ValueError("EXECUTION_WORK")
+        events=conn.execute("""SELECT event_type,payload,occurred_at FROM ledger_events
+            WHERE aggregate_type='SOPExecution' AND aggregate_id=? ORDER BY ledger_id""",(run_id,)).fetchall()
+        if len(events) not in (1,2) or tuple(events[0])!=("SOP_EXECUTION_STARTED",raw,at):raise ValueError("EXECUTION_SEQUENCE")
+        row={"role":role,"state":"START_ONLY","started_at":stamp(at),"ended_at":None}
+        if len(events)==2:
+            event,terminal_raw,terminal_at=events[1];q=json.loads(terminal_raw)
+            if q.get("work_order_id")!=wid or q.get("role")!=role:raise ValueError("EXECUTION_BINDING")
+            if event=="SOP_EXECUTION_FAILED" and set(q)==set(p):row["state"]="FAILED"
+            elif event=="SOP_EXECUTION_RECORDED" and set(q)==set(p)|{"artifact_id","state"}:
+                ar=conn.execute("SELECT metadata_json FROM artifacts WHERE artifact_id=? AND work_order_id=? AND artifact_type='SOP_REFERENCE_ATTEMPT'",(q["artifact_id"],wid)).fetchone()
+                if not ar:raise ValueError("EXECUTION_ARTIFACT")
+                result=json.loads(ar[0])
+                if result["role"]!=role or result["state"]!=q["state"] or q["state"] not in ("PARTIAL_REFERENCE","BLOCKED"):raise ValueError("EXECUTION_RESULT")
+                receipts=conn.execute("SELECT payload FROM ledger_events WHERE aggregate_type='WorkOrder' AND aggregate_id=? AND event_type='SOP_REFERENCE_ATTEMPT_RECORDED'",(wid,)).fetchall()
+                matches=[json.loads(x[0]) for x in receipts if json.loads(x[0]).get("artifact_id")==q["artifact_id"]]
+                if len(matches)!=1 or matches[0].get("result_sha256")!=hashlib.sha256(ar[0].encode()).hexdigest() or matches[0].get("state")!=q["state"] or matches[0].get("handoff_accepted") is not False:raise ValueError("EXECUTION_RECEIPT")
+                row["state"]=q["state"]
+            else:raise ValueError("EXECUTION_TERMINAL")
+            row["ended_at"]=stamp(terminal_at)
+        out.append(row)
+    return sorted(out,key=lambda x:x["started_at"],reverse=True)
+def build_v2(base,now,*,report=None,include_report=False,include_execution=False):
     db=a.private_file(a.ROOT/"institutional-work.sqlite")
     with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5) as conn:
         conn.execute("PRAGMA query_only=ON")
@@ -94,8 +131,10 @@ def build_v2(base,now,*,report=None,include_report=False):
         if count!=base["attempt_count"]:raise ValueError("ATTEMPT_SNAPSHOT_CHANGED")
         rows=attempts(conn,now)
         if len(rows)!=min(count,20):raise ValueError("ATTEMPT_COVERAGE")
+        executions=execution_rows(conn,now) if include_execution else None
     body={"schema":s.SCHEMA_V2,"base":base,"attempts":rows}
     if include_report:body["report"]=report_summary(report,base)
+    if include_execution:body["execution"]=executions
     return s.validate_v2(body,now)
 def publish(body,target=FILE):
     if target not in (FILE,ROOT/"status-v2.json"):raise ValueError("STATUS_TARGET")
@@ -120,6 +159,6 @@ if __name__=="__main__":
         now=int(time.time());base,report=build_snapshot(now);publish(base)
         print("QT_SOP_STATUS_PUBLISHED",flush=True)
         if os.environ.get("QT_SOP_STATUS_V2_ENABLED")=="1":
-            publish(build_v2(base,now,report=report,include_report=os.environ.get("QT_SOP_REPORT_SUMMARY_ENABLED")=="1"),ROOT/"status-v2.json")
+            publish(build_v2(base,now,report=report,include_report=os.environ.get("QT_SOP_REPORT_SUMMARY_ENABLED")=="1",include_execution=os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1"),ROOT/"status-v2.json")
             print("QT_SOP_STATUS_V2_PUBLISHED",flush=True)
     except Exception as e:print("QT_SOP_STATUS_BLOCKED",type(e).__name__,flush=True);raise SystemExit(2)

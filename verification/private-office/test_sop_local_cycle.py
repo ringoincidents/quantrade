@@ -346,3 +346,25 @@ class LocalCycleTest(unittest.TestCase):
         self.assertNotIn("98765",str(summary))
         report["departmental_outputs"]["IC"]["accepted"]=True
         with self.assertRaises(ValueError):report_summary(report,base)
+
+
+    def test_execution_records_real_ledger_boundaries_and_failures(self):
+        from sop_due_runner import run
+        from sop_status_publish import execution_rows
+        import time
+        now=datetime.fromisoformat("2026-12-08T21:31:00+09:00")
+        for fails in (False,True):
+            k=InstitutionalKernel()
+            try:
+                org=OrganizationRuntime(k)
+                loader=Mock(side_effect=ValueError("private error")) if fails else Mock(return_value=(None,None))
+                if fails:
+                    with self.assertRaises(ValueError):run(org,now,input_loader=loader,track_execution=True)
+                else:run(org,now,input_loader=loader,track_execution=True)
+                rows=execution_rows(k.conn,int(time.time()))
+                self.assertGreater(len(rows),0)
+                self.assertTrue(all(x["state"]==("FAILED" if fails else "BLOCKED") for x in rows))
+                self.assertTrue(all(x["ended_at"]>=x["started_at"] for x in rows))
+                self.assertTrue(all(set(x)=={"role","state","started_at","ended_at"} for x in rows))
+                self.assertTrue(k.verify_ledger_chain())
+            finally:k.close()

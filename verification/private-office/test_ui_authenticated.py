@@ -304,4 +304,19 @@ def datetime_for_report():
     from zoneinfo import ZoneInfo
     return datetime.now(ZoneInfo("Asia/Seoul"))
 
+class ExecutionContractTests(unittest.TestCase):
+    def test_execution_intervals_fail_closed(self):
+        import time
+        import sop_status_transport as s
+        now=int(time.time())
+        base={"schema":s.SCHEMA,"generated_at":now,"report_at":None,"issuer_count":0,"reference_cells":0,"required_cells":0,
+           "roles":{r:"UNAVAILABLE" for r in s.ROLES},"attempt_count":0,"accepted":0,"order_authorized":False}
+        row={"role":"DATA","state":"START_ONLY","started_at":now-5,"ended_at":None}
+        body={"schema":s.SCHEMA_V2,"base":base,"attempts":[],"execution":[row]}
+        self.assertEqual(s.validate_v2(body,now),body)
+        for bad in (dict(row,state="RUNNING"),dict(row,ended_at=now),dict(row,work_order_id="private"),
+                    dict(row,state="BLOCKED",ended_at=now+1),dict(row,state="FAILED",ended_at=now-6)):
+            with self.assertRaises(ValueError):s.validate_v2(dict(body,execution=[bad]),now)
+        s.validate_v2(dict(body,execution=[dict(row,state="BLOCKED",ended_at=now-2)]),now)
+
 if __name__=="__main__":unittest.main()

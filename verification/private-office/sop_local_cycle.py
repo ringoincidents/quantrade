@@ -65,7 +65,8 @@ def main():
             result=cycle(OrganizationRuntime(kernel),datetime.now(timezone.utc),run_daily=daily.main,
                 archive_dir=a.ROOT,attach=daily.attach_sop_readback)
             from sop_due_runner import run
-            result["scheduled_attempts"]=run(OrganizationRuntime(kernel),datetime.now(timezone.utc))
+            result["scheduled_attempts"]=run(OrganizationRuntime(kernel),datetime.now(timezone.utc),
+                track_execution=os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1")
             # Reference admission is explicit opt-in, not runtime policy activation.
             # No new timer; reuse the existing lock, archive and ledger.
             if os.environ.get("QT_RESEARCH_HANDOFF_REFERENCE_ENABLED")=="1":

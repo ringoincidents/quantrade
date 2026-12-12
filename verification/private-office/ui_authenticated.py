@@ -100,7 +100,7 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
     if space=="office" and not stage_pull:
-        h=h.replace("</main>",ui.section("실제 업무 활동 기록",'<p id="qt-attempt-state">업무 기록 연결 확인 중</p><ol id="qt-attempt-list"></ol><p class="muted">최근 20건의 분석 시도 기록 · 실시간 실행, 업무 인수, 투자 승인과 별도</p>')+"</main>",1)
+        h=h.replace("</main>",ui.section("실제 업무 활동 기록",'<p id="qt-execution-state">실행 구간 연결 확인 중</p><ol id="qt-execution-list"></ol><p id="qt-attempt-state">업무 기록 연결 확인 중</p><ol id="qt-attempt-list"></ol><p class="muted">최근 20건의 분석 시도 기록 · 실시간 실행, 업무 인수, 투자 승인과 별도</p>')+"</main>",1)
     if space=="office" and not stage_pull:
         rows="".join('<div class="row"><span>'+r+'</span><strong id="qt-role-'+r+'">미확인</strong></div>' for r in sop_status.ROLES)
         h=h.replace("</main>",ui.section("실제 기관 연구 원장",'<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows)+"</main>",1)
@@ -183,6 +183,19 @@ function paintReceipt(p){
  const el=document.getElementById('qt-role-'+role);if(el)el.textContent=(labels[p&&p.report_at!==null?p.roles[role]:'UNAVAILABLE']||labels.UNAVAILABLE)[0];
  }
 }
+function paintExecution(rows){
+ const status=document.getElementById('qt-execution-state'),list=document.getElementById('qt-execution-list');
+ if(!status||!list)return;
+ list.replaceChildren();
+ status.textContent=rows===null?'실행 구간 미연결':rows.length?'최근 실제 실행 구간 '+rows.length+'건':'기록된 실행 구간 없음';
+ const labels={START_ONLY:'종료 미확인',FAILED:'실행 실패',PARTIAL_REFERENCE:'참고 결과 기록',BLOCKED:'차단 결과 기록'};
+ const stamp=at=>new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST';
+ for(const x of rows||[]){
+ const li=document.createElement('li');
+ li.textContent=stamp(x.started_at)+' · '+x.role+' · '+labels[x.state]+(x.ended_at===null?' · 실행 중 여부 미확인':' · 종료 '+stamp(x.ended_at)+' · '+(x.ended_at-x.started_at)+'초(초 단위)');
+ list.append(li);
+ }
+}
 function paintAttempts(rows){
  const status=document.getElementById('qt-attempt-state'), list=document.getElementById('qt-attempt-list');
  if(!status||!list)return;
@@ -200,15 +213,15 @@ async function refreshSopClock(){
  sopBusy=true;
  try{
  const r=await fetch('/workspace/sop-clock',{cache:'no-store',credentials:'same-origin'});
- if(r.status===401){paintReceipt(null);paintAttempts(null);document.getElementById('qt-sop-status').textContent='세션 만료 · 다시 로그인';return}
+ if(r.status===401){paintReceipt(null);paintAttempts(null);paintExecution(null);document.getElementById('qt-sop-status').textContent='세션 만료 · 다시 로그인';return}
  if(!r.ok)throw Error();
  const v=await r.json();
  document.getElementById('qt-sop-at').textContent=v.as_of;
  document.getElementById('qt-sop-current').textContent=v.current;
  document.getElementById('qt-sop-next').textContent=v.next;
  document.getElementById('qt-sop-status').textContent=v.execution_text;
- paintReceipt(v.local_status);paintAttempts(v.attempts??null);
- }catch{paintReceipt(null);paintAttempts(null);document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 실제 기록 미확인'}
+ paintReceipt(v.local_status);paintAttempts(v.attempts??null);paintExecution(v.execution??null);
+ }catch{paintReceipt(null);paintAttempts(null);paintExecution(null);document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 실제 기록 미확인'}
  finally{sopBusy=false}
 }
 refreshSopClock();
@@ -331,6 +344,7 @@ class Handler(legacy.Handler):
                 activity=self.server.local_activity()
                 p=activity["base"] if activity is not None else self.server.local_status()
                 body["attempts"]=activity["attempts"] if activity is not None else None
+                body["execution"]=activity.get("execution") if activity is not None and os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1" else None
                 body["local_status"]=p
                 if p is not None:
                     body["actual_execution"]="LOCAL_REFERENCE_RECEIPT"

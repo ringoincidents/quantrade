@@ -105,8 +105,19 @@ def validate_report(report,base):
         require(isinstance(row,dict) and set(row)=={"state","missing"} and row["state"]==base["roles"][role] and row["state"] in {"PARTIAL_REFERENCE","BLOCKED"})
         blockers(row["missing"])
     return report
+EXECUTION_STATES={"START_ONLY","FAILED","PARTIAL_REFERENCE","BLOCKED"}
+def validate_execution(rows,base):
+    require(isinstance(rows,list) and len(rows)<=10)
+    previous=base["generated_at"]
+    for x in rows:
+        require(isinstance(x,dict) and set(x)=={"role","state","started_at","ended_at"} and x["role"] in ROLES and x["state"] in EXECUTION_STATES)
+        require(counter(x["started_at"],2**40) and x["started_at"]<=previous)
+        previous=x["started_at"]
+        if x["state"]=="START_ONLY":require(x["ended_at"] is None)
+        else:require(counter(x["ended_at"],2**40) and x["started_at"]<=x["ended_at"]<=base["generated_at"])
+    return rows
 def validate_v2(body,now):
-    require(isinstance(body,dict) and set(body) in ({"schema","base","attempts"},{"schema","base","attempts","report"}) and body["schema"]==SCHEMA_V2)
+    require(isinstance(body,dict) and {"schema","base","attempts"}<=set(body)<={"schema","base","attempts","report","execution"} and body["schema"]==SCHEMA_V2)
     base=validate(body["base"],now)
     rows=body["attempts"]
     require(isinstance(rows,list) and len(rows)<=20 and len(rows)<=base["attempt_count"])
@@ -116,6 +127,8 @@ def validate_v2(body,now):
         require(counter(x["checked_at"],2**40) and 0<=x["checked_at"]<=previous)
         previous=x["checked_at"]
     if "report" in body and body["report"] is not None:validate_report(body["report"],base)
+    if "execution" in body:validate_execution(body["execution"],base)
+    require(len(canon(body))<=MAX-512)
     return body
 def key_v2(k,direction):return hmac.new(k,b"qt-sop-status-v2:"+direction,hashlib.sha256).digest()
 def request_v2(now,k):
