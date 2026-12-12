@@ -117,3 +117,46 @@ class QuoteContextTests(unittest.TestCase):
         out = equity_scenarios(example(), as_of=AS_OF)
         self.assertFalse(out["decision_authorized"])
         self.assertFalse(out["order_authorized"])
+
+
+class CapexDiagnosticsTests(unittest.TestCase):
+    def fixture(self):
+        return [dict(issuer="fixture", currency="KRW", unit="MILLION_MAJOR",
+                     basis="CONSOLIDATED_AS_REPORTED", period_end=f"{year}-12-31",
+                     available_date="2026-03-01", source_ref="fixture:filing",
+                     printed_pages=[1,2,3], cfo="100", ppe_cash_purchase="40",
+                     intangible_cash_purchase="5", ppe_depreciation_including_rou="40",
+                     rou_depreciation="10", intangible_amortization="10")
+                for year in (2023, 2024, 2025)]
+
+    def run_rows(self, rows):
+        from owner_cash import capex_diagnostics
+        return capex_diagnostics(rows, issuer="fixture", currency="KRW", as_of=AS_OF)
+
+    def test_accounting_proxy_and_negative_residual(self):
+        result = self.run_rows(self.fixture())
+        row = result["years"][0]
+        self.assertEqual(Decimal(row["cash_after_gross_capex"]), 55)
+        self.assertEqual(Decimal(row["owned_ppe_depreciation_proxy"]), 30)
+        self.assertEqual(Decimal(row["stress"][1]["maintenance_proxy"]), 40)
+        self.assertEqual(Decimal(row["stress"][2]["total_residual_not_verified_growth"]), -3)
+        self.assertEqual(Decimal(row["stress"][1]["intangible_residual_not_verified_growth"]), -5)
+        self.assertEqual(Decimal(result["median_cash_after_proxy_by_multiplier"]["1"]), 60)
+        self.assertIsNone(result["owner_cash_flow"])
+        self.assertFalse(result["valuation_authorized"])
+
+    def test_invalid_data(self):
+        for key, value in (("rou_depreciation","41"), ("ppe_cash_purchase","-1"),
+                           ("unit","MAJOR"), ("available_date",AS_OF),
+                           ("period_end","2024-12-31"), ("printed_pages",[1,2,0]),
+                           ("currency","USD"), ("cfo", True)):
+            with self.subTest(key=key):
+                rows = self.fixture()
+                rows[0][key] = value
+                with self.assertRaises(ValueError):
+                    self.run_rows(rows)
+
+    def test_negative_cash_allowed(self):
+        rows = self.fixture()
+        rows[0]["cfo"] = "-10"
+        self.assertEqual(Decimal(self.run_rows(rows)["years"][0]["cash_after_gross_capex"]), -55)

@@ -1,0 +1,122 @@
+[
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2020-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2021_con_quarter04_all.pdf",
+    "printed_pages": [
+      14,
+      59,
+      61
+    ],
+    "cfo": "65287009",
+    "ppe_cash_purchase": "37592034",
+    "intangible_cash_purchase": "2679779",
+    "ppe_depreciation_including_rou": "27115735",
+    "rou_depreciation": "934532",
+    "intangible_amortization": "3219881"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2021-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2021_con_quarter04_all.pdf",
+    "printed_pages": [
+      14,
+      59,
+      61
+    ],
+    "cfo": "65105448",
+    "ppe_cash_purchase": "47122106",
+    "intangible_cash_purchase": "2706915",
+    "ppe_depreciation_including_rou": "31285209",
+    "rou_depreciation": "732124",
+    "intangible_amortization": "2962152"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2022-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+    "printed_pages": [
+      13,
+      50,
+      51
+    ],
+    "cfo": "62181346",
+    "ppe_cash_purchase": "49430428",
+    "intangible_cash_purchase": "3696304",
+    "ppe_depreciation_including_rou": "35952098",
+    "rou_depreciation": "1047346",
+    "intangible_amortization": "3155561"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2023-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2023_con_quarter04_all.pdf",
+    "printed_pages": [
+      13,
+      50,
+      51
+    ],
+    "cfo": "44137427",
+    "ppe_cash_purchase": "57611292",
+    "intangible_cash_purchase": "2922875",
+    "ppe_depreciation_including_rou": "35532411",
+    "rou_depreciation": "1114994",
+    "intangible_amortization": "3134148"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2024-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "printed_pages": [
+      15,
+      56,
+      57
+    ],
+    "cfo": "72982621",
+    "ppe_cash_purchase": "51406355",
+    "intangible_cash_purchase": "2335284",
+    "ppe_depreciation_including_rou": "39649982",
+    "rou_depreciation": "1216419",
+    "intangible_amortization": "2980840"
+  },
+  {
+    "issuer": "Samsung Electronics",
+    "currency": "KRW",
+    "unit": "MILLION_MAJOR",
+    "basis": "CONSOLIDATED_AS_REPORTED",
+    "period_end": "2025-12-31",
+    "available_date": "2026-12-12",
+    "source_ref": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_con_quarter04_all.pdf",
+    "printed_pages": [
+      15,
+      56,
+      57
+    ],
+    "cfo": "85315148",
+    "ppe_cash_purchase": "47522179",
+    "intangible_cash_purchase": "4630970",
+    "ppe_depreciation_including_rou": "43605740",
+    "rou_depreciation": "1268364",
+    "intangible_amortization": "3320852"
+  }
+]
