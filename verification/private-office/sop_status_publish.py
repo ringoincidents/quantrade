@@ -1,7 +1,7 @@
 """Project verified local work into a small root-owned runtime status file.
 No position names, prices, values, raw evidence, IDs, or credentials exported.
 """
-import os,stat,grp,tempfile,time,sqlite3
+import os,stat,grp,tempfile,time,sqlite3,json,hashlib
 from pathlib import Path
 from datetime import datetime,timedelta
 import broker_archive as a
@@ -36,7 +36,40 @@ def build(now):
         b.update({k:c[k] for k in ("issuer_count","reference_cells","required_cells")})
         b["roles"]={r:report["departmental_outputs"][r]["state"] for r in s.ROLES}
     return s.validate(b,now)
-def publish(body):
+def attempts(conn,now):
+    """Local attempt/result binding; no private payload, ID or start event exported."""
+    rows=conn.execute("""SELECT a.artifact_id,a.work_order_id,a.metadata_json,w.issuer_type,w.status,w.constraints_json
+        FROM artifacts a JOIN work_orders w ON w.work_order_id=a.work_order_id
+        WHERE a.artifact_type='SOP_REFERENCE_ATTEMPT'
+        ORDER BY a.created_at DESC,a.artifact_id DESC LIMIT 20""").fetchall()
+    out=[]
+    for aid,wid,raw,issuer,state,constraints in rows:
+        if issuer!="SOP_REFERENCE" or state!="BLOCKED":raise ValueError("ATTEMPT_WORK")
+        p=json.loads(raw);o=json.loads(constraints)["occurrence"]
+        if (p["schema"]!="QT-SOP-ATTEMPT-v1" or (p["role"],p["receiver"],p["sop_key"])!=(o["owner"],o["receiver"],o["key"])
+                or any(p[k] is not False for k in ("order_authorized","decision_authorized","handoff_accepted","independent_review"))):
+            raise ValueError("ATTEMPT_SCOPE")
+        events=conn.execute("""SELECT payload FROM ledger_events WHERE aggregate_type='WorkOrder'
+            AND aggregate_id=? AND event_type='SOP_REFERENCE_ATTEMPT_RECORDED'""",(wid,)).fetchall()
+        matched=[json.loads(x[0]) for x in events if json.loads(x[0]).get("artifact_id")==aid]
+        if len(matched)!=1 or matched[0].get("result_sha256")!=hashlib.sha256(raw.encode()).hexdigest() or matched[0].get("state")!=p["state"] or matched[0].get("handoff_accepted") is not False:
+            raise ValueError("ATTEMPT_LEDGER_BINDING")
+        checked=datetime.fromisoformat(p["checked_at"])
+        if checked.utcoffset() is None or not 0<=checked.timestamp()<=now:raise ValueError("ATTEMPT_TIME")
+        out.append({"role":p["role"],"state":p["state"],"checked_at":int(checked.timestamp())})
+    return sorted(out,key=lambda x:x["checked_at"],reverse=True)
+def build_v2(base,now):
+    db=a.private_file(a.ROOT/"institutional-work.sqlite")
+    with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5) as conn:
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("BEGIN")
+        if conn.execute("PRAGMA quick_check(1)").fetchone()[0]!="ok":raise ValueError("DB_INTEGRITY")
+        count=conn.execute("SELECT count(*) FROM artifacts WHERE artifact_type='SOP_REFERENCE_ATTEMPT'").fetchone()[0]
+        if count!=base["attempt_count"]:raise ValueError("ATTEMPT_SNAPSHOT_CHANGED")
+        rows=attempts(conn,now)
+    return s.validate_v2({"schema":s.SCHEMA_V2,"base":base,"attempts":rows},now)
+def publish(body,target=FILE):
+    if target not in (FILE,ROOT/"status-v2.json"):raise ValueError("STATUS_TARGET")
     gid=grp.getgrnam("qt-chart-lab").gr_gid
     ROOT.mkdir(mode=0o750,exist_ok=True)
     q=ROOT.lstat()
@@ -46,7 +79,7 @@ def publish(body):
     try:
         with os.fdopen(fd,"wb") as f:
             f.write(s.canon(body));f.flush();os.fsync(f.fileno());os.fchown(f.fileno(),0,gid);os.fchmod(f.fileno(),0o640)
-        os.replace(tmp,FILE)
+        os.replace(tmp,target)
         d=os.open(ROOT,os.O_DIRECTORY)
         try:os.fsync(d)
         finally:os.close(d)
@@ -54,5 +87,10 @@ def publish(body):
         if os.path.exists(tmp):os.unlink(tmp)
 if __name__=="__main__":
     os.umask(0o077)
-    try:publish(build(int(time.time())));print("QT_SOP_STATUS_PUBLISHED",flush=True)
+    try:
+        now=int(time.time());base=build(now);publish(base)
+        print("QT_SOP_STATUS_PUBLISHED",flush=True)
+        if os.environ.get("QT_SOP_STATUS_V2_ENABLED")=="1":
+            publish(build_v2(base,now),ROOT/"status-v2.json")
+            print("QT_SOP_STATUS_V2_PUBLISHED",flush=True)
     except Exception as e:print("QT_SOP_STATUS_BLOCKED",type(e).__name__,flush=True);raise SystemExit(2)

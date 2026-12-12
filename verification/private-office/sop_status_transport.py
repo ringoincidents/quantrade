@@ -80,4 +80,46 @@ def selftest():
     except ValueError:pass
     else:raise AssertionError("reply binding")
     print("QT_SOP_STATUS_CONTRACT_PASS")
+
+SCHEMA_V2="QT-SOP-STATUS-v2"
+PATH_V2="/internal/v2/qt-sop-status"
+ATTEMPT_STATES={"PARTIAL_REFERENCE","BLOCKED","MISSED_WINDOW"}
+def validate_v2(body,now):
+    require(isinstance(body,dict) and set(body)=={"schema","base","attempts"} and body["schema"]==SCHEMA_V2)
+    base=validate(body["base"],now)
+    rows=body["attempts"]
+    require(isinstance(rows,list) and len(rows)<=20 and len(rows)<=base["attempt_count"])
+    previous=base["generated_at"]
+    for x in rows:
+        require(isinstance(x,dict) and set(x)=={"role","state","checked_at"} and x["role"] in ROLES and x["state"] in ATTEMPT_STATES)
+        require(counter(x["checked_at"],2**40) and 0<=x["checked_at"]<=previous)
+        previous=x["checked_at"]
+    return body
+def key_v2(k,direction):return hmac.new(k,b"qt-sop-status-v2:"+direction,hashlib.sha256).digest()
+def request_v2(now,k):
+    return sign({"schema":SCHEMA_V2,"nonce":secrets.token_hex(16),"issued_at":now},key_v2(k,b"request"))
+def respond_v2(obj,now,rk,sk,loader):
+    v=check(obj,key_v2(rk,b"request"))
+    require(set(v)=={"schema","nonce","issued_at"} and v["schema"]==SCHEMA_V2 and isinstance(v["nonce"],str) and re.fullmatch(r"[a-f0-9]{32}",v["nonce"]))
+    require(type(v["issued_at"]) is int and 0<=now-v["issued_at"]<TTL)
+    b=validate_v2(loader(),now)
+    return sign({"schema":SCHEMA_V2,"nonce":v["nonce"],"request_sha":hashlib.sha256(canon(obj)).hexdigest(),"checked_at":now,"body":b},key_v2(sk,b"response"))
+def verify_v2(obj,reply,now,sk):
+    v=check(reply,key_v2(sk,b"response"))
+    require(set(v)=={"schema","nonce","request_sha","checked_at","body"} and v["schema"]==SCHEMA_V2 and v["nonce"]==obj["nonce"] and v["request_sha"]==hashlib.sha256(canon(obj)).hexdigest())
+    require(type(v["checked_at"]) is int and obj["issued_at"]<=v["checked_at"]<=now<obj["issued_at"]+TTL)
+    return validate_v2(v["body"],now)
+def fetch_v2(lab):
+    u=urlsplit(lab.url)
+    require(u.scheme=="https" and u.hostname and u.port and not(u.username or u.password or u.query or u.fragment) and u.path=="/internal/v1/qt-chart-lab")
+    require(lab.ctx.check_hostname and lab.ctx.verify_mode==ssl.CERT_REQUIRED)
+    obj=request_v2(int(time.time()),lab.rk)
+    url=u._replace(path=PATH_V2).geturl()
+    with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=lab.ctx)).open(Request(url,data=canon(obj),headers={"Content-Type":"application/json"},method="POST"),timeout=5) as r:
+        require(r.status==200 and r.geturl()==url)
+        raw=r.read(MAX+1)
+    require(len(raw)<=MAX)
+    v=json.loads(raw);require(canon(v)==raw)
+    return verify_v2(obj,v,int(time.time()),lab.sk)
 if __name__=="__main__":selftest()
+

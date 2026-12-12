@@ -27,7 +27,9 @@ def main():
     from command_contract import read_key
     class Handler(remote.Handler):
         def do_POST(self):
-            if self.path!=s.PATH:return super().do_POST()
+            if self.path not in (s.PATH,s.PATH_V2):return super().do_POST()
+            if self.path==s.PATH_V2 and os.environ.get("QT_SOP_STATUS_V2_ENABLED")!="1":
+                self.send_response(404);self.send_header("Content-Length","0");self.end_headers();return
             try:
                 s.require(self.headers.get_content_type()=="application/json" and not self.headers.get("Transfer-Encoding"))
                 lengths=self.headers.get_all("Content-Length") or []
@@ -37,7 +39,10 @@ def main():
                 obj=json.loads(raw);s.require(s.canon(obj)==raw)
                 ep=self.server.endpoint
                 s.require(ep.lab.ready())
-                body=s.canon(s.respond(obj,int(time.time()),ep.rk,ep.sk,read_status));status=200
+                if self.path==s.PATH_V2:
+                    body=s.canon(s.respond_v2(obj,int(time.time()),ep.rk,ep.sk,lambda:read_status(Path("/run/qt-sop-status/status-v2.json"))))
+                else:body=s.canon(s.respond(obj,int(time.time()),ep.rk,ep.sk,read_status))
+                status=200
             except Exception:body=b'{"state":"REJECTED_OR_UNAVAILABLE"}';status=503
             self.send_response(status);self.send_header("Content-Type","application/json")
             self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store")

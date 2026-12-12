@@ -100,6 +100,8 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
     if space=="office" and not stage_pull:
+        h=h.replace("</main>",ui.section("실제 업무 활동 기록",'<p id="qt-attempt-state">업무 기록 연결 확인 중</p><ol id="qt-attempt-list"></ol><p class="muted">최근 20건의 분석 시도 기록 · 실시간 실행, 업무 인수, 투자 승인과 별도</p>')+"</main>",1)
+    if space=="office" and not stage_pull:
         rows="".join('<div class="row"><span>'+r+'</span><strong id="qt-role-'+r+'">미확인</strong></div>' for r in sop_status.ROLES)
         h=h.replace("</main>",ui.section("실제 기관 연구 원장",'<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows)+"</main>",1)
     if stage_pull and space=="field":
@@ -168,20 +170,32 @@ function paintReceipt(p){
  const el=document.getElementById('qt-role-'+role);if(el)el.textContent=(labels[p&&p.report_at!==null?p.roles[role]:'UNAVAILABLE']||labels.UNAVAILABLE)[0];
  }
 }
+function paintAttempts(rows){
+ const status=document.getElementById('qt-attempt-state'), list=document.getElementById('qt-attempt-list');
+ if(!status||!list)return;
+ list.replaceChildren();
+ status.textContent=rows===null?'실제 업무 활동 기록 미연결':rows.length?'최근 업무 시도 기록 '+rows.length+'건':'기록 없음';
+ const labels={PARTIAL_REFERENCE:'참고 분석',BLOCKED:'차단',MISSED_WINDOW:'업무시간 경과'};
+ for(const x of rows||[]){
+ const li=document.createElement('li');
+ li.textContent=new Date(x.checked_at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST · '+x.role+' · '+labels[x.state];
+ list.append(li);
+ }
+}
 async function refreshSopClock(){
  if(document.hidden||sopBusy)return;
  sopBusy=true;
  try{
  const r=await fetch('/workspace/sop-clock',{cache:'no-store',credentials:'same-origin'});
- if(r.status===401){paintReceipt(null);document.getElementById('qt-sop-status').textContent='세션 만료 · 다시 로그인';return}
+ if(r.status===401){paintReceipt(null);paintAttempts(null);document.getElementById('qt-sop-status').textContent='세션 만료 · 다시 로그인';return}
  if(!r.ok)throw Error();
  const v=await r.json();
  document.getElementById('qt-sop-at').textContent=v.as_of;
  document.getElementById('qt-sop-current').textContent=v.current;
  document.getElementById('qt-sop-next').textContent=v.next;
  document.getElementById('qt-sop-status').textContent=v.execution_text;
- paintReceipt(v.local_status);
- }catch{paintReceipt(null);document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 실제 기록 미확인'}
+ paintReceipt(v.local_status);paintAttempts(v.attempts??null);
+ }catch{paintReceipt(null);paintAttempts(null);document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 실제 기록 미확인'}
  finally{sopBusy=false}
 }
 refreshSopClock();
@@ -301,7 +315,9 @@ class Handler(legacy.Handler):
                 now=datetime.now(timezone.utc)
                 v=sop_clock.project(now)
                 body={"as_of":v["as_of"],"current":sop_clock.line(v),"next":sop_clock.next_line(v),"actual_execution":v["actual_execution"],"execution_text":sop_clock.execution_line(self.server.duty_view(),now)}
-                p=self.server.local_status()
+                activity=self.server.local_activity()
+                p=activity["base"] if activity is not None else self.server.local_status()
+                body["attempts"]=activity["attempts"] if activity is not None else None
                 body["local_status"]=p
                 if p is not None:
                     body["actual_execution"]="LOCAL_REFERENCE_RECEIPT"
@@ -338,6 +354,10 @@ class Server(ThreadingHTTPServer):
         self.chart_lab=None
         if stage_source and (stage_receiver or manual_db or fx_db or projection_file):raise ValueError("STAGE_A_SOURCE_SCOPE")
         if stage_receiver and manual_db:raise ValueError('STAGE_A_PRIVATE_DATA_PROHIBITED')
+    def local_activity(self):
+        if not self.chart_lab or self.stage_source or os.environ.get("QT_SOP_STATUS_V2_ENABLED")!="1":return None
+        try:return sop_status.validate_v2(sop_status.fetch_v2(self.chart_lab),int(__import__("time").time()))
+        except (ValueError,TypeError,KeyError,OSError):return None
     def local_status(self):
         if not self.chart_lab or self.stage_source:return None
         try:

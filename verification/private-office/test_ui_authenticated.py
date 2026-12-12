@@ -231,4 +231,45 @@ class AuthUI(unittest.TestCase):
         with patch("sop_status_transport.fetch",side_effect=OSError):
             self.assertIn("실제 원장 미연결 또는 검증 실패",json.loads(detail("/reports")[2])["html"])
 
+    def test_activity_v2_auth_and_fallback(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import sop_status_transport as s
+        now=int(time.time())
+        p={"schema":s.SCHEMA,"generated_at":now,"report_at":now-1,
+           "issuer_count":2,"reference_cells":4,"required_cells":99,"roles":{r:"BLOCKED" for r in s.ROLES},
+           "attempt_count":3,"accepted":0,"order_authorized":False}
+        activity={"schema":s.SCHEMA_V2,"base":p,"attempts":[{"role":"DATA","state":"BLOCKED","checked_at":now-2}]}
+        self.server.chart_lab=SimpleNamespace()
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"1"}),patch("sop_status_transport.fetch_v2",return_value=activity) as fetch:
+            self.assertEqual(self.request("/workspace/sop-clock")[0],401)
+            fetch.assert_not_called()
+            self.login()
+            result=json.loads(self.request("/workspace/sop-clock")[2])
+            self.assertEqual(result["attempts"],activity["attempts"])
+            self.assertEqual(result["local_status"],p)
+            self.assertIn("실제 업무 활동 기록",self.request("/workspace?space=office")[2])
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"1"}),patch("sop_status_transport.fetch_v2",side_effect=OSError),patch("sop_status_transport.fetch",return_value=p):
+            result=json.loads(self.request("/workspace/sop-clock")[2])
+            self.assertIsNone(result["attempts"])
+            self.assertEqual(result["local_status"],p)
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"0"}),patch("sop_status_transport.fetch_v2") as fetch,patch("sop_status_transport.fetch",return_value=p):
+            self.assertIsNone(json.loads(self.request("/workspace/sop-clock")[2])["attempts"])
+            fetch.assert_not_called()
+
+    def test_activity_v2_signature_and_privacy(self):
+        import time
+        import sop_status_transport as s
+        now=int(time.time());rk=b"a"*32;sk=b"b"*32
+        p={"schema":s.SCHEMA,"generated_at":now,"report_at":None,"issuer_count":0,"reference_cells":0,"required_cells":0,
+           "roles":{r:"UNAVAILABLE" for r in s.ROLES},"attempt_count":1,"accepted":0,"order_authorized":False}
+        activity={"schema":s.SCHEMA_V2,"base":p,"attempts":[{"role":"DATA","state":"BLOCKED","checked_at":now-2}]}
+        obj=s.request_v2(now,rk);reply=s.respond_v2(obj,now,rk,sk,lambda:activity)
+        self.assertEqual(s.verify_v2(obj,reply,now,sk),activity)
+        with self.assertRaises(ValueError):s.respond_v2(s.request(now,rk),now,rk,sk,lambda:activity)
+        with self.assertRaises(ValueError):s.verify_v2(s.request_v2(now,rk),reply,now,sk)
+        for bad in (dict(activity["attempts"][0],account_id="private"),dict(activity["attempts"][0],state="RUNNING"),dict(activity["attempts"][0],checked_at=now+1)):
+            with self.assertRaises(ValueError):s.validate_v2(dict(activity,attempts=[bad]),now)
+
 if __name__=="__main__":unittest.main()
