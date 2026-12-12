@@ -11,6 +11,17 @@ on:
       - 'scripts/qt_release_copy_contract.py'
       - 'scripts/qt_ops_release_preflight.py'
       - 'scripts/qt_release_cross_pin_v1.py'
+      - 'scripts/qt_release_cross_pin_ledger.py'
+      - '.github/workflows/qt-release-integration.yml'
+  push:
+    branches: [main, integration/quantrade-1.0-20261129]
+    paths:
+      - 'quantrade/**'
+      - 'research/**'
+      - 'verification/**'
+      - 'tests/**'
+      - 'scripts/qt_release_*.py'
+      - 'scripts/qt_ops_release_preflight.py'
       - '.github/workflows/qt-release-integration.yml'
 permissions:
   contents: read
@@ -146,7 +157,6 @@ jobs:
           python verification/private-office/official_archive.py --db "$private/reference.sqlite"
 
   handoff-offline:
-    if: github.head_ref == 'research/qt-operational-handoff-20261209' && github.base_ref == 'integration/quantrade-1.0-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -177,13 +187,14 @@ jobs:
           done
       - name: Verify bidirectional legacy v1 signed transport with pinned versions
         run: python -B scripts/qt_release_cross_pin_v1.py
+      - name: Verify historical hash-chain readers on new synthetic ledger events
+        run: python -B scripts/qt_release_cross_pin_ledger.py
       - name: Verify visibility mixed-state rollback and flag inventory (synthetic bytes)
         run: python -B scripts/qt_ops_release_preflight.py -v
       - name: Verify isolated runtime COPY contracts for actual deployment Dockerfiles
         run: python -B scripts/qt_release_copy_contract.py
 
   handoff-release-images:
-    if: github.head_ref == 'research/qt-operational-handoff-20261209' && github.base_ref == 'integration/quantrade-1.0-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -202,6 +213,8 @@ jobs:
           docker run --rm --network none --entrypoint python qt-handoff-worker -B /app/price_reference.py --test
           docker run --rm --network none --entrypoint python qt-handoff-office -B /app/daily_pull.py --test
           docker run --rm --network none --entrypoint python qt-handoff-office -B /app/reference_assessment.py
+          docker run --rm --network none --mount "type=bind,source=$PWD/verification/private-office/test_daily_reference_v2_client.py,target=/probe.py,readonly" --env PYTHONPATH=/app --entrypoint python qt-handoff-office -B /probe.py
+          docker run --rm --network none --entrypoint python qt-handoff-office -B -m unittest -v test_ui_authenticated
           docker run --rm --network none --entrypoint python qt-handoff-office -B -c 'from pathlib import Path; p=Path("/app/chart-lab-assets/renderer.bundle.js"); assert p.is_file() and p.stat().st_size>0; print("CHART_BUNDLE_PRESENT")'
       - name: Recreate Office container and restore synthetic storage
         run: |
