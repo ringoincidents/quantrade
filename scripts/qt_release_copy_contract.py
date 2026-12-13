@@ -26,6 +26,7 @@ CHECKS={
         ("daily_pull.py","--test"),
         ("reference_assessment.py",),
         ("sop_status_transport.py",),
+        ("-m","unittest","test_entry_report"),
     )),
 }
 # Use the existing offline network guard without exposing repository imports
@@ -48,7 +49,7 @@ else:
 def copy_python_payload(dockerfile,app):
     active=False
     count=0
-    for line in dockerfile.read_text().splitlines():
+    for line in dockerfile.read_text().replace("\\\n"," ").splitlines():
         if line.startswith("FROM "):
             active="python:" in line
         if not active or not line.startswith("COPY ") or line.startswith("COPY --"):
@@ -85,7 +86,7 @@ def main():
             # Explicit minimal environment; never inherit provider credentials.
             env={"PATH":os.defpath,"PYTHONPATH":str(app),
                  "PYTHONDONTWRITEBYTECODE":"1","PYTHONUNBUFFERED":"1",
-                 "HOME":temp,"TZ":"UTC"}
+                 "HOME":temp,"TMPDIR":temp,"TZ":"UTC"}
             for command in commands:
                 subprocess.run([sys.executable,"-B","-c",BOOTSTRAP,str(ROOT/"scripts"),*command],
                     cwd=app,env=env,timeout=45,check=True)
