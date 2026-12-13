@@ -365,6 +365,8 @@ class Handler(legacy.Handler):
                 if space=="lab" and self.server.chart_lab and not self.server.stage_source:
                     html=html.replace("</main>",'<section class="block"><a class="item" href="/chart-lab">공동 차트 연구실 · 합성 검증</a></section></main>',1)
                 if space=="office" and not self.server.stage_source:
+                    if os.environ.get("QT_ENTRY_REPORT_ENABLED")=="1":
+                        html=html.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/reports","종가 검토 보고서","기준 가격 · 출처 · 검토 사유"),1)
                     html=html.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+ops.render(),1)
                 return self.workspace_send(200,html,"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
@@ -376,6 +378,9 @@ class Handler(legacy.Handler):
                 activity=self.server.local_activity() if path in ("/inbox","/reports") and os.environ.get("QT_SOP_REPORT_SUMMARY_ENABLED")=="1" else None
                 p=activity["base"] if activity is not None else self.server.local_status() if path in ops.PATHS or path in ("/inbox","/inbox/live","/reports","/records","/assets") else None
                 t,h=fragment(path,p,now,activity.get("report") if activity is not None else None)
+                if path=="/reports" and os.environ.get("QT_ENTRY_REPORT_ENABLED")=="1":
+                    from entry_report import panel
+                    h=panel(self.server.available_manual_db(),now)+h
             return self.workspace_send(200,json.dumps({"title":t,"html":h},ensure_ascii=False),"application/json")
         except (ValueError,KeyError):self.send(404,b"Not found","text/plain")
         except Exception:self.send(503,b"Preview unavailable","text/plain")
