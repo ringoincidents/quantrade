@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS audit_hq_attempts(
 CREATE TABLE IF NOT EXISTS audit_hq_recovery(
  at INTEGER PRIMARY KEY,digest TEXT NOT NULL,comment_id INTEGER NOT NULL UNIQUE,
  actor_id INTEGER NOT NULL,remote_created INTEGER NOT NULL,checked_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_hq_continuation(
+ at INTEGER PRIMARY KEY, digest TEXT NOT NULL, fingerprint TEXT NOT NULL,
+ approval_ref TEXT NOT NULL UNIQUE, approved_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_hq_checkpoint(id INTEGER PRIMARY KEY CHECK(id=1),
  at INTEGER NOT NULL,fingerprint TEXT NOT NULL);
 """
@@ -53,21 +56,83 @@ def project(p,now):
     if len(detail)>findings.get("HQ_DELIVERY_UNCERTAIN",0):raise ValueError("DETAIL_COUNT")
     return {"schema":"QT_HQ_AUDIT_STATUS_V1","checked_at":at,"state":state,"hq_delivery_unconfirmed":detail,
             "findings":findings,"execution_authorized":False,"trade_authorized":False,"llm_calls":0}
+def pending(db,now):
+    # A continuation is a hold, never a successful delivery. Keep READY unchanged
+    # so even rollback to an older reader cannot replay an expired item.
+    for row in db.execute("SELECT * FROM audit_hq_outbox WHERE state!='SENT' ORDER BY at"):
+        receipt=db.execute("SELECT * FROM audit_hq_continuation WHERE at=?",(row["at"],)).fetchone()
+        if receipt is None:
+            return row
+        if (row["state"]!="READY" or row["comment_id"] is not None
+            or not row["at"]+1800<receipt["approved_at"]<=now
+            or receipt["fingerprint"]!=row["fingerprint"]
+            or db.execute("SELECT 1 FROM audit_hq_attempts WHERE at=?",(row["at"],)).fetchone()
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}",receipt["approval_ref"])
+            or not row["body"].startswith(PREFIX)):
+            raise ValueError("CONTINUATION_CONFLICT")
+        packet=json.loads(row["body"][len(PREFIX):])
+        if (packet.get("digest")!=receipt["digest"] or core.digest(packet.get("status"))!=receipt["digest"]
+            or packet["status"]["checked_at"]!=row["at"]
+            or row["body"]!=PREFIX+core.canonical({"digest":receipt["digest"],"status":packet["status"]})):
+            raise ValueError("CONTINUATION_CONFLICT")
+    return None
+
+def review_ready(db,source,at,now):
+    row=db.execute("SELECT * FROM audit_hq_outbox WHERE at=?",(at,)).fetchone()
+    if not row or row["state"]!="READY" or row["comment_id"] is not None:
+        raise ValueError("READY_ROW_REQUIRED")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='audit_hq_attempts'").fetchone():
+        if db.execute("SELECT 1 FROM audit_hq_attempts WHERE at=?",(at,)).fetchone():
+            raise ValueError("ATTEMPT_EXISTS")
+    digest=validate_historical(row,source,now)
+    state="STALE_READY" if now-at>1800 else "READY"
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='audit_hq_continuation'").fetchone():
+        prior=db.execute("SELECT digest,fingerprint FROM audit_hq_continuation WHERE at=?",(at,)).fetchone()
+        if prior:
+            if tuple(prior)!=(digest,row["fingerprint"]) or state!="STALE_READY":
+                raise ValueError("CONTINUATION_CONFLICT")
+            state="HELD_UNSENT"
+    return {"state":state,"at":at,"digest":digest,"original_state":"READY",
+            "post_attempted":False,"delivery_verified":False,"execution_authorized":False}
+
+def approve_continuation(db,source,at,digest,approval_ref,now):
+    """Bind a single reviewed stale *unattempted* item to owner authorization."""
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}",approval_ref or ""):
+        raise ValueError("APPROVAL_REQUIRED")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        review=review_ready(db,source,at,now)
+        if review["digest"]!=digest or review["state"]=="READY":
+            raise ValueError("REVIEWED_STALE_DIGEST_REQUIRED")
+        previous=db.execute("SELECT approval_ref,approved_at FROM audit_hq_continuation WHERE at=?",(at,)).fetchone()
+        if previous:
+            if previous[0]!=approval_ref or not at+1800<previous[1]<=now:
+                raise ValueError("APPROVAL_CONFLICT")
+        else:
+            db.execute("""INSERT INTO audit_hq_continuation
+                SELECT at,?,fingerprint,?,? FROM audit_hq_outbox WHERE at=?""",
+                (digest,approval_ref,now,at))
+    return {**review,"state":"HELD_UNSENT"}
+
 def prepare(db,p,now):
     status=project(p,now);at=status["checked_at"]
     fp=core.digest({"state":status["state"],"findings":status["findings"],"hq_delivery_unconfirmed":status["hq_delivery_unconfirmed"]})
-    row=db.execute("SELECT at,fingerprint FROM audit_hq_checkpoint WHERE id=1").fetchone()
-    if row and at<row[0]:raise ValueError("AUDIT_CLOCK_REGRESSION")
-    if row and at==row[0] and fp!=row[1]:raise ValueError("AUDIT_CONFLICT")
     with db:
-        if (row is None and status["state"]=="PASS") or (row and fp==row[1]):
-            # Initial healthy check or unchanged findings: no external post.
-            db.execute("INSERT OR REPLACE INTO audit_hq_checkpoint VALUES(1,?,?)",(at,fp))
-        else:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT at,fingerprint FROM audit_hq_checkpoint WHERE id=1").fetchone()
+        if row and at<row[0]:raise ValueError("AUDIT_CLOCK_REGRESSION")
+        if row and at==row[0] and fp!=row[1]:raise ValueError("AUDIT_CONFLICT")
+        # Re-announce unchanged findings only from a new digest-verified source
+        # snapshot after the most recent outbox item has been held.
+        last=db.execute("""SELECT o.at,c.approved_at FROM audit_hq_outbox o
+            LEFT JOIN audit_hq_continuation c USING(at) ORDER BY o.at DESC LIMIT 1""").fetchone()
+        resume=last and last[1] is not None and at>last[1]
+        if (not row and status["state"]!="PASS") or (row and fp!=row[1]) or resume:
             body=PREFIX+core.canonical({"digest":core.digest(status),"status":status})
             db.execute("INSERT INTO audit_hq_outbox VALUES(?,?,?,'READY',NULL)",(at,fp,body))
-            db.execute("INSERT OR REPLACE INTO audit_hq_checkpoint VALUES(1,?,?)",(at,fp))
-    return db.execute("SELECT * FROM audit_hq_outbox WHERE state!='SENT' ORDER BY at LIMIT 1").fetchone()
+        db.execute("INSERT OR REPLACE INTO audit_hq_checkpoint VALUES(1,?,?)",(at,fp))
+        return pending(db,now)
+
 def validate_historical(row,source,now):
     raw=source.execute("SELECT body,digest FROM audits WHERE at=?",(row["at"],)).fetchone()
     if not raw:raise ValueError("SOURCE_AUDIT_MISSING")
@@ -129,40 +194,80 @@ def reconcile(db,source,api,now,expected_actor,at,*,apply=False,expected_comment
     except BaseException:db.rollback();raise
     return {**result,"local_state":"SENT"}
 
-def publish(db,api,expected_actor,now):
-    if api.actor()!=expected_actor:raise ValueError("PUBLISHER_IDENTITY")
-    row=db.execute("SELECT * FROM audit_hq_outbox WHERE state!='SENT' ORDER BY at LIMIT 1").fetchone()
+def publish(db,api,expected_actor,now,*,source):
+    if api.actor()!=hq.bounded(expected_actor,1):raise ValueError("PUBLISHER_IDENTITY")
+    row=pending(db,now)
     if not row:return "NO_CHANGE"
-    # Reconcile uncertain delivery even if old. Do not post stale unsent records.
-    matches=[c for c in api.comments() if c.get("body")==row["body"]]
+    if row["state"] not in ("READY","DELIVERY_UNKNOWN") or row["comment_id"] is not None:
+        raise ValueError("OUTBOX_STATE")
+    if row["state"]=="READY" and not 0<=now-row["at"]<=1800:return "STALE_PENDING"
+    sha=validate_historical(row,source,now)
+    if row["state"]=="DELIVERY_UNKNOWN":
+        if now-row["at"]>1800:return "DELIVERY_UNKNOWN"  # reviewed historical apply only
+        proof=reconcile(db,source,api,now,expected_actor,row["at"])
+        if proof["state"]!="REMOTE_PUBLICATION_VERIFIED":return "DELIVERY_UNKNOWN"
+        return reconcile(db,source,api,now,expected_actor,row["at"],apply=True,
+                         expected_comment_id=proof["comment_id"])["local_state"]
+    if db.execute("SELECT 1 FROM audit_hq_attempts WHERE at=?",(row["at"],)).fetchone():
+        raise ValueError("ATTEMPT_EXISTS")
+    matches=[]
+    for c in api.comments():
+        body=c.get("body")
+        if body==row["body"]:matches.append(c)
+        elif isinstance(body,str) and body.startswith(PREFIX):
+            try:other=json.loads(body[len(PREFIX):])
+            except ValueError:continue
+            if isinstance(other,dict) and other.get("digest")==sha:raise ValueError("REMOTE_DIGEST_CONFLICT")
     if len(matches)>1:raise ValueError("DUPLICATE_REMOTE_AUDIT")
     if matches:
         c=matches[0]
         if hq.actor_id(c)!=expected_actor:raise ValueError("REMOTE_ACTOR_MISMATCH")
-        attempt=db.execute("SELECT attempted FROM audit_hq_attempts WHERE at=?",(row["at"],)).fetchone()
-        if row["state"]=="DELIVERY_UNKNOWN" and not attempt:return "DELIVERY_UNKNOWN"
-        created=hq.epoch(c["created_at"])
-        if c["created_at"]!=c["updated_at"] or not max(row["at"],attempt[0] if attempt else 0)<=created<=now:raise ValueError("REMOTE_TIME_OR_EDIT_MISMATCH")
-        cid=hq.bounded(c["id"],1)
-    elif row["state"]=="DELIVERY_UNKNOWN":return "DELIVERY_UNKNOWN"
-    elif not 0<=now-row["at"]<=1800:return "STALE_PENDING"
+        cid=hq.post_receipt(c,row["body"],expected_actor,row["at"],now)
     else:
         with db:
-            cur=db.execute("UPDATE audit_hq_outbox SET state='DELIVERY_UNKNOWN' WHERE at=? AND state='READY'",(row["at"],))
+            cur=db.execute("""UPDATE audit_hq_outbox SET state='DELIVERY_UNKNOWN'
+                WHERE at=? AND state='READY' AND body=? AND comment_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM audit_hq_continuation WHERE at=?)""",
+                (row["at"],row["body"],row["at"]))
             if cur.rowcount!=1:raise ValueError("OUTBOX_CHANGED")
             db.execute("INSERT INTO audit_hq_attempts VALUES(?,?)",(row["at"],now))
         c=api.post(row["body"])
-        if hq.actor_id(c)!=expected_actor or c.get("body")!=row["body"]:raise ValueError("RECEIPT_MISMATCH")
-        cid=hq.bounded(c["id"],1)
-    with db:db.execute("UPDATE audit_hq_outbox SET state='SENT',comment_id=? WHERE at=?",(cid,row["at"]))
+        cid=hq.post_receipt(c,row["body"],expected_actor,now,api.receipt_time())
+    with db:
+        cur=db.execute("""UPDATE audit_hq_outbox SET state='SENT',comment_id=?
+            WHERE at=? AND state=? AND body=? AND comment_id IS NULL""",
+            (cid,row["at"],row["state"] if matches else "DELIVERY_UNKNOWN",row["body"]))
+        if cur.rowcount!=1:raise ValueError("OUTBOX_CHANGED")
     return "SENT"
 def main():
     p=argparse.ArgumentParser();p.add_argument("--audit-db",required=True);p.add_argument("--outbox-db",required=True)
-    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile"));p.add_argument("--token-file");p.add_argument("--publisher-id",type=int)
+    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile","review-ready","approve-continuation"));p.add_argument("--token-file");p.add_argument("--publisher-id",type=int)
     p.add_argument("--at",type=int);p.add_argument("--comment-id",type=int)
+    p.add_argument("--digest");p.add_argument("--approval-ref")
     args=p.parse_args();os.umask(0o077)
     src=Path(args.audit_db).resolve(strict=True);dst=Path(args.outbox_db).resolve()
     if src==dst or (dst.exists() and os.path.samefile(src,dst)):raise ValueError("SEPARATE_LEDGER_REQUIRED")
+    if args.action in ("review-ready","approve-continuation"):
+        from contextlib import nullcontext
+        apply=args.action=="approve-continuation"
+        if args.at is None or not dst.is_file():raise ValueError("EXISTING_ROW_REQUIRED")
+        if apply and (os.getenv("QT_HQ_CONTINUATION_ENABLED")!="1" or not args.digest or not args.approval_ref):
+            raise ValueError("CONTINUATION_DISABLED")
+        with core.locked(dst) if apply else nullcontext():
+            reader=audit.open_readonly(src)
+            db=sqlite3.connect(dst.as_uri()+"?mode=rw",uri=True) if apply else audit.open_readonly(dst)
+            db.row_factory=sqlite3.Row
+            try:
+                reader.execute("BEGIN")
+                if apply:
+                    init(db)
+                    result=approve_continuation(db,reader,args.at,args.digest,args.approval_ref,int(time.time()))
+                else:
+                    db.execute("BEGIN")
+                    result=review_ready(db,reader,args.at,int(time.time()))
+                print(core.canonical(result))
+            finally:reader.close();db.close()
+        return
     if args.action!="prepare" and (os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1" or not args.token_file or not args.publisher_id):raise ValueError("EXCHANGE_DISABLED")
     if args.action in ("reconcile","apply-reconcile"):
         if args.at is None:raise ValueError("AT_REQUIRED")
@@ -194,7 +299,11 @@ def main():
                 print(row["body"] if row else '{"state":"NO_CHANGE"}');return
             if os.getenv("QT_HQ_EXCHANGE_ENABLED")!="1" or not args.token_file or not args.publisher_id:
                 raise ValueError("EXCHANGE_DISABLED")
-            print(core.canonical({"delivery":publish(db,hq.GitHub(local.read_key(args.token_file).decode("ascii")),args.publisher_id,now),
-                "execution_authorized":False}))
+            reader=audit.open_readonly(src)
+            try:
+                reader.execute("BEGIN")
+                delivery=publish(db,hq.GitHub(local.read_key(args.token_file).decode("ascii")),args.publisher_id,now,source=reader)
+                print(core.canonical({"delivery":delivery,"execution_authorized":False}))
+            finally:reader.close()
         finally:db.close()
 if __name__=="__main__":main()
