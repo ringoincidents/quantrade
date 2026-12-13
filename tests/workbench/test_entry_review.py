@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime
 from pathlib import Path
 
@@ -42,6 +43,17 @@ class Intake(unittest.TestCase):
         result = work.run(self.root, self.doc, lambda *_: self.fail("not approved"))
         self.assertEqual({r["reason"] for r in result["rows"]}, {"APPROVAL_MISMATCH"})
 
+    def test_stored_revocation_checked_before_reader_and_rejection_persisted(self):
+        revoked = dict(self.doc, revocations=[dict(ref="withdrawn", operator="fixture",
+                       target_hash=local.digest(self.doc["targets"][0]), revoked_at=self.doc["as_of"])])
+        work.run(self.root, revoked, adapter)
+        with self.assertRaisesRegex(ValueError, "MISSING_PRIOR_REVOCATION"):
+            work.run(self.root, self.doc, lambda *_: self.fail("prior revocation ignored"))
+        with sqlite3.connect(self.db) as con:
+            self.assertEqual(con.execute("SELECT reason FROM rejected_runs").fetchall(), [("MISSING_PRIOR_REVOCATION",)])
+        with self.assertRaisesRegex(ValueError, "NEWER_RUN_REJECTED"):
+            work.read_latest(self.db)
+
     def test_wrong_session_or_adjustment(self):
         def wrong(i, d):
             if i.endswith("_A"):
@@ -65,6 +77,18 @@ class Intake(unittest.TestCase):
                         retrieved_at=datetime.fromisoformat("2026-11-27T16:00:00+09:00"))
         with self.assertRaisesRegex(ValueError, "MANUAL_CONFIRMATION"):
             work.run(self.root, doc, read)
+        def no_read(*_):
+            self.fail("no matching declaration at the report date")
+        missing = work.run(self.root, doc, no_read, reference_confirmed=True)
+        self.assertEqual(missing["rows"][0]["reason"], "LOCAL_RECORD_NOT_FOUND")
+        self.assertEqual(work.read_latest(self.db), missing)
+        with patch.object(local, "utcnow", return_value="2026-11-27T12:00:00+09:00"):
+            local.record_local_approval(self.root, target, approval["operator"])
+        earlier = dict(doc, as_of="2026-11-27T11:00:00+09:00",
+                       expected_sessions={"KRX": {"session_date":"2026-11-26", "close_at":"2026-11-26T15:30:00+09:00"}})
+        # Use a valid active interval and a completed session before the declaration.
+        after = work.run(self.root, earlier, no_read, reference_confirmed=True)
+        self.assertEqual(after["rows"][0]["reason"], "LOCAL_RECORD_AFTER_AS_OF")
         result = work.run(self.root, doc, read, reference_confirmed=True)
         self.assertEqual(work.read_latest(self.db), result)
         row = result["rows"][0]

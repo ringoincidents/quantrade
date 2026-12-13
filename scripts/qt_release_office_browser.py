@@ -4,6 +4,7 @@ Requires Python Playwright and Chromium. Use an owner-only temporary root
 outside a Git tree. No deployment, provider traffic or real Office sessions.
 """
 import ssl
+from datetime import datetime
 import subprocess
 import base64
 import hashlib
@@ -22,7 +23,7 @@ for directory in ("", "verification/private-office", "verification/operations-du
     sys.path.insert(0, str(ROOT / directory))
 import server
 import ui_authenticated
-from quantrade.workbench import local_report
+from quantrade.workbench import entry_review, local_report
 
 
 def main():
@@ -36,9 +37,16 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, QT_ENTRY_REPORT_ENABLED="1"):
         root = Path(tmp)
         doc = local_report.demo()
-        result = local_report.evaluate(doc)
-        local_report.save_run(root, doc, result, local_report.utcnow())
-        local_report.publish_run(root, result["run_id"])
+        quotes = {q["instrument"]:q for q in doc.pop("quotes")}
+        def read_close(instrument, session):
+            if instrument not in quotes:
+                raise TimeoutError("fixture")
+            quote = quotes[instrument]
+            return dict(payload={"status": "OK", "symbol": instrument.split(":")[1],
+                                 "from": session.isoformat(), "close": quote["price"]},
+                        adjusted=False, revision=quote["revision"],
+                        retrieved_at=datetime.fromisoformat(quote["retrieved_at"]))
+        entry_review.run(root, doc, read_close)
         app = ui_authenticated.Server(("127.0.0.1", 0), auth, manual_db=root/"manual.sqlite")
         cert, key = root/"fixture.crt", root/"fixture.key"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -73,7 +81,7 @@ def main():
                     link.click()
                     body = page.locator("#sheet-body")
                     body.get_by_text("종가 검토 · 합성 시험").wait_for()
-                    assert all(text in body.inner_text() for text in ("REVIEW", "WAIT", "BLOCKED"))
+                    assert all(text in body.inner_text() for text in ("REVIEW", "WAIT", "BLOCKED", "SYNTHETIC/MASSIVE", "종가를 수신하지 못했습니다."))
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     assert body.evaluate("node => node.scrollWidth <= node.clientWidth+1")
                     page.keyboard.press("Escape")

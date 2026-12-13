@@ -27,11 +27,17 @@ def run(directory, watchlist, read_close, *, reference_confirmed=False):
     doc["quotes"] = []
     synthetic = doc["mode"] == "SYNTHETIC"
     initial = report.evaluate(doc, manual_confirmed=reference_confirmed is True)
+    qualification = report.preflight_intake(directory, doc, initial, started)
     failures = {}
     for row in initial["rows"]:
         if row["reason"] != "MISSING_QUOTE":
             continue
         instrument = row["instrument"]
+        # A local declaration scopes reference reads only. Provider permission
+        # remains with the operator and the supplied read-only adapter.
+        if not synthetic and qualification[instrument] != "LOCAL_DECLARATION_RECORDED_UNAUTHENTICATED":
+            failures[instrument] = qualification[instrument]
+            continue
         session = date.fromisoformat(row["session_date"])
         try:
             raw = read_close(instrument, session)
@@ -68,7 +74,9 @@ def evaluate(doc):
     for row in result["rows"]:
         instrument = row["instrument"]
         failure = intake.get("failures", {}).get(instrument)
-        if row["reason"] == "MISSING_QUOTE" and failure in ("CLOSE_SOURCE_UNAVAILABLE", "CLOSE_RESPONSE_INVALID"):
+        if row["reason"] == "MISSING_QUOTE" and failure in (
+                "CLOSE_SOURCE_UNAVAILABLE", "CLOSE_RESPONSE_INVALID", "LOCAL_RECORD_NOT_FOUND",
+                "LOCAL_RECORD_MISMATCH", "LOCAL_RECORD_AFTER_AS_OF"):
             row["reason"] = failure
         if row["reason"] == "QUOTE_NOT_FINAL" and intake.get("scope") == "REFERENCE":
             quotes = [q for q in doc["quotes"] if q["instrument"] == instrument]
