@@ -41,6 +41,31 @@ def run(directory, watchlist, read_close, *, reference_confirmed=False, capture_
         if not synthetic and qualification[instrument] != "LOCAL_DECLARATION_RECORDED_UNAUTHENTICATED":
             failures[instrument] = qualification[instrument]
             continue
+        if capture_reference:
+            # Revalidate the exact target and stored local declaration before
+            # each callback. Never carry start-of-batch eligibility forward.
+            # No DB transaction is held over external I/O.
+            check = dict(doc, quotes=[], as_of=report.utcnow())
+            report.require(report.instant(check["as_of"])>=report.instant(started),
+                           "REFERENCE_CLOCK_REGRESSION")
+            fresh = report.evaluate(check, manual_confirmed=True)
+            current = next(x for x in fresh["rows"] if x["instrument"]==instrument)
+            if current["reason"]!="MISSING_QUOTE" or current["target_ref"]!=row["target_ref"]:
+                failures[instrument]="REFERENCE_APPROVAL_CHANGED"
+                continue
+            current_qualification = report.preflight_intake(directory, check, fresh, started)
+            if current_qualification[instrument]!="LOCAL_DECLARATION_RECORDED_UNAUTHENTICATED":
+                failures[instrument]=current_qualification[instrument]
+                continue
+            # Re-evaluate again after DB I/O, at the dispatch boundary.
+            check["as_of"]=report.utcnow()
+            report.require(report.instant(check["as_of"])>=report.instant(started),
+                           "REFERENCE_CLOCK_REGRESSION")
+            current=next(x for x in report.evaluate(check, manual_confirmed=True)["rows"]
+                         if x["instrument"]==instrument)
+            if current["reason"]!="MISSING_QUOTE" or current["target_ref"]!=row["target_ref"]:
+                failures[instrument]="REFERENCE_APPROVAL_CHANGED"
+                continue
         session = date.fromisoformat(row["session_date"])
         try:
             raw = read_close(instrument, session)
@@ -86,7 +111,7 @@ def evaluate(doc):
         failure = intake.get("failures", {}).get(instrument)
         if row["reason"] == "MISSING_QUOTE" and failure in (
                 "CLOSE_SOURCE_UNAVAILABLE", "CLOSE_RESPONSE_INVALID", "LOCAL_RECORD_NOT_FOUND",
-                "LOCAL_RECORD_MISMATCH", "LOCAL_RECORD_AFTER_AS_OF"):
+                "LOCAL_RECORD_MISMATCH", "LOCAL_RECORD_AFTER_AS_OF", "REFERENCE_APPROVAL_CHANGED"):
             row["reason"] = failure
         if row["reason"] == "QUOTE_NOT_FINAL" and intake.get("scope") == "REFERENCE":
             quotes = [q for q in doc["quotes"] if q["instrument"] == instrument]
