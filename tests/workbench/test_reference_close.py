@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from quantrade.workbench import entry_review as work, local_report as local
 from quantrade.workbench.reference_close import ReferenceClose
-from quantrade.workbench.reference_attempts import initialize, AttemptBudget
+from quantrade.workbench.reference_attempts import initialize, AttemptBudget, durable_connection
 
 
 AT=datetime(2026,12,13,2,0,tzinfo=timezone.utc)
@@ -35,13 +35,13 @@ class ReferenceTransport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"REFERENCE_SCOPE"):
             a("XNYS:IBM",DAY)
         self.assertEqual(calls,[])
-        self.assertEqual(a("KRX:000001",DAY)["endpoint"],"stk_bydd_trd")
-        result=a("XNYS:AAPL",DAY)
+        self.assertEqual(a("KRX:000001",DAY,dispatch_check=lambda:True)["endpoint"],"stk_bydd_trd")
+        result=a("XNYS:AAPL",DAY,dispatch_check=lambda:True)
         self.assertIs(result["adjusted"],False)
         self.assertEqual(result["payload"]["close"],Decimal("83.25"))
         self.assertEqual(result["retrieved_at"],AT)
         with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
-            a("XNYS:AAPL",DAY)
+            a("XNYS:AAPL",DAY,dispatch_check=lambda:True)
         self.assertEqual(calls,[
             ("https://data-dbg.krx.co.kr/svc/apis/sto/stk_bydd_trd?basDd=20261211","AUTH_KEY","fixture-kr"),
             ("https://api.massive.com/v1/open-close/AAPL/2026-12-11?adjusted=false","Authorization","Bearer fixture-us")])
@@ -58,9 +58,9 @@ class ReferenceTransport(unittest.TestCase):
         a=ReferenceClose({"XNYS:AAPL":"MASSIVE"},massive_key="fixture",
                          reference_confirmed=True,budget=self.budget,request=request,clock=lambda:AT)
         with self.assertRaises(OSError):
-            a("XNYS:AAPL",DAY)
+            a("XNYS:AAPL",DAY,dispatch_check=lambda:True)
         with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
-            a("XNYS:AAPL",DAY)
+            a("XNYS:AAPL",DAY,dispatch_check=lambda:True)
         self.assertEqual(len(calls),1)
 
 
@@ -153,10 +153,10 @@ class DurableAttempts(unittest.TestCase):
                                       reference_confirmed=True,budget=AttemptBudget(td),
                                       request=request,clock=lambda:AT)
             with self.assertRaises(TimeoutError):
-                adapter("XNYS:AAPL")("XNYS:AAPL",DAY)
+                adapter("XNYS:AAPL")("XNYS:AAPL",DAY,dispatch_check=lambda:True)
             for symbol in ("XNYS:AAPL","XNAS:AAPL"):
                 with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
-                    adapter(symbol)(symbol,DAY)
+                    adapter(symbol)(symbol,DAY,dispatch_check=lambda:True)
             self.assertEqual(len(calls),1)
             with self.assertRaises(FileExistsError):
                 initialize(td)
@@ -193,3 +193,72 @@ class DurableAttempts(unittest.TestCase):
             self.assertEqual(list(Path(td).iterdir()),[])
             with self.assertRaisesRegex(ValueError,"DURABLE_ATTEMPT_BUDGET_REQUIRED"):
                 ReferenceClose({"XNYS:AAPL":"MASSIVE"},reference_confirmed=True)
+
+
+    def test_delete_extra_durability_and_wrong_journal_rejected(self):
+        import sqlite3
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as td:
+            budget=initialize(td)
+            with closing(sqlite3.connect(budget.path)) as con:
+                durable_connection(con)
+                self.assertEqual(con.execute("PRAGMA journal_mode").fetchone(),("delete",))
+                self.assertEqual(con.execute("PRAGMA synchronous").fetchone(),(3,))
+                self.assertEqual(con.execute("PRAGMA journal_mode=WAL").fetchone(),("wal",))
+            calls=[]
+            a=ReferenceClose({"XNYS:AAPL":"MASSIVE"},massive_key="fixture",
+                             reference_confirmed=True,budget=budget,clock=lambda:AT,
+                             request=lambda *args:calls.append(args))
+            with self.assertRaisesRegex(ValueError,"ATTEMPT_JOURNAL_MODE"):
+                a("XNYS:AAPL",DAY,dispatch_check=lambda:True)
+            self.assertEqual(calls,[])
+
+    def test_expiry_or_revocation_during_reservation_consumes_without_dispatch(self):
+        for change in ("expiry","revocation"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as td:
+                root=Path(td)
+                doc=local.demo()
+                now=[AT]
+                boundary=(AT+timedelta(seconds=1)).isoformat()
+                target=dict(doc["targets"][0],instrument="KRX:000001",currency="KRW")
+                if change=="expiry":
+                    target["expires_at"]=boundary
+                approval=dict(ref=target["approval_ref"],operator="owner-fixture",
+                              target_hash=local.digest(target),approved_at=target["approved_at"])
+                doc.update(mode="MANUAL",targets=[target],approvals=[approval],
+                           enabled=[target["instrument"]],quotes=[],
+                           expected_sessions={"KRX":{"session_date":DAY.isoformat(),
+                                                      "close_at":"2026-12-11T15:30:00+09:00"}})
+                if change=="revocation":
+                    doc["revocations"]=[dict(ref="scheduled-revocation",operator="owner-fixture",
+                        target_hash=local.digest(target),revoked_at=boundary)]
+                budget=initialize(root)
+                reserve=budget.reserve
+                def delayed(*args):
+                    reserve(*args)
+                    now[0]+=timedelta(seconds=2)
+                calls=[]
+                adapter=ReferenceClose({"KRX:000001":"stk_bydd_trd"},krx_key="fixture",
+                    reference_confirmed=True,budget=budget,clock=lambda:now[0],
+                    request=lambda *args:calls.append(args))
+                with patch.object(local,"utcnow",side_effect=lambda:now[0].isoformat()):
+                    local.record_local_approval(root,target,"owner-fixture")
+                    with patch.object(budget,"reserve",side_effect=delayed):
+                        result=work.run(root,doc,adapter,reference_confirmed=True,capture_reference=True)
+                self.assertEqual(calls,[])
+                self.assertEqual(result["rows"][0]["reason"],"TARGET_NOT_CURRENT")
+                with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
+                    AttemptBudget(root).reserve(target["instrument"],DAY,now[0])
+                self.assertEqual(work.read_latest(root/"runs.sqlite3"),result)
+
+    def test_dispatch_guard_required(self):
+        with tempfile.TemporaryDirectory() as td:
+            budget=initialize(td)
+            calls=[]
+            adapter=ReferenceClose({"XNYS:AAPL":"MASSIVE"},massive_key="fixture",
+                reference_confirmed=True,budget=budget,clock=lambda:AT,
+                request=lambda *args:calls.append(args))
+            with self.assertRaisesRegex(ValueError,"REFERENCE_DISPATCH_CHECK_REQUIRED"):
+                adapter("XNYS:AAPL",DAY)
+            self.assertEqual(calls,[])
+            budget.reserve("XNYS:AAPL",DAY,AT)
