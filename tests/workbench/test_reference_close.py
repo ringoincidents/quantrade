@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from quantrade.workbench import entry_review as work, local_report as local
 from quantrade.workbench.reference_close import ReferenceClose
+from quantrade.workbench.reference_attempts import initialize, AttemptBudget
 
 
 AT=datetime(2026,12,13,2,0,tzinfo=timezone.utc)
@@ -15,6 +16,11 @@ DAY=date(2026,12,11)
 
 
 class ReferenceTransport(unittest.TestCase):
+    def setUp(self):
+        td=tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.budget=initialize(td.name)
+
     def test_fixed_routes_attempts_and_exact_decimal(self):
         calls=[]
         def request(url, header, key):
@@ -22,7 +28,7 @@ class ReferenceTransport(unittest.TestCase):
             return "HTTP_200", {"close":Decimal("83.25")}
         routes={"KRX:000001":"stk_bydd_trd","XNYS:AAPL":"MASSIVE"}
         a=ReferenceClose(routes,krx_key="fixture-kr",massive_key="fixture-us",
-                         reference_confirmed=True,request=request,clock=lambda:AT)
+                         reference_confirmed=True,budget=self.budget,request=request,clock=lambda:AT)
         self.assertEqual(calls,[])
         with self.assertRaisesRegex(ValueError,"REFERENCE_SESSION_MISMATCH"):
             a("KRX:000001",DAY-timedelta(days=1))
@@ -77,7 +83,7 @@ class ReferenceCapture(unittest.TestCase):
                 return "HTTP_200",{"OutBlock_1":[{"ISU_CD":"000001","BAS_DD":"20261211",
                                                 "TDD_CLSPRC":"80"}]}
             adapter=ReferenceClose({"KRX:000001":"stk_bydd_trd"},krx_key="fixture-kr",
-                                   reference_confirmed=True,request=request,clock=lambda:now[0])
+                                   reference_confirmed=True,budget=initialize(root),request=request,clock=lambda:now[0])
             with patch.object(local,"utcnow",side_effect=lambda:now[0].isoformat()):
                 missing=work.run(root,doc,adapter,reference_confirmed=True,capture_reference=True)
                 self.assertEqual(missing["rows"][0]["reason"],"LOCAL_RECORD_NOT_FOUND")
