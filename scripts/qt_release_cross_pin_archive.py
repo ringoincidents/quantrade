@@ -52,7 +52,8 @@ def stage(dest):
         ["git", "ls-files", "-z", "quantrade/*.py"], cwd=ROOT, text=True)
     paths.extend(Path(path) for path in package.split("\0") if path)
     paths.extend(OFFICE / (name + ".py") for name in (
-        "test_daily_reference_v2_client", "sop_local_cycle", "test_sop_local_cycle"))
+        "test_daily_reference_v2_client", "sop_local_cycle", "test_sop_local_cycle",
+        "test_daily_archive"))
     for path in paths:
         if not (ROOT / path).resolve().is_relative_to(ROOT):
             raise ValueError("SOURCE_PATH")
@@ -113,8 +114,12 @@ def probe(release, action, root):
                 import unittest
                 from test_sop_local_cycle import LocalCycleTest
                 case = LocalCycleTest("test_historical_market_lookup_cross_version_without_active_fallback")
-                result = unittest.TextTestRunner(verbosity=2).run(case)
-                assert result.testsRun == 1 and result.wasSuccessful() and not result.skipped
+                from test_daily_archive import ArchiveTest
+                crash = ArchiveTest("test_public_today_after_interrupted_publication_v1_and_v2")
+                suite = unittest.TestSuite([case, crash])
+                result = unittest.TextTestRunner(verbosity=2).run(suite)
+                assert result.testsRun == 2 and result.wasSuccessful() and not result.skipped
+                print("QT_ARCHIVE_ROOT_CRASH_READER_PASS", flush=True)
         return
     raw = pull.canonical(packet)
     sha, state = pull.archive(target, raw)
