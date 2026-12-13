@@ -56,25 +56,34 @@ def project(p,now):
     if len(detail)>findings.get("HQ_DELIVERY_UNCERTAIN",0):raise ValueError("DETAIL_COUNT")
     return {"schema":"QT_HQ_AUDIT_STATUS_V1","checked_at":at,"state":state,"hq_delivery_unconfirmed":detail,
             "findings":findings,"execution_authorized":False,"trade_authorized":False,"llm_calls":0}
+def validate_continuation(db,row,receipt,now):
+    """Use one fail-closed hold contract for both readback and delivery."""
+    if (row["state"]!="READY" or row["comment_id"] is not None
+        or type(receipt["approved_at"]) is not int
+        or not row["at"]+1800<receipt["approved_at"]<=now
+        or receipt["fingerprint"]!=row["fingerprint"]
+        or db.execute("SELECT 1 FROM audit_hq_attempts WHERE at=?",(row["at"],)).fetchone()
+        or not isinstance(receipt["approval_ref"],str)
+        or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}",receipt["approval_ref"])
+        or not isinstance(row["body"],str) or not row["body"].startswith(PREFIX)):
+        raise ValueError("CONTINUATION_CONFLICT")
+    try:
+        packet=json.loads(row["body"][len(PREFIX):])
+        if (packet.get("digest")!=receipt["digest"]
+            or core.digest(packet.get("status"))!=receipt["digest"]
+            or packet["status"]["checked_at"]!=row["at"]
+            or row["body"]!=PREFIX+core.canonical({"digest":receipt["digest"],"status":packet["status"]})):
+            raise ValueError("CONTINUATION_CONFLICT")
+    except (ValueError,TypeError,KeyError,AttributeError,RecursionError) as exc:
+        raise ValueError("CONTINUATION_CONFLICT") from exc
+
 def pending(db,now):
-    # A continuation is a hold, never a successful delivery. Keep READY unchanged
-    # so even rollback to an older reader cannot replay an expired item.
+    # A continuation is a hold, never a successful delivery.
     for row in db.execute("SELECT * FROM audit_hq_outbox WHERE state!='SENT' ORDER BY at"):
         receipt=db.execute("SELECT * FROM audit_hq_continuation WHERE at=?",(row["at"],)).fetchone()
         if receipt is None:
             return row
-        if (row["state"]!="READY" or row["comment_id"] is not None
-            or not row["at"]+1800<receipt["approved_at"]<=now
-            or receipt["fingerprint"]!=row["fingerprint"]
-            or db.execute("SELECT 1 FROM audit_hq_attempts WHERE at=?",(row["at"],)).fetchone()
-            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}",receipt["approval_ref"])
-            or not row["body"].startswith(PREFIX)):
-            raise ValueError("CONTINUATION_CONFLICT")
-        packet=json.loads(row["body"][len(PREFIX):])
-        if (packet.get("digest")!=receipt["digest"] or core.digest(packet.get("status"))!=receipt["digest"]
-            or packet["status"]["checked_at"]!=row["at"]
-            or row["body"]!=PREFIX+core.canonical({"digest":receipt["digest"],"status":packet["status"]})):
-            raise ValueError("CONTINUATION_CONFLICT")
+        validate_continuation(db,row,receipt,now)
     return None
 
 def review_ready(db,source,at,now):
@@ -87,10 +96,11 @@ def review_ready(db,source,at,now):
     digest=validate_historical(row,source,now)
     state="STALE_READY" if now-at>1800 else "READY"
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='audit_hq_continuation'").fetchone():
-        prior=db.execute("SELECT digest,fingerprint FROM audit_hq_continuation WHERE at=?",(at,)).fetchone()
+        prior=db.execute("SELECT * FROM audit_hq_continuation WHERE at=?",(at,)).fetchone()
         if prior:
-            if tuple(prior)!=(digest,row["fingerprint"]) or state!="STALE_READY":
+            if prior["digest"]!=digest or state!="STALE_READY":
                 raise ValueError("CONTINUATION_CONFLICT")
+            validate_continuation(db,row,prior,now)
             state="HELD_UNSENT"
     return {"state":state,"at":at,"digest":digest,"original_state":"READY",
             "post_attempted":False,"delivery_verified":False,"execution_authorized":False}
