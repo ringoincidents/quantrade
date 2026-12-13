@@ -1,0 +1,94 @@
+"""Synthetic transport and real-reference capture contract; never use network."""
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from quantrade.workbench import entry_review as work, local_report as local
+from quantrade.workbench.reference_close import ReferenceClose
+
+
+AT=datetime(2026,12,13,2,0,tzinfo=timezone.utc)
+DAY=date(2026,12,11)
+
+
+class ReferenceTransport(unittest.TestCase):
+    def test_fixed_routes_attempts_and_exact_decimal(self):
+        calls=[]
+        def request(url, header, key):
+            calls.append((url,header,key))
+            return "HTTP_200", {"close":Decimal("83.25")}
+        routes={"KRX:000001":"stk_bydd_trd","XNYS:AAPL":"MASSIVE"}
+        a=ReferenceClose(routes,krx_key="fixture-kr",massive_key="fixture-us",
+                         reference_confirmed=True,request=request,clock=lambda:AT)
+        self.assertEqual(calls,[])
+        with self.assertRaisesRegex(ValueError,"REFERENCE_SESSION_MISMATCH"):
+            a("KRX:000001",DAY-timedelta(days=1))
+        with self.assertRaisesRegex(ValueError,"REFERENCE_SCOPE"):
+            a("XNYS:IBM",DAY)
+        self.assertEqual(calls,[])
+        self.assertEqual(a("KRX:000001",DAY)["endpoint"],"stk_bydd_trd")
+        result=a("XNYS:AAPL",DAY)
+        self.assertIs(result["adjusted"],False)
+        self.assertEqual(result["payload"]["close"],Decimal("83.25"))
+        self.assertEqual(result["retrieved_at"],AT)
+        with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
+            a("XNYS:AAPL",DAY)
+        self.assertEqual(calls,[
+            ("https://data-dbg.krx.co.kr/svc/apis/sto/stk_bydd_trd?basDd=20261211","AUTH_KEY","fixture-kr"),
+            ("https://api.massive.com/v1/open-close/AAPL/2026-12-11?adjusted=false","Authorization","Bearer fixture-us")])
+
+    def test_confirmation_route_and_failure(self):
+        with self.assertRaisesRegex(ValueError,"REFERENCE_CONFIRMATION_REQUIRED"):
+            ReferenceClose({"XNYS:AAPL":"MASSIVE"})
+        with self.assertRaisesRegex(ValueError,"REFERENCE_ROUTE"):
+            ReferenceClose({"KRX:000001":"arbitrary"},reference_confirmed=True)
+        calls=[]
+        def request(*args):
+            calls.append(args)
+            return "HTTP_429",None
+        a=ReferenceClose({"XNYS:AAPL":"MASSIVE"},massive_key="fixture",
+                         reference_confirmed=True,request=request,clock=lambda:AT)
+        with self.assertRaises(OSError):
+            a("XNYS:AAPL",DAY)
+        with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
+            a("XNYS:AAPL",DAY)
+        self.assertEqual(len(calls),1)
+
+
+class ReferenceCapture(unittest.TestCase):
+    def test_approval_before_request_and_observed_as_of_after_request(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            doc=local.demo()
+            target=dict(doc["targets"][0],instrument="KRX:000001",currency="KRW")
+            approval=dict(doc["approvals"][0],operator="owner-fixture",target_hash=local.digest(target))
+            doc.update(mode="MANUAL",targets=[target],approvals=[approval],
+                       enabled=["KRX:000001"],quotes=[],
+                       expected_sessions={"KRX":{"session_date":DAY.isoformat(),
+                                                  "close_at":"2026-12-11T15:30:00+09:00"}})
+            now=[AT]
+            calls=[]
+            def request(*args):
+                calls.append(args)
+                now[0]+=timedelta(seconds=2)
+                return "HTTP_200",{"OutBlock_1":[{"ISU_CD":"000001","BAS_DD":"20261211",
+                                                "TDD_CLSPRC":"80"}]}
+            adapter=ReferenceClose({"KRX:000001":"stk_bydd_trd"},krx_key="fixture",
+                                   reference_confirmed=True,request=request,clock=lambda:now[0])
+            with patch.object(local,"utcnow",side_effect=lambda:now[0].isoformat()):
+                missing=work.run(root,doc,adapter,reference_confirmed=True,capture_reference=True)
+                self.assertEqual(missing["rows"][0]["reason"],"LOCAL_RECORD_NOT_FOUND")
+                self.assertEqual(calls,[])
+                local.record_local_approval(root,target,approval["operator"])
+                now[0]+=timedelta(seconds=1)
+                result=work.run(root,doc,adapter,reference_confirmed=True,capture_reference=True)
+            self.assertEqual(len(calls),1)
+            self.assertEqual(result["as_of"],(AT+timedelta(seconds=3)).isoformat())
+            row=result["rows"][0]
+            self.assertEqual((row["status"],row["reason"],row["reference_price"]),
+                             ("BLOCKED","QUOTE_NOT_FINAL","80"))
+            self.assertEqual(work.read_latest(root/"runs.sqlite3"),result)
+            self.assertNotIn("fixture-kr",(root/"runs.sqlite3").read_bytes().decode("latin1"))
