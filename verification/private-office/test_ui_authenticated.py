@@ -178,7 +178,9 @@ class AuthUI(unittest.TestCase):
             p=Groups();p.feed(raw)
             self.assertGreaterEqual(p.groups,2)
             self.assertEqual(p.depth,0)
-            self.assertIn("qt-sop-clock",p.ids)
+            self.assertEqual(len(p.ids),len(set(p.ids)))
+            self.assertTrue({"qt-sop-clock","qt-unknown","qt-connected","qt-generation"} <= set(p.ids))
+            self.assertEqual(len(p.links),len({h for h,_ in p.links}))
             if space=="office":
                 self.assertEqual(sum(h=="/assets/manual" for h,_ in p.links),1)
                 self.assertIn(("/workspace/detail?path=%2Foperations",0),p.links)

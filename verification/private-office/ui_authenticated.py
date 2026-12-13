@@ -1,7 +1,7 @@
 """Same-origin, authenticated three-space UI over the existing verification office.
 No new data acquisition, authorization, trading or storage capabilities.
 """
-import os,json,re
+import os,json,re,sqlite3
 from http.server import ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs,quote
 import server as legacy
@@ -62,30 +62,171 @@ def render_duty(v,space):
         out+='<p class="notice">Holdings 실제 인수 및 독립 감사와 별도입니다.</p>'
     return out
 
-def fold_section(html,title):
-    """Fold a known flat section; retain its contents and existing routes."""
-    start='<section class="block"><h2>'+title+'</h2>'
-    if html.count(start)!=1:return html
-    at=html.index(start)+len(start)
-    end=html.index("</section>",at)
-    content=html[at:end]
-    # Do not partially fold nested sections or unexpected markup.
-    if "<section" in content:return html
-    return html[:at-len(start)]+'<section class="block"><details class="qt-fold"><summary>'+title+'</summary>'+content+'</details>'+html[end:]
+OWNER_CSS = """
+:root{--ink:#171717;--hair:#d9d9d7;--fog:#f4f4f2}
+body{color:var(--ink);background:#d7d7d5;word-break:keep-all;overflow-wrap:anywhere}
+.shell{max-width:1040px}.paper{padding:26px clamp(18px,4vw,52px) 36px}
+.rail{width:62px;padding-top:52px;top:0}.rail a{font-weight:550;border:0!important;color:#444;padding:17px 0}
+.rail a[aria-current=page]{box-shadow:inset 3px 0 #161616;color:#000}
+.mast{align-items:center;letter-spacing:.02em}.mast span:first-child{letter-spacing:.16em;font-weight:750;color:#141414}
+.title{font-size:29px;font-weight:650;margin:14px 0;letter-spacing:-.05em}
+.qt-summary{padding:14px 0;border-top:2px solid var(--ink);border-bottom:1px solid var(--ink)}
+.qt-head,.qt-totals{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.qt-head h2{font-size:14px;margin:0}.qt-head span{font-size:12px;font-weight:600}
+.qt-head span:before{content:'';display:inline-block;width:7px;height:7px;border:1px solid;border-radius:50%;margin-right:5px}
+.qt-head [data-verified="true"]:before{background:#161616}
+.qt-totals{margin:15px 0 11px}.qt-totals>div{flex:1;padding-left:14px;border-left:1px solid var(--hair)}
+.qt-totals>div:first-child{padding-left:0;border:none}.qt-totals b{font-size:25px;font-weight:550;line-height:1.15}
+.qt-totals small,.qt-time,.qt-caption{font-size:12px;color:#555}
+.qt-time{margin:2px 0}.qt-caption{margin:14px 0 6px}
+.qt-work{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 16px}
+.qt-work>a{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:65px;text-decoration:none;
+ padding:13px 15px;border:1px solid #bcbcb9;background:var(--fog);font-size:15px;font-weight:600;letter-spacing:-.025em}
+.qt-work>a:first-child{background:#191919;color:white;border-color:#191919}.qt-work small{font-weight:400;margin-top:3px}
+.qt-work>a:first-child small{color:#ddd}.qt-work>a:hover,.qt-fold>summary:hover{box-shadow:inset 0 0 0 1px var(--ink)}
+.qt-work>a:after{content:'';border:solid currentColor;border-width:1px 1px 0 0;width:6px;height:6px;transform:rotate(45deg);flex:none}
+.qt-fold{border-top:1px solid var(--hair)}.qt-fold:last-child{border-bottom:1px solid var(--hair)}
+.qt-fold>summary{display:flex;align-items:center;justify-content:space-between;list-style:none;cursor:pointer;
+ min-height:48px;padding:11px 3px;font-weight:550}.qt-fold>summary::-webkit-details-marker{display:none}
+.qt-fold>summary:after{content:"+";font-size:18px;line-height:1;font-weight:400}
+.qt-fold[open]>summary:after{content:"−"}.qt-fold[open]>summary{border-bottom:1px solid var(--hair)}
+.qt-fold>summary:focus-visible{outline:2px solid #111;outline-offset:2px}.qt-fold>div{padding:6px 3px 16px}
+.qt-fold .item:last-child{border-bottom:0}.qt-fold button{min-height:44px;padding:8px 14px}
+.qt-fold .row b{font-weight:500}.qt-fold .row small{display:inline;margin-left:5px}
+.qt-org{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 30px}
+.qt-org h3{font-size:12px;color:#666;margin-bottom:0}.qt-org a{text-decoration:none;font-size:13px}
+.qt-org strong{font-size:12px}.qt-time time{white-space:nowrap}
+.sheethead{position:sticky;top:-22px;background:white;z-index:2;padding-top:12px}.sheethead h2{min-width:0}
+.sheetbody table{table-layout:fixed;word-break:normal}.sheetbody .row{flex-wrap:wrap}.close{width:44px;height:44px}
+@media(min-width:800px){.qt-work{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}.qt-work>a{min-height:80px}
+ .qt-summary{display:grid;grid-template-columns:1fr 1fr;gap:4px 32px;align-items:center}.qt-totals{grid-area:1/2/4/3;margin:0}
+ .qt-head{justify-content:flex-start;gap:18px}.qt-time{grid-column:1}.qt-fold>summary{min-height:51px}}
+@media(max-width:540px){.rail{width:44px;padding-top:41px}.paper{padding:16px 14px 28px}.title{font-size:25px;margin:11px 0}
+ .qt-work>a{padding:11px;font-size:14px}.qt-work small{font-size:11px}.qt-org{grid-template-columns:1fr}
+ .qt-totals>div{padding-left:10px}.qt-totals small{font-size:11px}.qt-head h2{font-size:13px}
+ dialog{padding:14px}.sheethead{top:-14px}.sheethead h2{font-size:18px}.sheetbody{word-break:normal}}
+@media(max-width:360px){.qt-work>a{padding:10px 8px;font-size:13px}.qt-work>a:after{display:none}
+ .qt-totals>div{padding-left:6px}.qt-head{flex-wrap:wrap}.qt-work small{letter-spacing:-.045em}}
+"""
 
 
-def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,stage_pull=False):
-    h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
-    h=h.replace('<h1 class="title">',sop_clock.render(datetime.now(timezone.utc),duty_view)+'<h1 class="title">',1)
-    # Keep provenance adjacent to the relevant data; only relocate generic settings.
+def group(label, body):
+    return '<details class="qt-fold"><summary>'+ui.E(label)+'</summary><div>'+body+'</div></details>'
+
+
+def action(path, label, hint):
+    href = path if path in ("/assets/manual", "/chart-lab") else "/workspace/detail?path="+quote(path,safe="")
+    return '<a href="'+href+'"><span>'+ui.E(label)+'<small>'+ui.E(hint)+'</small></span></a>'
+
+
+def overview():
+    return """<section class="qt-summary" aria-label="실제 기관 연구 원장">
+<div class="qt-head"><h2>기관 원장 · 15개 부서</h2><span id="qt-connected" role="status">조회 중</span></div>
+<div class="qt-totals">
+<div><small>참고 분석</small><b id="qt-partial">—</b></div>
+<div><small>차단</small><b id="qt-blocked">—</b></div>
+<div><small>미확인</small><b id="qt-unknown">15</b></div></div>
+<p class="qt-time" id="qt-generation">서명된 원장 수신 대기</p>
+<p class="qt-time" id="qt-actual-report">보고서 시각 미확인</p></section>"""
+
+
+def organization():
+    groups = {"총괄·심의·감사":("HQ","IC","AUD"), **ops.GROUPS}
+    parts = []
+    for label, roles in groups.items():
+        items = ['<h3>'+ui.E(label)+'</h3>']
+        for role in roles:
+            href = "/workspace/detail?path="+quote(ops.PATH+"/live/"+role,safe="")
+            items.append('<a class="row" href="'+href+'"><span>'+ui.E(ops.ROLES[role])+
+                         '<small>'+role+'</small></span><strong id="qt-role-'+role+'">미확인</strong></a>')
+        parts.append('<div>'+"".join(items)+'</div>')
+    return '<div class="qt-org">'+"".join(parts)+'</div>'
+
+
+def asset_summary(manual_db, private_locked):
+    if private_locked:
+        return "개인 암호화 저장소 잠김 또는 미검증"
+    if not manual_db:
+        return "개인 저장소 미설정 · 실제 자산 미확인"
+    try:
+        _, snapshot = manual_office.read_current(manual_db)
+        if snapshot is None:
+            return "수동 스냅샷 미입력"
+        nav = snapshot["nav_krw"]
+        return "수동 입력 · "+str(snapshot["as_of"])+" · "+("미확정" if nav is None else str(nav)+" KRW")
+    except (ValueError, OSError, TypeError, KeyError, ArithmeticError, sqlite3.Error):
+        return "개인 저장소 접근 또는 검증 실패"
+
+
+def owner_content(space, manual_db, private_locked, duty_view, chart, entry, fx):
+    sections = []
     if space=="field":
-        v="미확보"
-        if fx_db:
-            try:
-                fx=official_archive.read(fx_db,"FED_H10","KRW_USD");v=fx["latest_value"]+" · "+fx["latest_observation"]+" (주간 공개 참고값)"
-            except Exception:v="자료 검증 실패"
-        h=h.replace("<h2>거시경제</h2>","<h2>거시경제</h2><p>원/달러 "+ui.E(v)+"</p>")
-        h=h.replace('<p class="muted">실시간 가격 및 위험 모델 미연결</p>', '<p class="muted">실시간 가격 및 위험 모델 미연결</p>'+detail("/market","시장 상황실 · 전체 지표"))
+        tasks = (action("/market","시장 상황실","지표와 거래 일정")+
+                 action("/market/sources","데이터 출처","수집 상태 확인")+
+                 action("/market/rates","미 국채 금리","만기별 수익률")+
+                 action("/market/bls","미국 물가·고용","발표 자료"))
+        market = ui.market_room.snapshot()
+        note = "시장 국면 미판정 · 실시간 가격 및 위험 모델 미연결"
+        macro = "".join('<div class="row"><span>'+ui.E(x["label"])+'<small>'+ui.E(x["period"])+' · '+
+                         ui.E(x["release_date"])+' 발표</small></span><strong>'+ui.E(x["value"])+'</strong></div>'
+                         for x in market["macro"])
+        sections.append(group("경제 일정 · "+market["calendar"]["month"], ui.calendar_html(market)))
+        sections.append(group("거시경제",'<p>원/달러 '+ui.E(fx)+'</p>'+macro+
+                              detail("/market/macro/D","일별 거시 지표")+detail("/market/macro/M","월별 거시 지표")))
+        sections.append(group("합성 검증 · 시장과 운용",detail("/market/demo/baseline","시장 국면 실험")+
+                              detail("/reports/demo/baseline","안전마진 감시")+detail("/cases/demo/baseline","기업 가치·운용 기준")+
+                              detail("/risk/demo/baseline","포트폴리오 위험")))
+    elif space=="lab":
+        tasks = (action("/reports/fundamental/live/005930","자동 연구 보고서","연결 상태 확인")+
+                 action("/reports/fundamental/005930","삼성전자 공시","2025년 · 검토 대기"))
+        if chart:
+            tasks += action("/chart-lab","공동 차트 연구실","합성 검증")
+        tasks += action("/lab","기술적 분석 실험","합성 차트")
+        note = "연구 전용 · 주문 비활성" if chart else "공동 차트 미연결 · 합성 실험만 가능"
+        sections.append(group("연구 계획",ui.projects()))
+        sections.append(group("합성 실험",detail("/strategies","전략 비교 실험","실제 백테스트 아님")))
+    else:
+        tasks = (action(ops.PATH,"기관 상황판","조직과 업무 상태")+
+                 action("/reports","종가 검토 보고서" if entry else "투자 보고서","기준 가격과 사유" if entry else "자료와 검토 결과")+
+                 action("/inbox","검토함","안건과 업무 지시")+
+                 action("/assets/manual","수동 포트폴리오","자산 입력과 조회"))
+        note = asset_summary(manual_db,private_locked)
+        sections.append(group("조직도 · 부서별 상태",organization()))
+        sections.append(group("실제 업무 활동 기록",
+            '<p id="qt-actual-scope">실제 연구 상태 미확인</p><p id="qt-execution-state">실행 기록 미확인</p>'
+            '<ol id="qt-execution-list"></ol><p id="qt-attempt-state">업무 기록 미확인</p><ol id="qt-attempt-list"></ol>'
+            '<p class="muted">최근 20건의 분석 시도 · 실행, 인수, 투자 승인은 별도 확인</p>'+
+            detail("/","투자 업무 대장")+detail("/inbox/live","공개 업무 원장 조회")+detail("/records","운영 기록")))
+        sections.append(group("자산 관리 및 성과",detail("/assets","실계좌 연결 상태")+
+            '<a class="item" href="/assets/manual/transactions">거래 원장 ›</a>'+
+            '<a class="item" href="/assets/manual/performance">성과 대조 ›</a>'))
+        sections.append(group("합성 실험",detail("/performance","성과 실험","합성 검증")+
+                              detail("/assets/demo/initial","보유증권 원장","합성 사례")))
+    if duty_view is not None and space in ("field","office"):
+        sections.append(group("공개 업무 원장",render_duty(duty_view,space)))
+    return (overview()+'<p class="qt-caption">'+ui.E(note)+'</p><nav class="qt-work" aria-label="주요 업무">'+
+            tasks+'</nav>'+"".join(sections))
+
+
+def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,stage_pull=False,*,chart=False,entry=False):
+    fx="미확보"
+    if space=="field" and fx_db:
+        try:
+            latest=official_archive.read(fx_db,"FED_H10","KRW_USD")
+            fx=latest["latest_value"]+" · "+latest["latest_observation"]+" (주간 공개 참고값)"
+        except Exception:fx="자료 검증 실패"
+    content=None if stage_pull else owner_content(space,manual_db,private_locked,duty_view,chart,entry,fx)
+    h=ui.home(space, content=content).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
+    clock=sop_clock.render(datetime.now(timezone.utc),duty_view)
+    if stage_pull:
+        h=h.replace('<h1 class="title">',clock+'<h1 class="title">',1)
+        if space=="field":
+            h=h.replace("<h2>거시경제</h2>","<h2>거시경제</h2><p>원/달러 "+ui.E(fx)+"</p>")
+            marker='<p class="muted">실시간 가격 및 위험 모델 미연결</p>'
+            h=h.replace(marker,marker+detail("/market","시장 상황실 · 전체 지표"))
+    else:
+        h=h.replace("</style>",OWNER_CSS+"</style>",1)
+        h=h.replace("</main>",group("일과표와 원장 진단",clock)+"</main>",1)
     if stage_pull and space=="office":
         import performance_view as perf
         from decimal import Decimal
@@ -96,26 +237,6 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         start=h.index("<h2>자산 현황</h2>");end=h.index("</section>",start)
         content='<h2>자산 현황 · 합성 전용</h2><p class="notice">기초 5,000,000원 · 기존 합성 표본을 5배 환산 · 실제 계좌 아님</p><div class="metric">'+ui.E(ui.amount(v["closing_nav"]))+'</div><p>투자 손익 '+ui.E(ui.amount(v["investment_pnl"]))+'</p>'+ui.asset_chart(v)+'<p>TWR '+ui.E(ui.pct(v["twr_fraction"]))+' · 표본 MDD '+ui.E(ui.pct(v["sampled_max_drawdown_fraction"]))+'</p>'+detail("/performance","기존 별도 합성 성과 표본")
         h=h[:start]+content+h[end:]
-    if space=="office" and not stage_pull:
-        # Do not lead with synthetic NAV in authenticated office.
-        start=h.index('<h2>자산 현황</h2>')+len('<h2>자산 현황</h2>')
-        end=h.index('</section>',start)
-        content='<p class="muted">개인 저장소 미설정 · 실제 자산 미확인</p>'
-        if private_locked:content='<p class="notice">개인 암호화 저장소 잠김 또는 미검증 · 공개 업무 이용 가능</p>'
-        if manual_db and not private_locked:
-            try:
-                _,s=manual_office.read_current(manual_db)
-                content='<p class="muted">수동 스냅샷 미입력</p>' if s is None else '<p class="muted">소유자 수동 입력 · '+ui.E(s["as_of"])+'</p><div class="metric">'+ui.E(s["nav_krw"] if s["nav_krw"] is not None else "미확정")+' KRW</div>'
-            except Exception:content='<p class="notice">개인 저장소 접근 또는 검증 실패</p>'
-        content+='<p id="qt-actual-scope" class="muted">실제 계좌 기반 연구 상태 조회 중 · 자산 금액은 미연결</p>'
-        content+='<a class="item" href="/assets/manual">수동 포트폴리오 ›</a><a class="item" href="/assets/manual/transactions">거래 원장 ›</a><a class="item" href="/assets/manual/performance">성과 대조 ›</a>'+detail("/performance","성과 실험","합성 검증")
-        h=h[:start]+content+h[end:]
-        h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
-    if space=="office" and not stage_pull:
-        h=h.replace("</main>",ui.section("실제 업무 활동 기록",'<p id="qt-execution-state">실행 구간 연결 확인 중</p><ol id="qt-execution-list"></ol><p id="qt-attempt-state">업무 기록 연결 확인 중</p><ol id="qt-attempt-list"></ol><p class="muted">최근 20건의 분석 시도 기록 · 실시간 실행, 업무 인수, 투자 승인과 별도</p>')+"</main>",1)
-    if space=="office" and not stage_pull:
-        rows="".join('<div class="row"><span>'+r+'</span><strong id="qt-role-'+r+'">미확인</strong></div>' for r in sop_status.ROLES)
-        h=h.replace("</main>",ui.section("실제 기관 연구 원장",'<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows)+"</main>",1)
     if stage_pull and space=="field":
         h=h.replace("<h2>경제 일정</h2>","<h2>경제 일정 (기존 참고 스냅샷)</h2><p class=\"notice\">실제 갱신 상태는 아래 공개 업무 원장 참조</p>")
     if duty_view is not None and space=="lab":
@@ -127,33 +248,14 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         if rows is not None:
             for x in rows:
                 content+='<div class="row"><span>'+ui.E(x["id"])+'<small>'+ui.E(x["deadline"])+'</small></span><strong>'+ui.E(x["state"])+'</strong></div><p>실험 '+ui.E(str(x["trials"]))+' · 파생 '+ui.E(x["derivative_count"])+' · 승격 미승인</p>'
-        h=h.replace("</main>",ui.section("연구 업무 원장",content)+"</main>")
-    if duty_view is not None and space in ("field","office"):
+        section=ui.section if stage_pull else group
+        h=h.replace("</main>",section("연구 업무 원장",content)+"</main>")
+    if stage_pull and duty_view is not None and space in ("field","office"):
         h=h.replace("</main>",ui.section("공개 업무 원장",render_duty(duty_view,space))+"</main>")
-    h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 금액 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
-    # Keep the primary authenticated overview short; detailed links and
-    # existing demo/provenance labels remain available inside native groups.
-    if not stage_pull:
-        if space=="field":
-            titles=("경제 일정","거시경제","종목 및 운용","공개 업무 원장")
-        elif space=="lab":
-            titles=("연구 계획","연구 도구","연구 업무 원장")
-        else:
-            titles=("실제 업무 활동 기록","공개 업무 원장")
-            h=h.replace('<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows,
-                '<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'
-                '<details class="qt-fold"><summary>15개 부서 상세</summary>'+rows+'</details>',1)
-            a='<a class="item" href="/assets/manual">수동 포트폴리오 ›</a>'
-            b=detail("/performance","성과 실험","합성 검증")
-            if a in h and b in h:
-                i=h.index(a);j=h.index(b,i)+len(b)
-                h=h[:i]+'<details class="qt-fold"><summary>자산 관리 및 성과</summary>'+h[i:j]+'</details>'+h[j:]
-            h=h.replace('<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>',"",1)
-            # The operations heading is kept as the later insertion anchor.
-            a='<h2>기관 운영</h2>';i=h.index(a)+len(a);j=h.index("</section>",i)
-            h=h[:i]+'<details class="qt-fold"><summary>업무·보고 메뉴</summary>'+h[i:j]+'</details>'+h[j:]
-        for name in titles:h=fold_section(h,name)
-        h=h.replace("</style>",".qt-fold>summary{cursor:pointer;min-height:44px;padding:9px 0;font-weight:550}.qt-fold[open]>summary{border-bottom:1px solid #bbb}.qt-fold>summary:focus-visible{outline:2px solid #111;outline-offset:2px}@media(max-width:799px){.title{margin:16px 0 12px}.block{padding:12px 0}.paper{padding:14px 14px 24px}}</style>",1)
+    settings=('<p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 금액 미연결</p>'+
+              ('' if stage_pull else '<p><a href="/legacy">기존 업무실 보기</a></p>')+
+              '<form method="post" action="/logout"><button>잠금 / 로그아웃</button></form>')
+    h=h.replace("</main>",group("설정 및 로그아웃",settings)+"</main>")
     return h
 
 def report_panel(report,now):
@@ -188,17 +290,33 @@ const d=document.getElementById('sheet'),body=document.getElementById('sheet-bod
 const known=new Set(['/', '/assets','/cases','/risk','/market','/market/bls','/market/macro/D','/market/macro/M','/market/rates','/market/sources','/inbox','/inbox/live','/reports','/reports/fundamental/live/005930','/reports/fundamental/005930','/records','/lab','/strategies','/performance']);
 function safePath(p){return known.has(p)||/^\/(?:lab\/[DWMY]|(?:assets|cases|risk|reports|market)\/demo\/[a-z0-9_-]+)$/.test(p)}
 function link(p){return '/workspace/detail?path='+encodeURIComponent(p)}
-async function show(path,a){const current=++serial;if(!d.open){opener=a;scroll=window.scrollY;document.body.classList.add('modal');d.showModal();d.querySelector('.close').focus()}title.textContent='상세';body.textContent='불러오는 중';
+async function show(path,a){const current=++serial;if(!d.open){opener=a;scroll=window.scrollY;history.pushState({qtSheet:true},"");document.body.classList.add('modal');d.showModal();d.querySelector('.close').focus()}title.textContent='상세';body.textContent='불러오는 중';
 try{const r=await fetch(link(path),{cache:'no-store',credentials:'same-origin'});if(current!==serial||!d.open)return;if(r.status===401){title.textContent='세션 만료';body.textContent='다시 로그인하세요.';const a=document.createElement('a');a.href='/login';a.textContent='로그인';body.append(a);return}if(!r.ok)throw Error();const v=await r.json();if(current!==serial||!d.open)return;
 title.textContent=v.title;const parsed=new DOMParser().parseFromString(v.html,'text/html');parsed.querySelectorAll('script,style,form,iframe,object,embed,link,meta,base,input,button,foreignObject').forEach(n=>n.remove());
 for(const el of parsed.body.querySelectorAll('*')){for(const at of [...el.attributes])if(/^on/i.test(at.name)||['src','srcset','action','formaction','xlink:href'].includes(at.name.toLowerCase()))el.removeAttribute(at.name);if(el.tagName==='A'){const raw=el.getAttribute('href')||'';if(raw.startsWith('/workspace/detail?path=')){}else if(raw.startsWith('/view?path='))el.href=link(new URL(raw,location.origin).searchParams.get('path'));else if(safePath(raw))el.href=link(raw);else if(raw.startsWith('/')&&!raw.startsWith('//')&&!raw.includes('\\')){}else if(!raw.startsWith('https://'))el.removeAttribute('href');el.rel='noreferrer'}}
 body.replaceChildren(...parsed.body.childNodes);d.scrollTop=0;}catch{if(current===serial&&d.open)body.textContent='상세 정보를 불러올 수 없습니다.'}}
 document.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const u=new URL(a.href,location.href);if(u.origin===location.origin&&u.pathname==='/workspace/detail'){e.preventDefault();show(u.searchParams.get('path'),a)}});
-d.querySelector('.close').onclick=()=>d.close();d.addEventListener('click',e=>{if(e.target===d)d.close()});d.addEventListener('close',()=>{serial++;document.body.classList.remove('modal');body.replaceChildren();opener?.focus({preventScroll:true});window.scrollTo(0,scroll)});
+window.addEventListener('popstate',()=>{if(d.open)d.close()});
+let closing=false;
+function dismiss(){
+ if(!d.open||closing)return;
+ if(history.state?.qtSheet){closing=true;history.back()}else d.close();
+}
+d.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
+d.querySelector('.close').onclick=dismiss;
+d.addEventListener('click',e=>{if(e.target===d)dismiss()});
+d.addEventListener('close',()=>{closing=false;serial++;document.body.classList.remove('modal');body.replaceChildren();opener?.focus({preventScroll:true});window.scrollTo(0,scroll)});
 
 const sopClock=document.getElementById('qt-sop-clock');
 if(sopClock){
-let sopBusy=false;
+let sopBusy=false,expiry=null;
+function clearReceipt(reason){
+ clearTimeout(expiry);
+ paintReceipt(null);paintAttempts(null);paintExecution(null);
+ document.getElementById('qt-sop-status').textContent=reason;
+ const el=document.getElementById('qt-generation');
+ if(el)el.textContent=reason;
+}
 function paintReceipt(p){
  const labels={PARTIAL_REFERENCE:['참고 분석 기록','#92641d'],BLOCKED:['차단 기록','#a43737'],UNAVAILABLE:['미확인','#777']};
  const age=p&&p.report_at!==null?Date.now()/1000-p.report_at:null;
@@ -212,9 +330,22 @@ function paintReceipt(p){
  for(const el of document.querySelectorAll('[data-qt-receipt]'))el.textContent=stamp?stamp+(age>86400?' · 이전 기록 (24시간 초과)':' · 최근 참고분석 기록'):p?'실제 보고서 기록 없음':'실제 원장 미연결 또는 검증 실패';
  for(const el of document.querySelectorAll('[data-qt-counts]'))el.textContent=p?'참고 '+p.reference_cells+'/'+p.required_cells+' · 누적 시도 '+p.attempt_count+' · 정식 인수 0건':'검증된 결과 수치 없음';
  const scope=document.getElementById('qt-actual-scope'), report=document.getElementById('qt-actual-report');
- if(scope)scope.textContent=p?'실제 보유종목 '+p.issuer_count+'개 · 참고 '+p.reference_cells+'/'+p.required_cells+'개 항목 · 금액 미연결':'실제 연구 상태 미확인';
- if(report)report.textContent=stamp?stamp+' · 누적 참고 업무 시도 '+p.attempt_count+'건 · 정식 인수 0건':p?'실제 보고서 기록 없음':'실제 원장 미연결 또는 기록 지연';
- for(const role of Object.keys(p?p.roles:labels).concat(['HQ','CLI','STR','DATA','MACRO','FUND','TECH','CTR','PORT','RISK','IC','DEC','EXEC','PERF','AUD'])){
+ if(scope)scope.textContent=stamp?'실제 보유종목 '+p.issuer_count+'개 · 참고 '+p.reference_cells+'/'+p.required_cells+'개 항목 · 금액 미연결':'실제 연구 상태 미확인';
+ const connection=document.getElementById('qt-connected');
+ if(connection){
+  connection.dataset.verified=String(Boolean(p));
+  connection.textContent=p?'서명 확인':'수신 미확인';
+  const values=p&&stamp?Object.values(p.roles):[];
+  const partial=values.filter(x=>x==='PARTIAL_REFERENCE').length;
+  const blocked=values.filter(x=>x==='BLOCKED').length;
+  document.getElementById('qt-partial').textContent=values.length?partial:'—';
+  document.getElementById('qt-blocked').textContent=values.length?blocked:'—';
+  document.getElementById('qt-unknown').textContent=15-partial-blocked;
+  const generated=p?new Date(p.generated_at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):null;
+  document.getElementById('qt-generation').textContent=p?'원장 생성 · '+generated+' KST':'원장 시각 미확인 · 일과표에서 진단 확인';
+  report.textContent=stamp?'보고서 · '+stamp+(age>86400?' · 24시간 초과':''):p?'실제 보고서 기록 없음':'실제 업무 실행 미확인';
+ }
+ for(const role of ['HQ','CLI','STR','DATA','MACRO','FUND','TECH','CTR','PORT','RISK','IC','DEC','EXEC','PERF','AUD']){
  const el=document.getElementById('qt-role-'+role);if(el)el.textContent=(labels[p&&p.report_at!==null?p.roles[role]:'UNAVAILABLE']||labels.UNAVAILABLE)[0];
  }
 }
@@ -247,21 +378,28 @@ async function refreshSopClock(){
  if(document.hidden||sopBusy)return;
  sopBusy=true;
  try{
- const r=await fetch('/workspace/sop-clock',{cache:'no-store',credentials:'same-origin'});
- if(r.status===401){paintReceipt(null);paintAttempts(null);paintExecution(null);document.getElementById('qt-sop-status').textContent='세션 만료 · 다시 로그인';return}
+ const r=await fetch('/workspace/sop-clock',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+ if(r.status===401){clearReceipt('세션 만료 · 다시 로그인');return}
  if(!r.ok)throw Error();
  const v=await r.json();
  document.getElementById('qt-sop-at').textContent=v.as_of;
  document.getElementById('qt-sop-current').textContent=v.current;
  document.getElementById('qt-sop-next').textContent=v.next;
  document.getElementById('qt-sop-status').textContent=v.execution_text;
+ clearTimeout(expiry);
  paintReceipt(v.local_status);paintAttempts(v.attempts??null);paintExecution(v.execution??null);
- }catch{paintReceipt(null);paintAttempts(null);paintExecution(null);document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 실제 기록 미확인'}
+ if(v.local_status){
+  const left=900000-(Date.now()-v.local_status.generated_at*1000);
+  if(left<=0)clearReceipt('원장 유효시간 경과 · 재확인 필요');
+  else expiry=setTimeout(()=>clearReceipt('원장 갱신 지연 · 재확인 필요'),Math.min(75000,left));
+ }
+ }catch{clearReceipt('일과 갱신 실패 · 실제 기록 미확인')}
  finally{sopBusy=false}
 }
 refreshSopClock();
 setInterval(refreshSopClock,60000);
-document.addEventListener('visibilitychange',refreshSopClock);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearReceipt('원장 재확인 대기');else refreshSopClock()});
+window.addEventListener('pageshow',e=>{if(e.persisted){clearReceipt('원장 재확인 대기');refreshSopClock()}});
 }
 """
 class Handler(legacy.Handler):
@@ -398,13 +536,9 @@ class Handler(legacy.Handler):
             if u.path in ("/","/workspace"):
                 space=q.get("space",["field"])[0]
                 if space not in {"field","lab","office"}:raise ValueError()
-                html=home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked(),self.server.duty_view(),bool(self.server.stage_source))
-                if space=="lab" and self.server.chart_lab and not self.server.stage_source:
-                    html=html.replace('<h1 class="title">랩</h1>','<h1 class="title">랩</h1><section class="block"><a class="item" href="/chart-lab">공동 차트 연구실 · 합성 검증</a></section>',1)
-                if space=="office" and not self.server.stage_source:
-                    if os.environ.get("QT_ENTRY_REPORT_ENABLED")=="1":
-                        html=html.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/reports","종가 검토 보고서","기준 가격 · 출처 · 검토 사유"),1)
-                    html=html.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail(ops.PATH,"기관 상황판","검증된 원장 상태 · 상세 조직도")+'<details class="qt-fold"><summary>전체 조직도</summary>'+ops.render()+'</details>',1)
+                html=home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked(),
+                          self.server.duty_view(),bool(self.server.stage_source),chart=bool(self.server.chart_lab),
+                          entry=os.environ.get("QT_ENTRY_REPORT_ENABLED")=="1" and not self.server.stage_receiver)
                 return self.workspace_send(200,html,"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
@@ -415,7 +549,7 @@ class Handler(legacy.Handler):
                 activity=self.server.local_activity() if path in ("/inbox","/reports") and os.environ.get("QT_SOP_REPORT_SUMMARY_ENABLED")=="1" else None
                 p=activity["base"] if activity is not None else self.server.local_status() if path in ops.PATHS or path in ("/inbox","/inbox/live","/reports","/records","/assets") else None
                 t,h=fragment(path,p,now,activity.get("report") if activity is not None else None)
-                if path=="/reports" and os.environ.get("QT_ENTRY_REPORT_ENABLED")=="1":
+                if path=="/reports" and not self.server.stage_receiver and os.environ.get("QT_ENTRY_REPORT_ENABLED")=="1":
                     from entry_report import panel
                     h=panel(self.server.available_manual_db(),now,private_gate=self.server.private_gate)+h
             return self.workspace_send(200,json.dumps({"title":t,"html":h},ensure_ascii=False),"application/json")

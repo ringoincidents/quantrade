@@ -43,7 +43,79 @@ def chart_session(page, origin, width):
     print("QT_CHART_BROWSER_PASS", width, "loopback_mtls=true live=false")
 
 
-def browser_test(client=None):
+def check_width(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
+    for box in page.locator("dialog[open], dialog[open] .sheetbody, .qt-work").all():
+        assert box.evaluate("e=>e.scrollWidth<=e.clientWidth+1"), page.url
+
+
+def navigation(page, origin, width, app, screenshots):
+    from playwright.sync_api import expect
+    # Travel via the existing rail. All primary actions remain a single tap
+    # from their space. Never accept an HTTP error or blank modal as success.
+    errors = []
+    page.on("pageerror",lambda exc:errors.append(exc))
+    for space in ("field","lab","office"):
+        page.locator('.rail a[href$="space='+space+'"]').click()
+        page.wait_for_url(origin+"/workspace?space="+space)
+        expect(page.locator("#qt-connected")).to_have_text("서명 확인" if app.chart_lab else "수신 미확인")
+        expect(page.locator("#qt-unknown")).to_have_text("15")
+        assert page.locator("details[open]").count()==0
+        actions=page.locator(".qt-work a")
+        assert 3<=actions.count()<=4
+        assert actions.last.bounding_box()["y"]+actions.last.bounding_box()["height"]<=844
+        hrefs=page.locator("main a").evaluate_all("links=>links.map(a=>a.href)")
+        assert len(hrefs)==len(set(hrefs)),space
+        check_width(page)
+        if screenshots:
+            page.screenshot(path=screenshots/f"{space}-{width}.png", animations="disabled")
+        for index in range(actions.count()):
+            link=actions.nth(index)
+            href=link.get_attribute("href")
+            if href=="/chart-lab":
+                continue  # chart_session verifies this exact action below
+            if href=="/assets/manual":
+                with page.expect_response(origin+href) as response:
+                    link.click()
+                assert response.value.status==200
+                page.go_back()
+                page.wait_for_url(origin+"/workspace?space=office")
+                continue
+            with page.expect_response(origin+href) as response:
+                link.click()
+            assert response.value.status==200,(href,response.value.status)
+            dialog=page.locator("#sheet")
+            expect(dialog).to_be_visible()
+            expect(page.locator("#sheet-body")).not_to_have_text("불러오는 중")
+            assert page.locator("#sheet-body").inner_text().strip()
+            expect(dialog.locator(".close")).to_be_focused()
+            check_width(page)
+            if index==0:
+                page.go_back()
+            elif index==1:
+                page.keyboard.press("Escape")
+            else:
+                dialog.locator(".close").click()
+            expect(dialog).not_to_be_visible()
+            expect(link).to_be_focused()
+        for group in page.locator("details.qt-fold").all():
+            group.locator("summary").first.click()
+            assert group.get_attribute("open") is not None
+            check_width(page)
+            group.locator("summary").first.click()
+    # Verify a previously visible receipt disappears on a failed refresh.
+    if app.chart_lab:
+        expect(page.locator("#qt-connected")).to_have_text("서명 확인")
+        with patch.object(app,"local_status_result",return_value=(None,"REMOTE_UNAVAILABLE")):
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(page.locator("#qt-connected")).to_have_text("수신 미확인")
+            expect(page.locator("#qt-generation")).not_to_contain_text("KST")
+            expect(page.locator("#qt-sop-status")).to_contain_text("REMOTE_UNAVAILABLE")
+    assert not errors, errors
+    print("QT_NAVIGATION_PASS",width,"primary_taps<=2 back_focus=true synthetic=true")
+
+
+def browser_test(client=None, *, screenshots=None):
     import server
     import ui_authenticated
     from quantrade.workbench import entry_review, local_report
@@ -87,8 +159,8 @@ def browser_test(client=None):
                                                      "--ignore-certificate-errors-spki-list="+fingerprint,
                                                      "--host-resolver-rules=MAP fixture.up.railway.app:443 "
                                                      f"127.0.0.1:{app.server_port}, MAP * ~NOTFOUND"])
-                for width in (390, 1280):
-                    page = browser.new_page(viewport={"width":width,"height":844}, service_workers="block")
+                for width in (320, 390, 1280):
+                    page = browser.new_page(viewport={"width":width,"height":844}, service_workers="block", has_touch=width<800)
                     page.set_default_timeout(8000)
                     page.goto(origin+"/workspace?space=office")
                     page.wait_for_url(origin+"/login")
@@ -96,6 +168,7 @@ def browser_test(client=None):
                     page.locator("form button").first.click()
                     page.wait_for_url(origin+"/")
                     page.goto(origin+"/workspace?space=office")
+                    navigation(page,origin,width,app,screenshots)
                     link = page.get_by_text("종가 검토 보고서", exact=False).first
                     link.click()
                     body = page.locator("#sheet-body")
@@ -104,6 +177,7 @@ def browser_test(client=None):
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     assert body.evaluate("node => node.scrollWidth <= node.clientWidth+1")
                     page.keyboard.press("Escape")
+                    page.locator("#sheet").wait_for(state="hidden")
                     if client is not None:
                         chart_session(page, origin, width)
                         page.goto(origin+"/workspace?space=office")
@@ -111,6 +185,16 @@ def browser_test(client=None):
                     link.click()
                     body.get_by_text("다시 로그인하세요.", exact=False).wait_for()
                     assert "DEMO_A" not in body.inner_text()
+                    body.locator('a[href="/login"]').click()
+                    page.wait_for_url(origin+"/login")
+                    page.fill("#token", password)
+                    page.locator("form button").first.click()
+                    page.wait_for_url(origin+"/")
+                    page.goto(origin+"/workspace?space=office")
+                    page.get_by_text("설정 및 로그아웃",exact=True).click()
+                    page.locator('form[action="/logout"] button').click()
+                    page.wait_for_url(origin+"/login")
+                    assert page.goto(origin+"/workspace/sop-clock").status == 401
                     page.close()
                     print("QT_OFFICE_BROWSER_PASS", width, "fixture_only=true")
                 browser.close()
@@ -127,11 +211,15 @@ def main():
     parser.add_argument("--chart-assets", type=Path, nargs="?",
                         const=ROOT/"verification/chart-lab-native",
                         help="Include pinned Chart Lab with an existing index and renderer bundle.")
-    assets = parser.parse_args().chart_assets
+    parser.add_argument("--screenshots",type=Path,help="Save synthetic workspace viewports only")
+    opts = parser.parse_args()
+    assets = opts.chart_assets
+    if opts.screenshots:
+        opts.screenshots.mkdir(mode=0o700,parents=True,exist_ok=True)
     if not __debug__:
         raise RuntimeError("ASSERTIONS_REQUIRED")
     if assets is None:
-        return browser_test()
+        return browser_test(screenshots=opts.screenshots)
     for name in ("index.html", "renderer.bundle.js"):
         if not (assets/name).is_file():
             raise ValueError("CHART_BUILD_REQUIRED")
@@ -147,7 +235,7 @@ def main():
             for name, mod in list(sys.modules.items()):
                 if Path(getattr(mod, "__file__", "") or "").is_relative_to(old):
                     sys.modules.pop(name, None)
-            browser_test(fixture_client)
+            browser_test(fixture_client, screenshots=opts.screenshots)
         exercised.append(True)
     with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, QT_SOP_STATUS_V2_ENABLED="0"):
         old = pins.stage(Path(tmp), pins.CHART)
