@@ -4,9 +4,12 @@ from decimal import Decimal
 from html import escape
 from pathlib import Path
 import sqlite3
+import os
+import stat
+from contextlib import closing
 
 from manual_portfolio import private_path
-from quantrade.workbench.entry_review import read_latest
+from quantrade.workbench.entry_review import read_latest, read_latest_connection
 from quantrade.workbench.local_report import instant
 
 REASONS = {
@@ -40,6 +43,53 @@ def report_db(manual_db, *, private_gate=None):
     return db
 
 
+MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
+
+
+def sidecars(db):
+    return any(os.path.lexists(str(db)+suffix) for suffix in ("-wal","-shm","-journal"))
+
+
+def file_stamp(st):
+    return (st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_nlink,
+            st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+
+def detached_report(db):
+    """Copy a bounded rollback-mode observation to RAM; SQLite never opens
+    the source path. Reject observable concurrent changes, not a writer-lock
+    or a guarantee of future freshness. No temporary file on disk.
+    """
+    if sidecars(db):
+        raise ValueError("STORE_BUSY_OR_WAL")
+    fd=os.open(db,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as f:
+        st=os.fstat(f.fileno())
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid()
+            or stat.S_IMODE(st.st_mode)!=0o600 or st.st_nlink!=1
+            or st.st_dev!=db.parent.stat().st_dev or not 100<=st.st_size<=MAX_SNAPSHOT_BYTES):
+            raise ValueError("STORE_FORMAT_UNVERIFIED")
+        stamp=file_stamp(st)
+        raw=f.read(MAX_SNAPSHOT_BYTES+1)
+        if (len(raw)!=st.st_size or file_stamp(os.fstat(f.fileno()))!=stamp
+            or file_stamp(db.lstat())!=stamp or sidecars(db)):
+            raise ValueError("STORE_CHANGED")
+        if raw[:16]!=b"SQLite format 3\x00" or raw[18:20]!=b"\x01\x01":
+            raise ValueError("STORE_FORMAT_UNVERIFIED")
+        with closing(sqlite3.connect(":memory:")) as con:
+            con.deserialize(raw)
+            con.execute("PRAGMA trusted_schema=OFF")
+            con.execute("PRAGMA query_only=ON")
+            con.execute("PRAGMA temp_store=MEMORY")
+            if con.execute("PRAGMA quick_check(1)").fetchone()!=("ok",):
+                raise ValueError("STORE_FORMAT_UNVERIFIED")
+            result=read_latest_connection(con)
+        if (file_stamp(os.fstat(f.fileno()))!=stamp
+            or file_stamp(db.lstat())!=stamp or sidecars(db)):
+            raise ValueError("STORE_CHANGED")
+        return result
+
+
 def preflight(env, now):
     """Owner-local read-only evidence; never print holdings, paths or report data.
 
@@ -68,16 +118,17 @@ def preflight(env, now):
         if not db.is_file():
             result["state"]="NO_REPORT"
             return result
-        # Do not open a live WAL or hot-journal DB for an operator probe.
-        if any(Path(str(db)+suffix).exists() for suffix in ("-wal","-shm","-journal")):
-            result["state"]="STORE_BUSY_OR_WAL"
+        try:
+            report=detached_report(db)
+        except ValueError as exc:
+            if str(exc) in {"STORE_BUSY_OR_WAL","STORE_FORMAT_UNVERIFIED","STORE_CHANGED"}:
+                result["state"]=str(exc)
+                return result
+            raise
+        if not gate.check(db)["private_access"]:
+            result["storage_verified"]=False
+            result["state"]="BLOCKED"
             return result
-        with db.open("rb") as f:
-            header=f.read(100)
-        if len(header)!=100 or header[:16]!=b"SQLite format 3\x00" or header[18:20]!=b"\x01\x01":
-            result["state"]="STORE_FORMAT_UNVERIFIED"
-            return result
-        report=read_latest(db)
         if instant(report["as_of"]).timestamp()>now:
             result["state"]="FUTURE_REPORT"
             return result
