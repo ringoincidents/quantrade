@@ -1,0 +1,138 @@
+"""Offline, synthetic status transport and backend boundary regression."""
+from concurrent.futures import ThreadPoolExecutor
+import ssl
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, Mock, patch
+
+import sop_status_backend as backend
+import sop_status_transport as s
+
+NOW = 1_800_000_000
+RK, SK = b"a"*32, b"b"*32
+
+
+def packet():
+    base = {"schema": s.SCHEMA, "generated_at": NOW, "report_at": None,
+            "issuer_count": 0, "required_cells": 0, "reference_cells": 0,
+            "roles": {role: "UNAVAILABLE" for role in s.ROLES},
+            "attempt_count": 1, "accepted": 0, "order_authorized": False}
+    stale = {"role": "DATA", "state": "END_UNCONFIRMED_STALE",
+             "started_at": NOW - 901, "ended_at": None}
+    return {"schema": s.SCHEMA_V2, "base": base, "attempts": [], "execution": [stale],
+            "quality": {"attempts_rejected": 1, "execution_rejected": 0, "report_rejected": False}}
+
+
+class StatusTransportTests(unittest.TestCase):
+    def setUp(self):
+        self.guard = s.ReplayGuard(NOW - 100)
+
+    def respond(self, obj, now=NOW, loader=packet):
+        return s.respond_v2(obj, now, RK, SK, loader, replay_guard=self.guard)
+
+    def test_quality_profile_cannot_be_stripped_or_forged(self):
+        obj = s.request_v2(NOW, RK, profile=s.V2_PROFILE)
+        legacy = {k: v for k, v in obj.items() if k != "profile"}
+        bad = s.sign(dict(legacy, profile="UNKNOWN"), s.key_v2(RK, b"request"))
+        loader = Mock(return_value=packet())
+        for invalid in (legacy, bad, dict(obj,signature="한"*64), s.request_v2(NOW - s.TTL, RK),
+                        s.request_v2(NOW + 1, RK), s.request_v2(NOW, SK)):
+            with self.assertRaises(ValueError):
+                self.respond(invalid, loader=loader)
+        loader.assert_not_called()
+        reply = self.respond(obj)
+        self.assertEqual(s.verify_v2(obj, reply, NOW, SK), packet())
+        for invalid in (dict(reply, signature="x"*64), dict(reply, body=dict(packet(), execution=[]))):
+            with self.assertRaises(ValueError):
+                s.verify_v2(obj, invalid, NOW, SK)
+        with self.assertRaises(ValueError):
+            s.verify_v2(obj, reply, NOW + s.TTL, SK)
+        with self.assertRaises(ValueError):
+            self.respond(s.request_v2(NOW, RK))  # never discard a degraded/stale receipt
+
+    def test_current_profile_refuses_unattested_legacy_coverage(self):
+        obj = s.request_v2(NOW, RK, profile=s.V2_PROFILE)
+        partial = packet()
+        del partial["quality"]
+        with self.assertRaises(ValueError):
+            self.respond(obj, loader=lambda: partial)
+        with self.assertRaises(ValueError):
+            self.respond(obj)  # failure still consumed the nonce
+        del partial["execution"]
+        with self.assertRaises(ValueError):
+            self.respond(s.request_v2(NOW, RK), loader=lambda: partial)
+
+    def test_office_requests_signed_quality_without_downgrade(self):
+        lab = SimpleNamespace(url="https://example.invalid:8443/internal/v1/qt-chart-lab",
+                              ctx=ssl.create_default_context(), rk=RK, sk=SK)
+
+        def exchange(request, timeout):
+            self.assertEqual(request.full_url, "https://example.invalid:8443" + s.PATH_V2)
+            obj = s.decode(request.data)
+            self.assertEqual(obj["profile"], s.V2_PROFILE)
+            response = MagicMock()
+            with response as reply:
+                reply.status = 200
+                reply.geturl.return_value = request.full_url
+                reply.read.return_value = s.canon(self.respond(obj))
+            return response
+
+        with patch.object(s, "build_opener") as opener, patch.object(s.time, "time", return_value=NOW):
+            opener.return_value.open.side_effect = exchange
+            self.assertEqual(s.fetch_v2(lab), packet())
+            opener.return_value.open.assert_called_once()
+
+    def test_invalid_state_is_a_contract_failure(self):
+        body = packet()
+        body["execution"][0]["state"] = []
+        with self.assertRaises(ValueError):
+            s.validate_v2(body, NOW)
+
+    def test_admission_uses_locked_clock_not_arrival_order(self):
+        earlier = s.request_v2(NOW, RK, profile=s.V2_PROFILE)
+        later = s.request_v2(NOW + 1, RK, profile=s.V2_PROFILE)
+
+        def clock():
+            self.assertTrue(self.guard.lock.locked())
+            return NOW + 1
+
+        with patch.object(s.time, "time", side_effect=clock):
+            self.respond(later, None)
+            self.respond(earlier, None)
+        self.assertFalse(self.guard.closed)
+        with patch.object(s.time, "time", return_value=NOW), self.assertRaises(ValueError):
+            self.respond(s.request_v2(NOW, RK, profile=s.V2_PROFILE), None)
+        self.assertTrue(self.guard.closed)
+
+    def test_concurrent_repeat_and_failed_load_admitted_once(self):
+        obj = s.request_v2(NOW, RK, profile=s.V2_PROFILE)
+        loader = Mock(side_effect=OSError("unavailable"))
+
+        def send(_):
+            with self.assertRaises((ValueError, OSError)):
+                self.respond(obj, loader=loader)
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(send, range(24)))
+        loader.assert_called_once()
+        self.respond(s.request_v2(NOW, RK, profile=s.V2_PROFILE))
+
+    def test_stale_generation_after_partial_publish_is_unavailable(self):
+        activity = packet()
+        base = activity["base"]
+        with patch.object(backend, "read_status", side_effect=[activity, base]):
+            self.assertEqual(backend.read_activity(), activity)
+        with patch.object(backend, "read_status", side_effect=[activity, dict(base, generated_at=NOW + 1)]):
+            with self.assertRaises(ValueError):
+                backend.read_activity()
+
+    def test_reader_rejects_deep_oversized_or_noncanonical_json(self):
+        deep = b'{"x":' + b"["*1500 + b"]"*1500 + b"}"
+        for bad in (deep, b" "*s.MAX + b"{}", b'{"a":1,"a":2}', b"NaN"):
+            with self.assertRaises(ValueError):
+                s.decode(bad)
+        self.assertEqual(s.decode(s.canon(packet())), packet())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -62,7 +62,9 @@ def report_summary(report,base):
         "broker_observation_at":int(at.timestamp()),"market_archive_present":market is not None,
         "blockers":codes(report["blockers"]),"departments":rows,"decision_authorized":False,"order_authorized":False},base)
 
-ROW_ERRORS=(ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError)
+# Malformed nested JSON is row-local. Database and global chain failures
+# remain fatal even when the caller requests a degraded projection.
+ROW_ERRORS=(ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError,RecursionError)
 
 def attempts(conn,now,*,rejected=None):
     """Local attempt/result binding; no private payload, ID or start event exported."""

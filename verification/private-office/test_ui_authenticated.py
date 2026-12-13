@@ -260,6 +260,21 @@ class AuthUI(unittest.TestCase):
             self.assertEqual(set(body),{"as_of","current","next","actual_execution","execution_text","local_status"})
             fetch.assert_not_called()
 
+    def test_truncated_status_response_keeps_explicit_unavailable_state(self):
+        from unittest.mock import patch
+        self.server.chart_lab=object()
+        self.login()
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"1"}), \
+             patch("sop_status_transport.fetch_v2",side_effect=http.client.IncompleteRead(b"private")), \
+             patch("sop_status_transport.fetch",side_effect=http.client.BadStatusLine("private")):
+            status,_,raw=self.request("/workspace/sop-clock")
+            self.assertEqual(status,200)
+            self.assertNotIn("private",raw)
+            body=json.loads(raw)
+            self.assertEqual(body["activity_transport"],"V2_UNAVAILABLE")
+            self.assertIsNone(body["local_status"])
+            self.assertIsNone(body["attempts"])
+
     def test_activity_v2_signature_and_privacy(self):
         import time
         import sop_status_transport as s

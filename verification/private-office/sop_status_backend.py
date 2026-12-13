@@ -1,7 +1,7 @@
 """Separate read-only status route on the installed mTLS backend.
 All other routes remain handled by the original synthetic-only contract.
 """
-import os,sys,stat,grp,json,time,re
+import os,sys,stat,grp,time,re
 from pathlib import Path
 import sop_status_transport as s
 
@@ -14,9 +14,14 @@ def read_status(path=Path("/run/qt-sop-status/status.json")):
         st=os.fstat(f.fileno())
         s.require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_gid==gid and stat.S_IMODE(st.st_mode)==0o640 and st.st_nlink==1 and st.st_size<=s.MAX)
         raw=f.read(s.MAX+1)
-    s.require(len(raw)<=s.MAX)
-    x=json.loads(raw);s.require(s.canon(x)==raw)
-    return x
+    return s.decode(raw)
+
+def read_activity():
+    # A failed or flags-off publish may leave an older, still fresh v2 file.
+    # Require the matching v1 generation without rewriting either receipt.
+    activity=read_status(Path("/run/qt-sop-status/status-v2.json"))
+    s.require(isinstance(activity,dict) and s.canon(activity.get("base"))==s.canon(read_status()))
+    return activity
 
 def main():
     # Installed, pinned synthetic backend remains the implementation owner.
@@ -37,11 +42,11 @@ def main():
                 s.require(len(lengths)==1 and re.fullmatch(r"[0-9]{1,4}",lengths[0]))
                 n=int(lengths[0]);s.require(0<n<=s.MAX)
                 raw=self.rfile.read(n);s.require(len(raw)==n)
-                obj=json.loads(raw);s.require(s.canon(obj)==raw)
+                obj=s.decode(raw)
                 ep=self.server.endpoint
                 s.require(ep.lab.ready())
                 if self.path==s.PATH_V2:
-                    body=s.canon(s.respond_v2(obj,int(time.time()),ep.rk,ep.sk,lambda:read_status(Path("/run/qt-sop-status/status-v2.json")),replay_guard=replay_guard))
+                    body=s.canon(s.respond_v2(obj,None,ep.rk,ep.sk,read_activity,replay_guard=replay_guard))
                 else:body=s.canon(s.respond(obj,int(time.time()),ep.rk,ep.sk,read_status))
                 status=200
             except Exception:body=b'{"state":"REJECTED_OR_UNAVAILABLE"}';status=503

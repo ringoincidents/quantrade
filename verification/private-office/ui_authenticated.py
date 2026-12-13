@@ -393,13 +393,13 @@ class Server(ThreadingHTTPServer):
     def local_activity(self):
         if not self.chart_lab or self.stage_source or os.environ.get("QT_SOP_STATUS_V2_ENABLED")!="1":return None
         try:return sop_status.validate_v2(sop_status.fetch_v2(self.chart_lab),int(__import__("time").time()))
-        except (ValueError,TypeError,KeyError,OSError):return None
+        except sop_status.FETCH_ERRORS:return None
     def local_status(self):
         if not self.chart_lab or self.stage_source:return None
         try:
             p=sop_status.fetch(self.chart_lab)
             return ops.receipt(p,int(__import__("time").time()))
-        except (ValueError,TypeError,KeyError,OSError):return None
+        except sop_status.FETCH_ERRORS:return None
     def duty_view(self):
         if self.stage_source:
             try:return self.stage_source.view(int(__import__("time").time()))
