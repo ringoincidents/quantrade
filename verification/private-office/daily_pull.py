@@ -245,6 +245,27 @@ def _existing(directory, name, body):
     return True
 
 
+def _publish_noreplace(directory, temp, name):
+    """Linux atomic no-replace rename: no visible two-link publication window.
+
+    Fail closed if the kernel/filesystem/libc cannot provide the primitive;
+    never fall back to link/unlink or an overwriting rename.
+    """
+    import ctypes
+    import errno
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        rename = libc.renameat2
+    except AttributeError as exc:
+        raise OSError(errno.ENOSYS, "ARCHIVE_ATOMIC_RENAME_UNAVAILABLE") from exc
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                       ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(directory, os.fsencode(temp), directory, os.fsencode(name), 1) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), name)
+
+
 def archive(root, body):
     import fcntl
     root = Path(root)
@@ -257,9 +278,10 @@ def archive(root, body):
         st = os.fstat(directory)
         if st.st_mode & 0o077 or st.st_uid != os.getuid():
             raise ValueError("ARCHIVE_ROOT")
-        # Duplicate writers must not see another writer's in-progress hard link.
+        # Serialize duplicate writers; publication itself is atomic for readers.
         fcntl.flock(directory, fcntl.LOCK_EX)
         if _existing(directory, name, body):
+            os.fsync(directory)
             return sha, "ALREADY_PRESENT"
         temp = "." + secrets.token_hex(16) + ".tmp"
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -270,14 +292,16 @@ def archive(root, body):
                 file.flush()
                 os.fsync(file.fileno())
             try:
-                os.link(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+                _publish_noreplace(directory, temp, name)
                 state = "ARCHIVED"
+                temp = None
             except FileExistsError:
                 if not _existing(directory, name, body):
                     raise ValueError("ARCHIVE_COLLISION")
                 state = "ALREADY_PRESENT"
         finally:
-            os.unlink(temp, dir_fd=directory)
+            if temp is not None:
+                os.unlink(temp, dir_fd=directory)
         os.fsync(directory)
         return sha, state
     finally:
