@@ -93,7 +93,8 @@ def attempts(conn,now,*,rejected=None):
     return sorted(out,key=lambda x:x["checked_at"],reverse=True)
 def execution_rows(conn,now,*,rejected=None):
     """Project local ledger-recorded starts and terminals, never liveness."""
-    starts=conn.execute("""SELECT aggregate_id,payload,occurred_at FROM ledger_events
+    from sop_execution import check_start, check_result, recovery_record
+    starts=conn.execute("""SELECT aggregate_id,payload,occurred_at,ledger_id FROM ledger_events
         WHERE aggregate_type='SOPExecution' AND event_type='SOP_EXECUTION_STARTED'
         ORDER BY ledger_id DESC LIMIT 10""").fetchall()
     out=[]
@@ -101,33 +102,37 @@ def execution_rows(conn,now,*,rejected=None):
         at=datetime.fromisoformat(value)
         if at.utcoffset() is None or not 0<=int(at.timestamp())<=now:raise ValueError("EXECUTION_TIME")
         return int(at.timestamp())
-    for run_id,raw,at in starts:
+    for run_id, raw, at, start_id in starts:
         try:
-            p=json.loads(raw)
-            if set(p)!={"work_order_id","role"}:raise ValueError("EXECUTION_SCOPE")
-            wid=p["work_order_id"];role=p["role"]
-            work=conn.execute("SELECT issuer_type,constraints_json FROM work_orders WHERE work_order_id=?",(wid,)).fetchone()
-            if not work or work[0]!="SOP_REFERENCE" or json.loads(work[1])["occurrence"]["owner"]!=role:raise ValueError("EXECUTION_WORK")
-            events=conn.execute("""SELECT event_type,payload,occurred_at FROM ledger_events
-                WHERE aggregate_type='SOPExecution' AND aggregate_id=? ORDER BY ledger_id""",(run_id,)).fetchall()
-            if len(events) not in (1,2) or tuple(events[0])!=("SOP_EXECUTION_STARTED",raw,at):raise ValueError("EXECUTION_SEQUENCE")
-            start=stamp(at)
-            row={"role":role,"state":"END_UNCONFIRMED_STALE" if now-start>s.UNRESOLVED_AFTER else "START_ONLY","started_at":start,"ended_at":None}
-            if len(events)==2:
-                event,terminal_raw,terminal_at=events[1];q=json.loads(terminal_raw)
-                if q.get("work_order_id")!=wid or q.get("role")!=role:raise ValueError("EXECUTION_BINDING")
-                if event=="SOP_EXECUTION_FAILED" and set(q)==set(p):row["state"]="FAILED"
-                elif event=="SOP_EXECUTION_RECORDED" and set(q)==set(p)|{"artifact_id","state"}:
-                    ar=conn.execute("SELECT metadata_json FROM artifacts WHERE artifact_id=? AND work_order_id=? AND artifact_type='SOP_REFERENCE_ATTEMPT'",(q["artifact_id"],wid)).fetchone()
-                    if not ar:raise ValueError("EXECUTION_ARTIFACT")
-                    result=json.loads(ar[0])
-                    if result["role"]!=role or result["state"]!=q["state"] or q["state"] not in ("PARTIAL_REFERENCE","BLOCKED"):raise ValueError("EXECUTION_RESULT")
-                    receipts=conn.execute("SELECT payload FROM ledger_events WHERE aggregate_type='WorkOrder' AND aggregate_id=? AND event_type='SOP_REFERENCE_ATTEMPT_RECORDED'",(wid,)).fetchall()
-                    matches=[json.loads(x[0]) for x in receipts if json.loads(x[0]).get("artifact_id")==q["artifact_id"]]
-                    if len(matches)!=1 or matches[0].get("result_sha256")!=hashlib.sha256(ar[0].encode()).hexdigest() or matches[0].get("state")!=q["state"] or matches[0].get("handoff_accepted") is not False:raise ValueError("EXECUTION_RECEIPT")
-                    row["state"]=q["state"]
-                else:raise ValueError("EXECUTION_TERMINAL")
-                row["ended_at"]=stamp(terminal_at)
+            p = json.loads(raw)
+            occurrence = check_start(conn, p, at)
+            events = conn.execute("""SELECT event_type,payload,occurred_at,ledger_id FROM ledger_events
+                WHERE aggregate_type='SOPExecution' AND aggregate_id=? ORDER BY ledger_id""", (run_id,)).fetchall()
+            if len(events) not in (1, 2) or tuple(events[0]) != ("SOP_EXECUTION_STARTED", raw, at, start_id):
+                raise ValueError("EXECUTION_SEQUENCE")
+            start = stamp(at)
+            row = {"role": p["role"], "state": "END_UNCONFIRMED_STALE" if now-start>s.UNRESOLVED_AFTER else "START_ONLY",
+                   "started_at": start, "ended_at": None}
+            if len(events) == 2:
+                event, terminal_raw, terminal_at, terminal_id = events[1]
+                q = json.loads(terminal_raw)
+                if any(q.get(k) != v for k, v in p.items()):
+                    raise ValueError("EXECUTION_BINDING")
+                if event == "SOP_EXECUTION_RECONCILED":
+                    # An orphan classification is not proof of an actual end.
+                    if stamp(terminal_at)-start <= s.UNRESOLVED_AFTER:
+                        raise ValueError("EXECUTION_RECOVERY_TIME")
+                    if q != recovery_record(conn, p, occurrence, start_id, at):
+                        raise ValueError("EXECUTION_RECOVERY_SCOPE")
+                elif event == "SOP_EXECUTION_FAILED" and q == p:
+                    row.update(state="FAILED", ended_at=stamp(terminal_at))
+                elif event == "SOP_EXECUTION_RECORDED" and set(q) == set(p) | {"artifact_id", "state"}:
+                    receipt_id = check_result(conn, p, occurrence, start_id, at, q["artifact_id"], q["state"])
+                    if receipt_id >= terminal_id:
+                        raise ValueError("EXECUTION_SEQUENCE")
+                    row.update(state=q["state"], ended_at=stamp(terminal_at))
+                else:
+                    raise ValueError("EXECUTION_TERMINAL")
             s.validate_execution([row],{"generated_at":now})
             out.append(row)
         except ROW_ERRORS:

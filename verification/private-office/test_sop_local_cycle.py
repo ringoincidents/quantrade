@@ -403,3 +403,200 @@ class LocalCycleTest(unittest.TestCase):
             self.assertFalse(k.verify_ledger_chain())
             with self.assertRaises(ValueError):verify_projection_ledger(k.conn)
         finally:k.close()
+
+
+class ExecutionRecoveryTest(unittest.TestCase):
+    """Exercise durable, bounded reference attempts using disposable SQLite files."""
+    at = datetime.fromisoformat("2026-12-08T21:31:00+09:00")
+
+    def setUp(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        import sop_due_runner as runner
+        self.runner = runner
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.db = str(Path(root.name) / "institutional-work.sqlite")
+        day = self.at.date()
+        rows = runner.sop.due_inventory(day-timedelta(days=1), day, self.at)
+        self.row = next(r for r in rows if r["key"] == "SOP04:PRECHECK:XNYS:2026-12-08")
+        self.enterContext(patch.object(runner.sop, "due_inventory", return_value=[self.row]))
+        self.loader = Mock(return_value=(None, None))
+
+    def open(self):
+        kernel = InstitutionalKernel(self.db)
+        self.addCleanup(kernel.close)
+        self.org = OrganizationRuntime(kernel)
+        return kernel
+
+    def execute(self, enabled=True, **kwargs):
+        return self.runner.run(self.org, self.at, input_loader=self.loader, track_execution=enabled, **kwargs)
+
+    def legacy(self, kernel, *, old, with_result):
+        from datetime import timedelta
+        from unittest.mock import patch
+        wid = self.org.stage_sop_reference({k:v for k,v in self.row.items() if k != "schedule_state"})
+        stamp = datetime.now(timezone.utc) - timedelta(seconds=1200 if old else 0)
+        with patch("quantrade.institutional.service._now", return_value=stamp.isoformat()):
+            kernel.record_activity("SOPExecution", "prior", "SOP_EXECUTION_STARTED",
+                                   {"work_order_id": wid, "role": self.row["owner"]})
+            if with_result:
+                self.org.record_sop_attempt(wid, self.runner.evaluate(self.row, self.at, None))
+        return stamp
+
+    def test_legacy_receipt_preserved_without_inventing_an_end(self):
+        import json, time
+        from sop_status_publish import execution_rows
+        k = self.open()
+        self.legacy(k, old=True, with_result=True)
+        original = k.ledger()
+        k.close()
+        k = self.open()
+        self.assertEqual(self.execute(enabled=False)["execution_recovery"]["unresolved"], 1)
+        self.assertEqual(k.ledger(), original)
+        result = self.execute()
+        self.assertEqual(result["execution_recovery"]["result_on_file"], 1)
+        self.assertEqual(result["new_attempts"], 0)
+        self.assertEqual(k.ledger()[:-1], original)
+        self.assertEqual(json.loads(k.ledger()[-1]["payload"])["resolution"], "RESULT_ON_FILE")
+        self.assertEqual(self.execute()["new_attempts"], 0)
+        self.assertEqual(len(k.ledger()), len(original) + 1)
+        self.loader.assert_not_called()
+        row, = execution_rows(k.conn, int(time.time()))
+        self.assertEqual(row["state"], "END_UNCONFIRMED_STALE")
+        self.assertIsNone(row["ended_at"])
+        self.assertTrue(k.verify_ledger_chain())
+
+    def test_fresh_start_held_at_boundary_no_retry_without_lock(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from sop_status_publish import execution_rows
+        k = self.open()
+        start = self.legacy(k, old=False, with_result=False)
+        with patch("sop_due_runner.time.time", return_value=start.timestamp()+900):
+            self.assertEqual(self.execute()["execution_recovery"]["unresolved"], 1)
+            self.assertEqual(execution_rows(k.conn, int(start.timestamp())+900)[0]["state"], "START_ONLY")
+        self.loader.assert_not_called()
+        with self.runner._writer(k.conn, None):
+            with self.assertRaises(BlockingIOError):
+                self.execute()
+        after = start + timedelta(seconds=901)
+        with patch("sop_due_runner.time.time", return_value=after.timestamp()), \
+                patch("quantrade.institutional.service._now", return_value=after.isoformat()):
+            self.assertEqual(self.execute()["execution_recovery"]["no_linked_result"], 1)
+            self.assertEqual(self.execute()["new_attempts"], 0)
+        self.loader.assert_called_once_with(self.at)
+
+    def test_abrupt_exit_between_receipt_and_terminal_rolls_back_then_restarts_once(self):
+        # Die without Python cleanup inside the transaction after the artifact
+        # and WorkOrder receipt. The committed start must survive on its own.
+        import os, subprocess, sys, time
+        from sop_status_publish import execution_rows
+        child = """
+import os, sys
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+from quantrade.institutional.service import InstitutionalKernel
+from quantrade.institutional.organization import OrganizationRuntime
+import sop_due_runner as runner
+k = InstitutionalKernel(sys.argv[1])
+at = datetime.fromisoformat(sys.argv[2])
+row = next(r for r in runner.sop.due_inventory(at.date(), at.date(), at) if r["key"] == sys.argv[3])
+append = k._ledger
+def interrupted(aggregate, ident, event, payload):
+    if event == "SOP_EXECUTION_RECORDED":
+        assert k.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0] == 1
+        assert k.ledger()[-1]["event_type"] == "SOP_REFERENCE_ATTEMPT_RECORDED"
+        os._exit(41)
+    append(aggregate, ident, event, payload)
+k._ledger = interrupted
+stamp = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+with patch.object(runner.sop, "due_inventory", return_value=[row]), patch("quantrade.institutional.service._now", return_value=stamp):
+    runner.run(OrganizationRuntime(k), at, input_loader=lambda _: (None,None), track_execution=True)
+"""
+        probe = subprocess.run([sys.executable, "-B", "-c", child, self.db, self.at.isoformat(), self.row["key"]],
+                               env={"PATH": os.defpath, "PYTHONPATH": os.pathsep.join(sys.path)}, timeout=20)
+        self.assertEqual(probe.returncode, 41)
+        k = self.open()
+        self.assertEqual(k.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0], 0)
+        self.assertEqual(k.ledger()[-1]["event_type"], "SOP_EXECUTION_STARTED")
+        result = self.execute()
+        self.assertEqual(result["new_attempts"], 1)
+        self.assertEqual(result["execution_recovery"]["no_linked_result"], 1)
+        self.assertEqual(self.execute()["new_attempts"], 0)
+        self.loader.assert_called_once_with(self.at)
+        self.assertEqual(k.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0], 1)
+        self.assertEqual([r["state"] for r in execution_rows(k.conn, int(time.time()))],
+                         ["BLOCKED", "END_UNCONFIRMED_STALE"])
+        self.assertTrue(k.verify_ledger_chain())
+
+    def test_invalid_legacy_receipt_cannot_release_a_slot(self):
+        k = self.open()
+        self.legacy(k, old=True, with_result=True)
+        with k.conn:
+            k.conn.execute("UPDATE artifacts SET metadata_json=json_set(metadata_json,'$.facts.extra',1)")
+        self.assertTrue(k.verify_ledger_chain())
+        with self.assertRaisesRegex(ValueError, "EXECUTION_RECEIPT"):
+            self.execute()
+        self.loader.assert_not_called()
+        self.assertEqual(len(k.ledger("prior")), 1)
+
+    def test_malformed_inputs_retry_then_post_commit_error_does_not_double_close(self):
+        from unittest.mock import patch
+        k = self.open()
+        self.loader.side_effect = AttributeError("private")
+        self.assertTrue(self.execute()["input_failed"])
+        self.loader.side_effect = None
+        append = self.org.record_sop_attempt
+        def after_commit(*args, **kwargs):
+            append(*args, **kwargs)
+            raise RuntimeError("interrupted after commit")
+        with patch.object(self.org, "record_sop_attempt", side_effect=after_commit):
+            with self.assertRaises(RuntimeError):
+                self.execute()
+        self.assertEqual(self.execute()["new_attempts"], 0)
+        self.assertEqual([r["event_type"] for r in k.ledger() if r["aggregate_type"] == "SOPExecution"],
+                         ["SOP_EXECUTION_STARTED", "SOP_EXECUTION_FAILED",
+                          "SOP_EXECUTION_STARTED", "SOP_EXECUTION_RECORDED"])
+        self.assertTrue(k.verify_ledger_chain())
+
+    def test_disappeared_artifact_does_not_reopen_committed_slot(self):
+        k = self.open()
+        self.assertEqual(self.execute()["new_attempts"], 1)
+        events = k.ledger()
+        with k.conn:
+            # Disposable SQLite fixture only. A lost artifact must not make
+            # the committed receipt replayable during either rollout phase.
+            k.conn.execute("DELETE FROM artifacts WHERE artifact_type='SOP_REFERENCE_ATTEMPT'")
+        for enabled in (False, True):
+            result = self.execute(enabled)
+            self.assertEqual(result["new_attempts"], 0)
+            self.assertEqual(result["invalid_attempt_history"], 1)
+        self.assertEqual(k.ledger(), events)
+        self.loader.assert_called_once_with(self.at)
+
+    def test_duplicate_start_sequence_is_quarantined(self):
+        import json
+        k = self.open()
+        self.legacy(k, old=True, with_result=False)
+        prior = json.loads(k.ledger("prior")[0]["payload"])
+        k.record_activity("SOPExecution", "prior", "SOP_EXECUTION_STARTED", prior)
+        result = self.execute()
+        self.assertEqual(result["new_attempts"], 0)
+        self.assertEqual(result["execution_recovery"]["unresolved"], 2)
+        self.loader.assert_not_called()
+        self.assertEqual(len(k.ledger("prior")), 2)
+
+    def test_later_missed_window_does_not_become_earlier_execution_result(self):
+        from datetime import timedelta
+        import json
+        k = self.open()
+        self.legacy(k, old=True, with_result=False)
+        wid = json.loads(k.ledger("prior")[0]["payload"])["work_order_id"]
+        after = datetime.fromisoformat(self.row["window_end"]) + timedelta(minutes=6)
+        result = self.runner.evaluate(self.row, after, None)
+        self.assertEqual(result["state"], "MISSED_WINDOW")
+        self.org.record_sop_attempt(wid, result)
+        self.assertEqual(self.execute()["execution_recovery"]["no_linked_result"], 1)
+        self.loader.assert_not_called()
+        self.assertTrue(k.verify_ledger_chain())

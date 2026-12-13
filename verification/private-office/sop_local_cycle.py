@@ -66,8 +66,9 @@ def main():
                 archive_dir=a.ROOT,attach=daily.attach_sop_readback)
             from sop_due_runner import run
             result["scheduled_attempts"]=run(OrganizationRuntime(kernel),datetime.now(timezone.utc),
-                track_execution=os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1")
-            if result["scheduled_attempts"]["input_failed"]:
+                cycle_lock=lock,track_execution=os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1")
+            attempts = result["scheduled_attempts"]
+            if attempts["input_failed"] or attempts.get("invalid_attempt_history") or attempts.get("execution_recovery", {}).get("unresolved"):
                 if not kernel.verify_ledger_chain():raise ValueError("LEDGER_INTEGRITY")
                 print("QT_SOP_LOCAL_CYCLE_DEGRADED",json.dumps(result,sort_keys=True),flush=True)
                 raise SystemExit(2)
