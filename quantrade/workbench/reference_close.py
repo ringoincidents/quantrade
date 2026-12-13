@@ -9,6 +9,7 @@ import re
 
 from . import local_report as report
 from .provider_probe import request_json
+from .reference_attempts import AttemptBudget
 from .session_calendar import price_reference_candidates
 
 KRX_ENDPOINTS = frozenset(("stk_bydd_trd", "ksq_bydd_trd"))
@@ -17,7 +18,7 @@ MAX_INSTRUMENTS = 3
 
 class ReferenceClose:
     def __init__(self, routes, *, krx_key="", massive_key="", reference_confirmed=False,
-                 request=request_json, clock=lambda: datetime.now(timezone.utc)):
+                 budget=None, request=request_json, clock=lambda: datetime.now(timezone.utc)):
         if reference_confirmed is not True:
             raise ValueError("REFERENCE_CONFIRMATION_REQUIRED")
         if not isinstance(routes,dict) or not 1<=len(routes)<=MAX_INSTRUMENTS:
@@ -30,6 +31,9 @@ class ReferenceClose:
                     raise ValueError("REFERENCE_ROUTE")
             elif route!="MASSIVE" or not re.fullmatch(r"[A-Z][A-Z0-9.]{0,14}",symbol):
                 raise ValueError("REFERENCE_ROUTE")
+        if not isinstance(budget,AttemptBudget):
+            raise ValueError("DURABLE_ATTEMPT_BUDGET_REQUIRED")
+        self.budget=budget
         self.routes=dict(routes)
         self.keys={"KRX":krx_key,"MASSIVE":massive_key}
         self.request=request
@@ -63,6 +67,7 @@ class ReferenceClose:
             header="Authorization"
             key="Bearer "+key
             extra={"adjusted":False}
+        self.budget.reserve(instrument,session,self.clock())
         status,payload=self.request(url,header,key)
         finished=self.clock()
         if finished<start:
