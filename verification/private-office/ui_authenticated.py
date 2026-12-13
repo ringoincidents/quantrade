@@ -343,7 +343,9 @@ class Handler(legacy.Handler):
                 body={"as_of":v["as_of"],"current":sop_clock.line(v),"next":sop_clock.next_line(v),"actual_execution":v["actual_execution"],"execution_text":sop_clock.execution_line(self.server.duty_view(),now)}
                 v2_enabled=os.environ.get("QT_SOP_STATUS_V2_ENABLED")=="1"
                 activity=self.server.local_activity() if v2_enabled else None
-                p=activity["base"] if activity is not None else self.server.local_status()
+                p,diagnostic=(activity["base"],"VERIFIED") if activity is not None else self.server.local_status_result()
+                if p is None:
+                    body["execution_text"]+=" · 원장 조회 "+diagnostic
                 if v2_enabled:
                     body["attempts"]=activity["attempts"] if activity is not None else None
                     body["execution"]=activity.get("execution") if activity is not None and os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1" else None
@@ -399,12 +401,28 @@ class Server(ThreadingHTTPServer):
         if not self.chart_lab or self.stage_source or os.environ.get("QT_SOP_STATUS_V2_ENABLED")!="1":return None
         try:return sop_status.validate_v2(sop_status.fetch_v2(self.chart_lab),int(__import__("time").time()))
         except sop_status.FETCH_ERRORS:return None
-    def local_status(self):
-        if not self.chart_lab or self.stage_source:return None
+    def local_status_result(self):
+        """Per-request diagnostic, never expose exceptions, endpoints or keys."""
+        if self.stage_source:return None,"STAGE_SOURCE"
+        if not self.chart_lab:return None,"NOT_CONFIGURED"
+        from urllib.error import HTTPError, URLError
+        import ssl
         try:
             p=sop_status.fetch(self.chart_lab)
-            return ops.receipt(p,int(__import__("time").time()))
-        except sop_status.FETCH_ERRORS:return None
+            receipt=ops.receipt(p,int(__import__("time").time()))
+            return (receipt,"VERIFIED") if receipt is not None else (None,"RECEIPT_REJECTED")
+        except HTTPError as exc:
+            return None,("REMOTE_UNAVAILABLE" if exc.code==503 else "HTTP_REJECTED")
+        except URLError as exc:
+            if isinstance(exc.reason,ssl.SSLError):return None,"TLS_REJECTED"
+            if isinstance(exc.reason,TimeoutError):return None,"TIMEOUT"
+            return None,"TRANSPORT_UNAVAILABLE"
+        except ssl.SSLError:return None,"TLS_REJECTED"
+        except TimeoutError:return None,"TIMEOUT"
+        except OSError:return None,"TRANSPORT_UNAVAILABLE"
+        except sop_status.FETCH_ERRORS:return None,"CONTRACT_REJECTED"
+    def local_status(self):
+        return self.local_status_result()[0]
     def duty_view(self):
         if self.stage_source:
             try:return self.stage_source.view(int(__import__("time").time()))
