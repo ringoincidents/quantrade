@@ -23,13 +23,8 @@ def read_activity():
     s.require(isinstance(activity,dict) and s.canon(activity.get("base"))==s.canon(read_status()))
     return activity
 
-def main():
-    # Installed, pinned synthetic backend remains the implementation owner.
-    sys.path.insert(0,"/opt/quantrade-chart-lab/verification/private-office")
-    import chart_lab_remote as remote
-    from chart_lab_office import Lab
-    from storage_layout import runtime_gate
-    from command_contract import read_key
+def status_handler(remote):
+    """Extend the installed Chart Lab handler without replacing its routes."""
     replay_guard=s.ReplayGuard(int(time.time()))
     class Handler(remote.Handler):
         def do_POST(self):
@@ -53,6 +48,15 @@ def main():
             self.send_response(status);self.send_header("Content-Type","application/json")
             self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store")
             self.end_headers();self.wfile.write(body)
+    return Handler
+
+def main():
+    # Installed, pinned synthetic backend remains the implementation owner.
+    sys.path.insert(0,"/opt/quantrade-chart-lab/verification/private-office")
+    import chart_lab_remote as remote
+    from chart_lab_office import Lab
+    from storage_layout import runtime_gate
+    from command_contract import read_key
     s.require(os.environ.get("QT_CHART_LAB_BACKEND_ENABLED")=="1")
     os.umask(0o077)
     path=os.environ["QT_CHART_LAB_DB"]
@@ -60,6 +64,6 @@ def main():
     endpoint=remote.Endpoint(lab,read_key(os.environ["QT_CHART_LAB_REQUEST_KEY_FILE"]),read_key(os.environ["QT_CHART_LAB_RESPONSE_KEY_FILE"]))
     with remote.make_server((os.environ["QT_CHART_LAB_BIND"],int(os.environ["QT_CHART_LAB_PORT"])),endpoint,
             os.environ["QT_CHART_LAB_CA_FILE"],os.environ["QT_CHART_LAB_CERT_FILE"],os.environ["QT_CHART_LAB_TLS_KEY_FILE"]) as server:
-        server.RequestHandlerClass=Handler
+        server.RequestHandlerClass=status_handler(remote)
         server.serve_forever()
 if __name__=="__main__":main()

@@ -4,6 +4,12 @@ No position names, prices, values, raw evidence, IDs, or credentials exported.
 import os,stat,grp,tempfile,time,sqlite3,json,hashlib
 from pathlib import Path
 from datetime import datetime,timedelta
+if __name__=="__main__":
+    # ExecStartPost inherits the runner's PYTHONPATH, which may be older.
+    import sys
+    release=Path(__file__).resolve().parents[2]
+    sys.path[:0]=[str(release/path) for path in
+                  ("verification/private-office", "", "research/market_data_vault", "research/qt_mri")]
 import broker_archive as a
 import broker_daily_work as daily
 import sop_status_transport as s
