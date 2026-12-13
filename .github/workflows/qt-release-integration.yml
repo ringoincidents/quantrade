@@ -1,7 +1,7 @@
 name: QuanTrade 1.0 integration offline regression
 on:
   pull_request:
-    branches: [main, integration/quantrade-1.0-20261129, research/qt-operational-handoff-20261209, codex/qt-prod-sprint-01-20261213]
+    branches: [main, integration/quantrade-1.0-20261129, research/qt-operational-handoff-20261209, codex/qt-prod-sprint-01-20261213, fix/f08-local-storage-preflight-20261213]
     paths:
       - 'quantrade/**'
       - 'research/**'
@@ -158,7 +158,7 @@ jobs:
           python verification/private-office/official_archive.py --db "$private/reference.sqlite"
 
   handoff-offline:
-    if: github.base_ref != 'codex/qt-prod-sprint-01-20261213' || github.head_ref == 'fix/f08-local-storage-preflight-20261213'
+    if: (github.base_ref != 'codex/qt-prod-sprint-01-20261213' || github.head_ref == 'fix/f08-local-storage-preflight-20261213') && (github.base_ref != 'fix/f08-local-storage-preflight-20261213' || github.head_ref == 'fix/f08-reference-intake-20261213')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -201,7 +201,7 @@ jobs:
         run: python -B scripts/qt_release_copy_contract.py
 
   handoff-release-images:
-    if: github.base_ref != 'codex/qt-prod-sprint-01-20261213' || github.head_ref == 'fix/f08-local-storage-preflight-20261213'
+    if: (github.base_ref != 'codex/qt-prod-sprint-01-20261213' || github.head_ref == 'fix/f08-local-storage-preflight-20261213') && (github.base_ref != 'fix/f08-local-storage-preflight-20261213' || github.head_ref == 'fix/f08-reference-intake-20261213')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
