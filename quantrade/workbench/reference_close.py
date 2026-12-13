@@ -9,6 +9,7 @@ import re
 
 from . import local_report as report
 from .provider_probe import request_json
+from .reference_attempts import AttemptBudget, KST
 from .session_calendar import price_reference_candidates
 
 KRX_ENDPOINTS = frozenset(("stk_bydd_trd", "ksq_bydd_trd"))
@@ -17,7 +18,7 @@ MAX_INSTRUMENTS = 3
 
 class ReferenceClose:
     def __init__(self, routes, *, krx_key="", massive_key="", reference_confirmed=False,
-                 request=request_json, clock=lambda: datetime.now(timezone.utc)):
+                 budget=None, request=request_json, clock=lambda: datetime.now(timezone.utc)):
         if reference_confirmed is not True:
             raise ValueError("REFERENCE_CONFIRMATION_REQUIRED")
         if not isinstance(routes,dict) or not 1<=len(routes)<=MAX_INSTRUMENTS:
@@ -30,6 +31,9 @@ class ReferenceClose:
                     raise ValueError("REFERENCE_ROUTE")
             elif route!="MASSIVE" or not re.fullmatch(r"[A-Z][A-Z0-9.]{0,14}",symbol):
                 raise ValueError("REFERENCE_ROUTE")
+        if not isinstance(budget,AttemptBudget):
+            raise ValueError("DURABLE_ATTEMPT_BUDGET_REQUIRED")
+        self.budget=budget
         self.routes=dict(routes)
         self.keys={"KRX":krx_key,"MASSIVE":massive_key}
         self.request=request
@@ -37,7 +41,7 @@ class ReferenceClose:
         self.used=set()
         self.attempts=0
 
-    def __call__(self,instrument,session):
+    def __call__(self,instrument,session,*,dispatch_check=None):
         venue=report.market(instrument)
         if instrument not in self.routes or not isinstance(session,date) or isinstance(session,datetime):
             raise ValueError("REFERENCE_SCOPE")
@@ -63,6 +67,21 @@ class ReferenceClose:
             header="Authorization"
             key="Bearer "+key
             extra={"adjusted":False}
+        if not callable(dispatch_check):
+            raise ValueError("REFERENCE_DISPATCH_CHECK_REQUIRED")
+        reserved_at=self.clock()
+        if reserved_at<start:
+            raise ValueError("REFERENCE_CLOCK_REGRESSION")
+        self.budget.reserve(instrument,session,reserved_at)
+        # The committed slot stays consumed even if the final check denies.
+        # A lock wait or fsync can outlive a previously checked approval.
+        if dispatch_check() is not True:
+            raise ValueError("REFERENCE_APPROVAL_CHANGED")
+        dispatched_at=self.clock()
+        if dispatched_at<reserved_at or dispatched_at.astimezone(KST).date()!=reserved_at.astimezone(KST).date():
+            raise ValueError("REFERENCE_CLOCK_REGRESSION")
+        if session.isoformat()!=price_reference_candidates(dispatched_at)["KRX" if venue=="KRX" else "US"]:
+            raise ValueError("REFERENCE_SESSION_MISMATCH")
         status,payload=self.request(url,header,key)
         finished=self.clock()
         if finished<start:
