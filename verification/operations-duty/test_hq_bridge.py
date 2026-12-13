@@ -7,6 +7,7 @@ from test_public_duty import fixture,at
 class API:
     def __init__(self):self.rows=[];self.calls=0;self.fail=False;self.now=at(8)
     def actor(self):return 77
+    def receipt_time(self):return self.now
     def comments(self):return self.rows
     def post(self,b):
         self.calls+=1
@@ -66,6 +67,37 @@ class Bridge(unittest.TestCase):
         self.assertEqual(h.publish(self.db,self.api,later,77),"SENT")
         self.assertEqual(self.api.calls,2)
         self.assertEqual(self.db.execute("SELECT count(*) FROM hq_continuation").fetchone()[0],1)
+    def test_stale_or_edited_post_reply_remains_unknown(self):
+        post=self.api.post
+        self.api.post=lambda body: dict(post(body),updated_at="edited")
+        with self.assertRaisesRegex(ValueError,"RECEIPT_TIME"):
+            h.publish(self.db,self.api,self.now,77)
+        self.assertEqual(h.prepare(self.db)["state"],"DELIVERY_UNKNOWN")
+        self.api.rows.clear()
+        self.assertEqual(h.publish(self.db,self.api,self.now+1,77),"DELIVERY_UNKNOWN")
+        self.assertEqual(self.api.calls,1)
+        self.assertEqual(self.db.execute("SELECT event FROM hq_delivery_events ORDER BY seq DESC LIMIT 1").fetchone()[0],
+                         "POST_RESPONSE_UNVERIFIED")
+
+    def test_approved_unknown_can_still_be_reconciled_once_after_newer_post(self):
+        self.api.fail=True
+        with self.assertRaises(TimeoutError):h.publish(self.db,self.api,self.now,77)
+        old=h.prepare(self.db)
+        later=self.now+7200
+        h.approve_continuation(self.db,old["digest"],"approval-1",later)
+        self.api.fail=False
+        public.tick(self.db,later,fixture)
+        self.api.now=later
+        self.assertEqual(h.publish(self.db,self.api,later,77),"SENT")
+        self.assertEqual(h.publish(self.db,self.api,later,77),"SENT")
+        self.assertEqual(self.api.calls,2)
+        v=h.reconcile(self.db,old["digest"],self.api,later,77,apply=True,expected_comment_id=123)
+        self.assertEqual(v["local_state"],"SENT")
+        self.assertEqual(self.db.execute("SELECT previous_attempt FROM hq_recovery_receipts").fetchone()[0],self.now)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM hq_continuation").fetchone()[0],1)
+        with self.assertRaisesRegex(ValueError,"UNKNOWN_ROW_REQUIRED"):
+            h.reconcile(self.db,old["digest"],self.api,later,77,apply=True,expected_comment_id=123)
+
     def test_wrong_identity(self):
         with self.assertRaisesRegex(ValueError,"PUBLISHER_IDENTITY"):h.publish(self.db,self.api,self.now,88)
     def test_valid_proposal_never_executes(self):
