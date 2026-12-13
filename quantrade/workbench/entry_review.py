@@ -15,7 +15,7 @@ from . import close_parity as parity
 from . import local_report as report
 
 
-def run(directory, watchlist, read_close, *, reference_confirmed=False):
+def run(directory, watchlist, read_close, *, reference_confirmed=False, capture_reference=False):
     """Read once per eligible target. Never persist raw responses or exceptions.
 
     read_close(instrument, session_date) returns payload, retrieved_at (aware
@@ -26,6 +26,9 @@ def run(directory, watchlist, read_close, *, reference_confirmed=False):
     report.require(not doc.get("quotes"), "MIXED_QUOTES")
     doc["quotes"] = []
     synthetic = doc["mode"] == "SYNTHETIC"
+    if capture_reference:
+        report.require(not synthetic and reference_confirmed is True and 1<=len(doc["enabled"])<=3, "REFERENCE_SCOPE")
+        doc["as_of"]=started
     initial = report.evaluate(doc, manual_confirmed=reference_confirmed is True)
     qualification = report.preflight_intake(directory, doc, initial, started)
     failures = {}
@@ -48,7 +51,9 @@ def run(directory, watchlist, read_close, *, reference_confirmed=False):
             else:
                 obs = parity.parse_massive_daily(raw["payload"], adjusted=raw["adjusted"], **params)
             close = report.instant(doc["expected_sessions"][venue]["close_at"])
-            report.require(close <= obs.retrieved_at <= report.instant(doc["as_of"]), "RETRIEVAL_TIME")
+            upper=report.instant(report.utcnow() if capture_reference else doc["as_of"])
+            lower=max(close,report.instant(started)) if capture_reference else close
+            report.require(lower <= obs.retrieved_at <= upper, "RETRIEVAL_TIME")
             report.require(type(raw["revision"]) is int and raw["revision"] >= 1, "REVISION")
             doc["quotes"].append(dict(
                 instrument=instrument, session_date=session.isoformat(), currency=obs.currency,
@@ -61,6 +66,11 @@ def run(directory, watchlist, read_close, *, reference_confirmed=False):
             failures[instrument] = "CLOSE_SOURCE_UNAVAILABLE"
         except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
             failures[instrument] = "CLOSE_RESPONSE_INVALID"
+    if capture_reference:
+        finished=report.utcnow()
+        report.require(report.instant(finished)>=report.instant(started) and all(
+            report.instant(q["retrieved_at"])<=report.instant(finished) for q in doc["quotes"]), "REFERENCE_CLOCK_REGRESSION")
+        doc["as_of"]=finished
     doc["close_intake"] = {"failures": failures, "scope": "SYNTHETIC" if synthetic else "REFERENCE"}
     result = evaluate(doc)
     report.save_run(directory, doc, result, started)
