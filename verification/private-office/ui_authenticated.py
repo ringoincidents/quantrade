@@ -430,6 +430,7 @@ class Server(ThreadingHTTPServer):
         self.projection_file=projection_file;self.projection_uid=projection_uid;self.stage_receiver=stage_receiver
         self.stage_source=stage_source
         self.chart_lab=None
+        self.chart_configuration_failed=False
         if stage_source and (stage_receiver or manual_db or fx_db or projection_file):raise ValueError("STAGE_A_SOURCE_SCOPE")
         if stage_receiver and manual_db:raise ValueError('STAGE_A_PRIVATE_DATA_PROHIBITED')
     def local_activity(self):
@@ -439,14 +440,17 @@ class Server(ThreadingHTTPServer):
     def local_status_result(self):
         """Per-request diagnostic, never expose exceptions, endpoints or keys."""
         if self.stage_source:return None,"STAGE_SOURCE"
-        if not self.chart_lab:return None,"NOT_CONFIGURED"
+        if not self.chart_lab:return None,("CONFIG_REJECTED" if self.chart_configuration_failed else "NOT_CONFIGURED")
         from urllib.error import HTTPError, URLError
         import ssl
         try:
             p=sop_status.fetch(self.chart_lab)
             receipt=ops.receipt(p,int(__import__("time").time()))
             return (receipt,"VERIFIED") if receipt is not None else (None,"RECEIPT_REJECTED")
+        except sop_status.StatusFailure as exc:
+            return None,(exc.code if exc.code in sop_status.StatusFailure.CODES else "CONTRACT_REJECTED")
         except HTTPError as exc:
+            if exc.code in (301,302,303,307,308,404,405):return None,"ROUTE_REJECTED"
             return None,("REMOTE_UNAVAILABLE" if exc.code==503 else "HTTP_REJECTED")
         except URLError as exc:
             if isinstance(exc.reason,ssl.SSLError):return None,"TLS_REJECTED"
@@ -531,5 +535,6 @@ if __name__=="__main__":
             service.chart_lab=chart_lab_frontend.configure(os.environ["QT_CHART_LAB_REMOTE_CONFIG"])
             print("CHART_LAB_REMOTE_CONFIGURED",flush=True)
         except Exception:
+            service.chart_configuration_failed=True
             print("CHART_LAB_REMOTE_LOCKED",flush=True)
     service.serve_forever()

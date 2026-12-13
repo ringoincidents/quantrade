@@ -139,6 +139,9 @@ class AuthUI(unittest.TestCase):
             (ValueError("private"),"CONTRACT_REJECTED"),
             (http.client.IncompleteRead(b"private"),"CONTRACT_REJECTED"),
         ]
+        for code in u.sop_status.StatusFailure.CODES:
+            cases.append((u.sop_status.StatusFailure(code),code))
+        cases.append((u.sop_status.StatusFailure("private"),"CONTRACT_REJECTED"))
         self.assertEqual(self.request("/workspace/sop-clock")[0],401)
         self.login()
         with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"0"}):
