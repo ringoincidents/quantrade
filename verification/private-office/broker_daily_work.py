@@ -6,7 +6,7 @@ from datetime import datetime,timezone
 from decimal import Decimal,localcontext,Context
 import broker_archive as a
 from ips_diagnostic import load
-PUBLIC=Path("/var/lib/qt-operator-reports/daily-reference")
+from daily_pull import LEGACY_ARCHIVE as PUBLIC
 def require(ok):
     if not ok:raise ValueError("REVIEW_VALIDATION")
 def read_private(p,key):
@@ -18,35 +18,38 @@ def public_root():
     return archive_root(PUBLIC,2 if v2_enabled() else 1)
 
 def read_public_reference(path,version):
-    from daily_pull import V1_SCHEMA,V2_SCHEMA,validate_v2,canonical
+    from daily_pull import MAX, validate_v1_archive, validate_v2, canonical
+    require(version in (1, 2))
     # Bind metadata and bytes to the same open descriptor; never follow symlinks.
     with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
         st=os.fstat(f.fileno())
-        require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077 and st.st_size<=32768)
-        raw=f.read(32769)
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and st.st_size <= MAX
+                and st.st_nlink == 1 and stat.S_IMODE(st.st_mode) == 0o600
+                and st.st_dev == path.parent.stat().st_dev)
+        raw=f.read(MAX+1)
         after=os.fstat(f.fileno())
         require(len(raw)==st.st_size and after.st_mtime_ns==st.st_mtime_ns and after.st_size==st.st_size)
     require(hashlib.sha256(raw).hexdigest()==path.stem)
     x=json.loads(raw)
-    require(x["schema"]==(V2_SCHEMA if version==2 else V1_SCHEMA) and x["decision_authorized"] is False and x["order_authorized"] is False)
-    if version==2:
-        require(canonical(x)==raw)
-        validate_v2(x,datetime.fromtimestamp(st.st_mtime,timezone.utc))
+    require(canonical(x) == raw and isinstance(x, dict) and x.get("status") == "PARTIAL")
+    validate = validate_v2 if version == 2 else validate_v1_archive
+    validate(x, datetime.fromtimestamp(st.st_mtime, timezone.utc))
     return st.st_mtime_ns,path.stem,x
 
 def checked_public_root(root):
     st=root.lstat()
-    require(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077)
+    require(root.resolve() == root.absolute() and stat.S_ISDIR(st.st_mode)
+            and st.st_uid == 0 and not st.st_mode & 0o077)
 
 def public_today(day):
-    from daily_pull import v2_enabled
+    from daily_pull import check_v2_layout, v2_enabled
     version=2 if v2_enabled() else 1
-    root=public_root()
-    if version==2:
-        from daily_pull import check_v2_archive
-        check_v2_archive(root)
+    root = check_v2_layout(PUBLIC) if version == 2 else PUBLIC
+    checked_public_root(root)
     records=[]
-    for p in root.glob("*.json"):
+    for p in root.iterdir():
+        if p.suffix != ".json":
+            continue
         item=read_public_reference(p,version)
         if datetime.fromtimestamp(item[0]/1e9,a.KST).date().isoformat()==day:records.append(item)
     return max(records,key=lambda x:x[0]) if records else None
@@ -57,7 +60,7 @@ def historical_public_reference(sha,day,as_of):
     from an inactive root. A pre-v2 executable still cannot read v2 receipts.
     """
     import re
-    from daily_pull import archive_root
+    from daily_pull import archive_root, check_v2_layout
     require(isinstance(sha,str) and re.fullmatch("[a-f0-9]{64}",sha))
     require(as_of.utcoffset() is not None)
     require(datetime.fromisoformat(day).date().isoformat()==day)
@@ -70,6 +73,8 @@ def historical_public_reference(sha,day,as_of):
         try:p.lstat()
         except FileNotFoundError:continue
         # Any invalid exact match blocks instead of falling through.
+        if version == 2:
+            check_v2_layout(PUBLIC)
         item=read_public_reference(p,version)
         t=datetime.fromtimestamp(item[0]/1e9,timezone.utc)
         require(t<=as_of and t.astimezone(a.KST).date().isoformat()==day)

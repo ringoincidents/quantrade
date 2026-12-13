@@ -53,10 +53,17 @@ class LocalCycleTest(unittest.TestCase):
             self.assertNotIn("above_sma200",r["facts"]["US:AAPL"])
             with patch.object(daily,"PUBLIC",root),patch.dict(os.environ,{"QT_DAILY_REFERENCE_V2_ENABLED":"0"}):
                 self.assertEqual(daily.public_root(),root)
-                self.assertIsNone(daily.public_today("2026-12-07"))
+                if os.getuid() == 0:
+                    self.assertIsNone(daily.public_today("2026-12-07"))
+                else:
+                    with self.assertRaises(ValueError):
+                        daily.public_today("2026-12-07")
             with patch.object(daily,"PUBLIC",root),patch.dict(os.environ,{"QT_DAILY_REFERENCE_V2_ENABLED":"1"}):
                 self.assertEqual(daily.public_root(),v2)
                 if os.getuid()==0:self.assertEqual(daily.public_today("2026-12-07")[1],sha)
+                else:
+                    with self.assertRaises(ValueError):
+                        daily.public_today("2026-12-07")
         legacy=envelope(legacy_archive_report(report))
         self.assertNotIn("price_partial_reference",legacy)
         for change in ({"order_authorized":True},{"price_reference":None},{"price_partial_reference":{**partial,"captured_at":"invalid"}}):

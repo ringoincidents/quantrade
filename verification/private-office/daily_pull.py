@@ -9,6 +9,7 @@ PATH_V2="/internal/v2/daily-reference"
 URL="https://private-office-auth-verification.up.railway.app"+PATH
 V1_SCHEMA="QT-DAILY-REFERENCE-TRANSFER-v1"
 V2_SCHEMA="QT-DAILY-REFERENCE-TRANSFER-v2"
+LEGACY_ARCHIVE = Path("/var/lib/qt-operator-reports/daily-reference")
 def v2_enabled():return os.getenv("QT_DAILY_REFERENCE_V2_ENABLED")=="1"
 def archive_root(root,version):
     if version not in (1,2):raise ValueError("VERSION")
@@ -60,11 +61,16 @@ def legacy_archive_report(report):
         for k,r in price["rows"].items()}
     return {**report,"price_reference":{**price,"rows":rows}}
 
+FUNDAMENTAL_FIELDS = ("asset_id", "period", "metric_unit", "filing_ref",
+                      "publication_date_eod", "observed_at", "metrics", "ratios",
+                      "independent_review", "accounting_identity_check")
+
+
 def _envelope(report,*,extensions=False):
     # Strict allowlist; never forward account data, arbitrary prose or workflow contents.
     fund=None
     if report.get("state")=="REPORT_READY":
-        fund={k:report[k] for k in ("asset_id","period","metric_unit","filing_ref","publication_date_eod","observed_at","metrics","ratios","independent_review","accounting_identity_check")}
+        fund={k:report[k] for k in FUNDAMENTAL_FIELDS}
     if extensions and fund is not None and "cash_flow_reference" in report:
         from research_link import validate_cash_flow
         fund["cash_flow_reference"]=validate_cash_flow(report["cash_flow_reference"],fund["filing_ref"],fund["period"])
@@ -79,14 +85,41 @@ def envelope(report):
     """Frozen v1 nested field allowlist; extensions require v2."""
     return _envelope(report)
 
-def validate_v2(p,now):
-    from price_packet import validate,validate_short
-    fields={"schema","status","fundamental","price_reference","price_partial_reference","decision_authorized","order_authorized","independent_review_verified"}
-    if not isinstance(p,dict) or set(p)!=fields or p["schema"]!=V2_SCHEMA or any(p[k] is not False for k in ("decision_authorized","order_authorized","independent_review_verified")):raise ValueError("V2_SCHEMA")
-    if now.utcoffset() is None:raise ValueError("V2_CLOCK")
-    fund=p["fundamental"];core=p["price_reference"];partial=p["price_partial_reference"]
-    if p["status"]!=("PARTIAL" if fund is not None or core is not None else "UNAVAILABLE"):raise ValueError("V2_STATUS")
+def validate_v1_archive(packet, at):
+    """Recheck v1 at its recorded intake time, never at the replay date.
+
+    The v1 Office may attach a derived assessment. It is not source evidence:
+    broker_daily_work always recomputes it from the original fields.
+    """
+    if not isinstance(packet, dict) or set(packet) != set(envelope({})):
+        raise ValueError("REPORT_SCHEMA")
+    if packet["schema"] != V1_SCHEMA or packet["status"] != "PARTIAL":
+        raise ValueError("REPORT_SCHEMA")
+    price = packet["price_reference"]
+    if isinstance(price, dict) and "assessment" in price:
+        derived = price["assessment"]
+        if (not isinstance(derived, dict) or derived.get("order_authorized") is not False
+                or derived.get("decision_authorized") is not False
+                or derived.get("verified_daily_cells") != 0):
+            raise ValueError("V1_ASSESSMENT")
+        price = {k: v for k, v in price.items() if k != "assessment"}
+    fund = packet["fundamental"]
+    if fund is not None and (not isinstance(fund, dict) or set(fund) != set(FUNDAMENTAL_FIELDS)):
+        raise ValueError("V1_FUNDAMENTAL")
+    if (any(packet[k] is not False for k in ("decision_authorized", "order_authorized",
+                                             "independent_review_verified"))
+            or (fund is None and price is None) or at.utcoffset() is None):
+        raise ValueError("REPORT_SCHEMA")
+    _validate_sources(fund, price, at)
+    return packet
+
+
+def _validate_sources(fund, core, now):
+    """Both archive generations bind source freshness to the intake clock."""
+    from price_packet import validate
     if fund is not None:
+        if not isinstance(fund, dict):
+            raise ValueError("FUNDAMENTAL_SCHEMA")
         from research_link import validate as validate_fund
         clean=validate_fund({**fund,"state":"REPORT_READY","valuation_authority":False,"portfolio_authority":False,"trade_authority":False},clock=now.timestamp)
         expected=_envelope(clean,extensions=True)["fundamental"]
@@ -94,6 +127,16 @@ def validate_v2(p,now):
         if "share_count_reference" in clean:expected["share_count_reference"]=clean["share_count_reference"]
         if expected!=fund:raise ValueError("V2_FUNDAMENTAL")
     if core is not None:validate(core,now)
+
+
+def validate_v2(p,now):
+    from price_packet import validate_short
+    fields={"schema","status","fundamental","price_reference","price_partial_reference","decision_authorized","order_authorized","independent_review_verified"}
+    if not isinstance(p,dict) or set(p)!=fields or p["schema"]!=V2_SCHEMA or any(p[k] is not False for k in ("decision_authorized","order_authorized","independent_review_verified")):raise ValueError("V2_SCHEMA")
+    if now.utcoffset() is None:raise ValueError("V2_CLOCK")
+    fund=p["fundamental"];core=p["price_reference"];partial=p["price_partial_reference"]
+    if p["status"]!=("PARTIAL" if fund is not None or core is not None else "UNAVAILABLE"):raise ValueError("V2_STATUS")
+    _validate_sources(fund, core, now)
     if partial is not None:
         if core is None:raise ValueError("V2_CORE_MISSING")
         validate_short(partial,core)
@@ -146,51 +189,110 @@ def check_v2_archive(root,*,owner=0):
     if not stat.S_ISDIR(st.st_mode) or st.st_uid!=owner or stat.S_IMODE(st.st_mode)!=0o700:raise ValueError("V2_ARCHIVE_ROOT")
     return root
 
+def _v2_parent(legacy, owner):
+    legacy = check_v2_archive(legacy, owner=owner)
+    parent = check_v2_archive(legacy.parent, owner=owner)
+    if parent.stat().st_dev != legacy.stat().st_dev:
+        raise ValueError("V2_ARCHIVE_DEVICE")
+    return parent
+
+
+def check_v2_layout(legacy, *, owner=0):
+    """Read-only gate for readers and writers, including post-provision drift.
+
+    A shared device is necessary but does not establish encryption. The
+    authorized operator still has to attest the actual backing mount.
+    """
+    parent = _v2_parent(legacy, owner)
+    target = check_v2_archive(archive_root(legacy, 2), owner=owner)
+    if target.stat().st_dev != parent.stat().st_dev or target.samefile(legacy):
+        raise ValueError("V2_ARCHIVE_DEVICE")
+    return target
+
+
 def provision_v2_archive(legacy,*,owner=0):
     """Explicit operator action only, never called by a timer or reader.
     Preserve existing paths; never chmod/chown an unexpected existing object.
     """
     if os.geteuid()!=owner:raise ValueError("V2_ARCHIVE_OWNER")
-    legacy=check_v2_archive(legacy,owner=owner)
-    check_v2_archive(legacy.parent,owner=owner)
-    target=archive_root(legacy,2)
-    try:target.mkdir(mode=0o700)
-    except FileExistsError:pass
-    check_v2_archive(target,owner=owner)
-    fd=os.open(target.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-    try:os.fsync(fd)
-    finally:os.close(fd)
+    parent = _v2_parent(legacy, owner)
+    target = archive_root(legacy, 2)
+    fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            os.mkdir(target.name, mode=0o700, dir_fd=fd)
+        except FileExistsError:
+            pass
+        check_v2_layout(legacy, owner=owner)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     return target
 
-def archive(root,body):
-    root=Path(root)
-    if not root.is_dir() or root.is_symlink() or root.stat().st_mode & 0o077 or root.stat().st_uid!=os.getuid():raise ValueError("ARCHIVE_ROOT")
-    sha=digest(body);dest=root/(sha+".json")
-    if dest.exists():
-        if dest.is_symlink() or dest.read_bytes()!=body:raise ValueError("ARCHIVE_COLLISION")
-        return sha,"ALREADY_PRESENT"
-    temp=root/("."+secrets.token_hex(16)+".tmp")
+def _existing(directory, name, body):
+    """Check a possible duplicate against a bounded, private regular file."""
     try:
-        fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
-        with os.fdopen(fd,"wb") as f:f.write(body);f.flush();os.fsync(f.fileno())
-        try:os.link(temp,dest)
-        except FileExistsError:
-            if dest.is_symlink() or dest.read_bytes()!=body:raise ValueError("ARCHIVE_COLLISION")
-        fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
-        try:os.fsync(fd)
-        finally:os.close(fd)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    except FileNotFoundError:
+        return False
+    with os.fdopen(fd, "rb") as file:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
+                or stat.S_IMODE(st.st_mode) != 0o600 or st.st_nlink != 1
+                or st.st_dev != os.fstat(directory).st_dev
+                or st.st_size != len(body) or file.read(MAX+1) != body):
+            raise ValueError("ARCHIVE_COLLISION")
+    return True
+
+
+def archive(root, body):
+    import fcntl
+    root = Path(root)
+    if len(body) > MAX or root.resolve() != root.absolute():
+        raise ValueError("ARCHIVE_INPUT")
+    sha = digest(body)
+    name = sha + ".json"
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        st = os.fstat(directory)
+        if st.st_mode & 0o077 or st.st_uid != os.getuid():
+            raise ValueError("ARCHIVE_ROOT")
+        # Duplicate writers must not see another writer's in-progress hard link.
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if _existing(directory, name, body):
+            return sha, "ALREADY_PRESENT"
+        temp = "." + secrets.token_hex(16) + ".tmp"
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=directory)
+        try:
+            with os.fdopen(fd, "wb") as file:
+                file.write(body)
+                file.flush()
+                os.fsync(file.fileno())
+            try:
+                os.link(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+                state = "ARCHIVED"
+            except FileExistsError:
+                if not _existing(directory, name, body):
+                    raise ValueError("ARCHIVE_COLLISION")
+                state = "ALREADY_PRESENT"
+        finally:
+            os.unlink(temp, dir_fd=directory)
+        os.fsync(directory)
+        return sha, state
     finally:
-        if temp.exists():temp.unlink()
-    return sha,"ARCHIVED"
+        os.close(directory)
+
+
 def main():
     os.umask(0o077)
     key=Path("/etc/quantrade-verify/daily-pull.key")
-    root=Path("/var/lib/qt-operator-reports/daily-reference")
+    root=LEGACY_ARCHIVE
     if key.is_symlink() or key.stat().st_mode & 0o077 or key.stat().st_uid!=os.getuid():raise ValueError("KEY_FILE")
     version=2 if v2_enabled() else 1
-    if version==2:check_v2_archive(archive_root(root,version))
+    if version==2:check_v2_layout(root)
     body,p=fetch_ready(key.read_text().strip(),reader=lambda k:fetch(k,version=version))
-    sha,state=archive(archive_root(root,version),body)
+    sha,state=archive(check_v2_layout(root) if version==2 else root,body)
     print("QT_DAILY_PULL",state,sha,"price",bool(p["price_reference"]),"filing",bool(p["fundamental"]),"decision_authorized=false",flush=True)
 def selftest():
     import tempfile
@@ -230,6 +332,9 @@ if __name__=="__main__":
     import sys
     try:
         if sys.argv[1:]==["--test"]:selftest()
+        elif sys.argv[1:]==["--check-v2-archive"]:
+            check_v2_layout(LEGACY_ARCHIVE)
+            print("QT_DAILY_V2_LAYOUT_PASS encryption_attested=false")
         elif not sys.argv[1:]:main()
         else:raise ValueError("ARGUMENT")
     except Exception as e:
