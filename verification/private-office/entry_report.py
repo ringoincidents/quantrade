@@ -26,15 +26,77 @@ REASONS = {
 }
 
 
-def panel(manual_db, now):
+def report_db(manual_db, *, private_gate=None):
+    """Resolve the sibling store, not just the separately gated portfolio DB."""
+    if not manual_db:
+        raise ValueError("PRIVATE_STORAGE_REQUIRED")
+    manual = private_path(manual_db)
+    db = private_path(manual.with_name("runs.sqlite3"))
+    if db == manual:
+        raise ValueError("REPORT_STORE_OVERLAP")
+    if private_gate is not None:
+        if not private_gate.check(manual)["private_access"] or not private_gate.check(db)["private_access"]:
+            raise ValueError("REPORT_MOUNT_UNVERIFIED")
+    return db
+
+
+def preflight(env, now):
+    """Owner-local read-only evidence; never print holdings, paths or report data.
+
+    Run with the actual Office service identity and existing approved settings.
+    This does not authorize storage, networking, deployment or trading.
+    """
+    from storage_layout import runtime_gate
+    result = {"schema":"QT_F08_LOCAL_PREFLIGHT_V1","state":"BLOCKED",
+              "storage_verified":False,"report_verified":False,
+              "reference_only":True,"backup_verified":False,
+              "deployment_authorized":False,"trade_authorized":False}
+    try:
+        if env.get("QT_MANUAL_PORTFOLIO_ENABLED")!="1" or env.get("QT_ENTRY_REPORT_ENABLED")!="1":
+            result["state"]="FEATURE_DISABLED"
+            return result
+        if env.get("QT_STAGE_A_PULL_ENABLED")=="1" or env.get("QT_STAGE_A_RECEIVER_ENABLED")=="1":
+            result["state"]="STAGE_A_PRIVATE_DATA_PROHIBITED"
+            return result
+        manual=env.get("QT_MANUAL_PORTFOLIO_DB")
+        gate=runtime_gate(env,manual)
+        if gate is None:
+            result["state"]="MOUNT_GATE_UNAVAILABLE"
+            return result
+        db=report_db(manual,private_gate=gate)
+        result["storage_verified"]=True
+        if not db.is_file():
+            result["state"]="NO_REPORT"
+            return result
+        # Do not open a live WAL or hot-journal DB for an operator probe.
+        if any(Path(str(db)+suffix).exists() for suffix in ("-wal","-shm","-journal")):
+            result["state"]="STORE_BUSY_OR_WAL"
+            return result
+        with db.open("rb") as f:
+            header=f.read(100)
+        if len(header)!=100 or header[:16]!=b"SQLite format 3\x00" or header[18:20]!=b"\x01\x01":
+            result["state"]="STORE_FORMAT_UNVERIFIED"
+            return result
+        report=read_latest(db)
+        if instant(report["as_of"]).timestamp()>now:
+            result["state"]="FUTURE_REPORT"
+            return result
+        result["report_verified"]=True
+        result["state"]="SYNTHETIC_ONLY" if report["mode"]=="SYNTHETIC" else "REFERENCE_ONLY"
+        return result
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RecursionError):
+        return result
+
+
+def panel(manual_db, now, *, private_gate=None):
     def blocked(reason):
         return '<section class="block"><h2>종가 검토 · BLOCKED</h2><p>'+reason+'</p></section>'
 
     if not manual_db:
         return blocked("개인 저장소 연결 또는 암호화 확인이 필요합니다.")
     try:
-        db = private_path(Path(manual_db).with_name("runs.sqlite3"))
-        if db == Path(manual_db) or not db.is_file():
+        db = report_db(manual_db, private_gate=private_gate)
+        if not db.is_file():
             return blocked("저장된 검토 보고서가 없습니다.")
         report = read_latest(db)
         age = now - instant(report["as_of"]).timestamp()
@@ -60,3 +122,12 @@ def panel(manual_db, now):
         return "".join(html)+'</section>'
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RecursionError):
         return blocked("최신 보고서의 발행 상태와 무결성을 확인할 수 없습니다. 이전 결과는 표시하지 않습니다.")
+
+
+if __name__=="__main__":
+    import json, os, sys, time
+    if sys.argv[1:]!=["--preflight"]:
+        raise SystemExit("usage: python -B entry_report.py --preflight")
+    receipt=preflight(os.environ,int(time.time()))
+    print(json.dumps(receipt,sort_keys=True),flush=True)
+    raise SystemExit(0 if receipt["report_verified"] else 2)
