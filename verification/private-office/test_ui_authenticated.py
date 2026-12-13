@@ -125,6 +125,73 @@ class AuthUI(unittest.TestCase):
         with patch("sop_status_transport.fetch",side_effect=OSError):
             self.assertIsNone(json.loads(self.request("/workspace/sop-clock")[2])["local_status"])
 
+    def test_owner_status_diagnostic_is_bounded_and_never_a_receipt(self):
+        import ssl
+        from urllib.error import HTTPError, URLError
+        from unittest.mock import patch
+        self.server.chart_lab=object()
+        cases=[
+            (HTTPError("https://private.example",503,"private",{},None),"REMOTE_UNAVAILABLE"),
+            (HTTPError("https://private.example",403,"private",{},None),"HTTP_REJECTED"),
+            (URLError(ssl.SSLError("private")),"TLS_REJECTED"),
+            (TimeoutError("private"),"TIMEOUT"),
+            (URLError("private"),"TRANSPORT_UNAVAILABLE"),
+            (ValueError("private"),"CONTRACT_REJECTED"),
+            (http.client.IncompleteRead(b"private"),"CONTRACT_REJECTED"),
+        ]
+        for code in u.sop_status.StatusFailure.CODES:
+            cases.append((u.sop_status.StatusFailure(code),code))
+        cases.append((u.sop_status.StatusFailure("private"),"CONTRACT_REJECTED"))
+        self.assertEqual(self.request("/workspace/sop-clock")[0],401)
+        self.login()
+        with patch.dict("os.environ",{"QT_SOP_STATUS_V2_ENABLED":"0"}):
+            for exc,code in cases:
+                with self.subTest(code=code),patch("sop_status_transport.fetch",side_effect=exc):
+                    status,_,raw=self.request("/workspace/sop-clock")
+                    self.assertEqual(status,200)
+                    body=json.loads(raw)
+                    self.assertIsNone(body["local_status"])
+                    self.assertNotEqual(body["actual_execution"],"LOCAL_REFERENCE_RECEIPT")
+                    self.assertIn(code,body["execution_text"])
+                    self.assertNotIn("private",raw)
+
+    def test_compact_groups_preserve_routes_and_default_closed(self):
+        from html.parser import HTMLParser
+        class Groups(HTMLParser):
+            def __init__(self):
+                super().__init__();self.depth=0;self.groups=0;self.links=[];self.ids=[]
+            def handle_starttag(self,tag,attrs):
+                attrs=dict(attrs)
+                if tag=="details":
+                    self.depth+=1
+                    if attrs.get("class")=="qt-fold":
+                        self.groups+=1
+                        if "open" in attrs:raise AssertionError("group default open")
+                if tag=="a":self.links.append((attrs.get("href"),self.depth))
+                if "id" in attrs:self.ids.append(attrs["id"])
+            def handle_endtag(self,tag):
+                if tag=="details":self.depth-=1
+        self.login()
+        for space in ("field","lab","office"):
+            status,_,raw=self.request("/workspace?space="+space)
+            self.assertEqual(status,200)
+            p=Groups();p.feed(raw)
+            self.assertGreaterEqual(p.groups,2)
+            self.assertEqual(p.depth,0)
+            self.assertEqual(len(p.ids),len(set(p.ids)))
+            self.assertTrue({"qt-sop-clock","qt-unknown","qt-connected","qt-generation"} <= set(p.ids))
+            self.assertEqual(len(p.links),len({h for h,_ in p.links}))
+            for href,_ in p.links:
+                if href.startswith("/workspace/detail?path="):
+                    path=u.parse_qs(u.urlsplit(href).query)["path"][0]
+                    self.assertTrue(path in u.PATHS or path.startswith(("date:","research:")),path)
+            if space=="office":
+                self.assertEqual(sum(h=="/assets/manual" for h,_ in p.links),1)
+                self.assertIn(("/workspace/detail?path=%2Foperations",0),p.links)
+                self.assertIn("qt-role-HQ",p.ids)
+                self.assertIn("qt-actual-report",p.ids)
+                self.assertTrue(any(h=="/assets/manual/transactions" and depth>0 for h,depth in p.links))
+
     def test_unauthenticated(self):
         for path in ("/","/workspace?space=office","/legacy"):
             self.assertEqual(self.request(path)[0],303)
@@ -198,6 +265,10 @@ class AuthUI(unittest.TestCase):
             self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
             self.assertIn("fixture-lab",self.request("/workspace?space=lab")[2])
             self.assertIn("REVIEW_REQUIRED",self.request("/workspace?space=lab")[2])
+            from unittest.mock import patch
+            with patch.dict(u.os.environ,QT_ENTRY_REPORT_ENABLED="1"):
+                self.assertNotIn("종가 검토 보고서",self.request("/workspace?space=office")[2])
+                self.assertNotIn("종가 검토 ·",self.request("/workspace/detail?path=%2Freports")[2])
     def test_organization_and_report_receipt(self):
         import time
         from types import SimpleNamespace

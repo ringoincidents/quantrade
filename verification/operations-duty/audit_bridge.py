@@ -105,6 +105,59 @@ def review_ready(db,source,at,now):
     return {"state":state,"at":at,"digest":digest,"original_state":"READY",
             "post_attempted":False,"delivery_verified":False,"execution_authorized":False}
 
+def review_queue(db, source, now):
+    """Bounded review of non-SENT audit rows, without delivery or approval."""
+    counts = dict(READY=0, STALE_READY=0, HELD_UNSENT=0, DELIVERY_UNKNOWN=0)
+    rows = db.execute("SELECT at,state FROM audit_hq_outbox WHERE state!='SENT' ORDER BY at LIMIT 101").fetchall()
+    if len(rows) > 100:
+        raise ValueError("QUEUE_LIMIT")
+    for at, state in rows:
+        if state == "DELIVERY_UNKNOWN":
+            # No attempt to infer delivery from a local row or absence of a match.
+            counts[state] += 1
+        elif state == "READY":
+            counts[review_ready(db, source, at, now)["state"]] += 1
+        else:
+            raise ValueError("QUEUE_STATE")
+    return {"state":"LOCAL_REVIEW_ONLY","counts":counts,
+            "delivery_verified":False,"execution_authorized":False}
+
+
+def review_files(source, outbox, now):
+    """Only stable rollback-mode files. No writer, WAL sidecars or migrations."""
+    from contextlib import closing
+
+    def stamp(path):
+        if (path.resolve(strict=True) != path or not path.is_file()
+                or any(os.path.lexists(str(path)+s) for s in ("-wal","-shm","-journal"))):
+            raise ValueError("UNSTABLE_STORE")
+        info = path.stat()
+        with path.open("rb") as f:
+            header = f.read(100)
+        if len(header)!=100 or header[:16]!=b"SQLite format 3\x00" or header[18:20]!=b"\x01\x01":
+            raise ValueError("UNSUPPORTED_STORE")
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    def open_snapshot(path):
+        db = sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1",uri=True)
+        db.row_factory = sqlite3.Row
+        return closing(db)
+
+    paths = (Path(source), Path(outbox))
+    before = tuple(map(stamp, paths))
+    if before[0][:2] == before[1][:2]:
+        raise ValueError("SEPARATE_LEDGER_REQUIRED")
+    with open_snapshot(paths[0]) as reader, open_snapshot(paths[1]) as db:
+        for conn in (reader, db):
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("PRAGMA trusted_schema=OFF")
+            conn.execute("PRAGMA temp_store=MEMORY")
+        result = review_queue(db,reader,now)
+    if tuple(map(stamp, paths)) != before:
+        raise ValueError("UNSTABLE_STORE")
+    return result
+
+
 def approve_continuation(db,source,at,digest,approval_ref,now):
     """Bind a single reviewed stale *unattempted* item to owner authorization."""
     if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}",approval_ref or ""):
@@ -251,10 +304,18 @@ def publish(db,api,expected_actor,now,*,source):
     return "SENT"
 def main():
     p=argparse.ArgumentParser();p.add_argument("--audit-db",required=True);p.add_argument("--outbox-db",required=True)
-    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile","review-ready","approve-continuation"));p.add_argument("--token-file");p.add_argument("--publisher-id",type=int)
+    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile","review-queue","review-ready","approve-continuation"));p.add_argument("--token-file");p.add_argument("--publisher-id",type=int)
     p.add_argument("--at",type=int);p.add_argument("--comment-id",type=int)
     p.add_argument("--digest");p.add_argument("--approval-ref")
     args=p.parse_args();os.umask(0o077)
+    if args.action=="review-queue":
+        try:
+            result=review_files(args.audit_db,args.outbox_db,int(time.time()))
+        except (OSError,ValueError,TypeError,KeyError,IndexError,RuntimeError,OverflowError,sqlite3.Error):
+            print(core.canonical({"state":"UNVERIFIED","delivery_verified":False,"execution_authorized":False}))
+            raise SystemExit(2)
+        print(core.canonical(result))
+        return
     src=Path(args.audit_db).resolve(strict=True);dst=Path(args.outbox_db).resolve()
     if src==dst or (dst.exists() and os.path.samefile(src,dst)):raise ValueError("SEPARATE_LEDGER_REQUIRED")
     if args.action in ("review-ready","approve-continuation"):

@@ -19,6 +19,50 @@ class AuditBridge(unittest.TestCase):
         "samples":[{"secret":"not projected"}]}
         self.source.execute("INSERT OR REPLACE INTO audits VALUES(?,?,?)",(at,b.audit.canon(p),b.audit.digest(p)))
         return p
+    def test_local_queue_readback_preserves_six_ready_and_unresolved(self):
+        import io
+        from contextlib import redirect_stdout
+        for n in range(1,8):
+            b.prepare(self.db,self.audit(n*100,{"STAGE_BLOCKED":n}),n*100)
+        self.db.execute("UPDATE audit_hq_outbox SET state='DELIVERY_UNKNOWN' WHERE at=700")
+        self.db.commit()
+        self.source.commit()
+        now=5000
+        self.assertEqual(b.review_queue(self.db,self.source,now)["counts"]["STALE_READY"],6)
+        proof=b.review_ready(self.db,self.source,100,now)
+        b.approve_continuation(self.db,self.source,100,proof["digest"],"private-receipt",now)
+        with tempfile.TemporaryDirectory() as td:
+            src, dst = (Path(td).resolve()/name for name in ("audit.sqlite","outbox.sqlite"))
+            for db,path in ((self.source,src),(self.db,dst)):
+                path.write_bytes(db.serialize())
+            def files():
+                return {p.name:(p.read_bytes(),p.stat().st_mtime_ns) for p in src.parent.iterdir()}
+            before=files()
+            result=b.review_files(src,dst,now)
+            self.assertEqual(result["counts"],dict(READY=0,STALE_READY=5,HELD_UNSENT=1,DELIVERY_UNKNOWN=1))
+            self.assertFalse(result["delivery_verified"])
+            args=["audit_bridge","--audit-db",str(src),"--outbox-db",str(dst),"review-queue"]
+            with patch("sys.argv",args),patch.object(b.os,"umask"),patch.object(b.hq,"GitHub",side_effect=AssertionError),redirect_stdout(io.StringIO()) as out:
+                b.main()
+                self.assertEqual(b.json.loads(out.getvalue()),result)
+                self.assertEqual(before,files())
+                Path(str(dst)+"-wal").touch()
+                with self.assertRaises(SystemExit) as ex:
+                    b.main()
+                self.assertEqual(ex.exception.code,2)
+                self.assertIn("UNVERIFIED",out.getvalue())
+                for value in (td,"private-receipt",proof["digest"],"secret"):
+                    self.assertNotIn(value,out.getvalue())
+        self.db.execute("UPDATE audit_hq_outbox SET body='changed' WHERE at=200")
+        with self.assertRaises(ValueError):
+            b.review_queue(self.db,self.source,now)
+
+    def test_queue_never_returns_partial_counts_on_limit(self):
+        self.db.executemany("INSERT INTO audit_hq_outbox VALUES(?, '', '', 'DELIVERY_UNKNOWN', NULL)",
+                            [(i,) for i in range(101)])
+        with self.assertRaisesRegex(ValueError,"QUEUE_LIMIT"):
+            b.review_queue(self.db,self.source,5000)
+
     def test_exception_then_recovery(self):
         self.assertIsNone(b.prepare(self.db,self.audit(100,{}),100))
         r=b.prepare(self.db,self.audit(200,{"SCHEDULER_STALE":1}),200)

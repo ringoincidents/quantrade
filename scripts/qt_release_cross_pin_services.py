@@ -5,6 +5,7 @@ files used here are the exact Git objects in the reviewed release inventory.
 """
 import http.client
 import io
+import ssl
 import os
 from pathlib import Path
 import subprocess
@@ -12,12 +13,13 @@ import sys
 import tarfile
 import tempfile
 import time
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve()
 OFFICE = "cf477961bf59717964234d486b466ad6b773f8fc"
+BACKEND = "04f26fb6868f6200531d64c312188f3cef5b916e"
 CHART = "cb5ee2e50c670928af9d657f9dbb37680c81b175"
 BLOBS = {
     "private-office/chart_lab_remote.py": "40209e3d446536abc30f22245e69a89c7272380e",
@@ -93,7 +95,27 @@ def office(port):
     assert wrong["state"] == "INVALID_RESPONSE_AUTH"
 
 
-def chart(old, *, exercise_client=None):
+def installed_handler(backend, remote, chart_lab_office, storage_layout, command_contract, endpoint):
+    """Capture the actual nested v1 handler from the old main in an isolated child.
+
+    The fixture owns its DB and loopback socket. No host paths or credentials.
+    """
+    listener = MagicMock()
+    listener.__enter__.return_value = listener
+    env = {"QT_CHART_LAB_"+k: "fixture" for k in ("DB", "REQUEST_KEY_FILE", "RESPONSE_KEY_FILE",
+                                                 "CA_FILE", "CERT_FILE", "TLS_KEY_FILE")}
+    env.update(QT_CHART_LAB_BACKEND_ENABLED="1", QT_CHART_LAB_BIND="127.0.0.1", QT_CHART_LAB_PORT="0")
+    with (patch.dict(os.environ, env), patch.object(sys, "path", sys.path.copy()),
+          patch.object(backend.os, "umask"), patch.object(storage_layout, "runtime_gate"),
+          patch.object(command_contract, "read_key", side_effect=[endpoint.rk, endpoint.sk]),
+          patch.object(chart_lab_office, "Lab", return_value=endpoint.lab),
+          patch.object(remote, "make_server", return_value=listener)):
+        backend.main()
+    listener.serve_forever.assert_called_once()
+    return listener.RequestHandlerClass
+
+
+def chart(old, *, exercise_client=None, legacy=False):
     import sop_status_backend as backend
     import chart_lab_frontend as frontend
     import sop_status_transport as transport
@@ -110,10 +132,13 @@ def chart(old, *, exercise_client=None):
     # current backend handler. Test endpoint recovery, wrong keys and missing
     # client certificates. Only the status-file source is synthetic.
     original = remote.make_server
+    servers = []
 
     def server(*args):
         result = original(*args)
-        result.RequestHandlerClass = backend.status_handler(remote)
+        servers.append(result)
+        result.RequestHandlerClass = (installed_handler(backend, remote, chart_lab_office,
+            storage_layout, command_contract, args[1]) if legacy else backend.status_handler(remote))
         return result
 
     def status():
@@ -127,12 +152,25 @@ def chart(old, *, exercise_client=None):
             data = super().execute(op, body)
             if op == "new":
                 assert transport.fetch(self)["order_authorized"] is False
-                try:
-                    transport.fetch_v2(self)
-                except HTTPError as exc:
-                    assert exc.code == 404
-                else:
-                    raise AssertionError("V2_FLAG_OFF")
+                # Same route, good keys and still-current file. A closed Chart
+                # gate or stale file gives the same opaque 503 at the client.
+                for mock in (patch.object(servers[0].endpoint.lab, "ready", return_value=False),
+                             patch.object(backend, "read_status", return_value=dict(status(), generated_at=1))):
+                    with mock:
+                        try:
+                            transport.fetch(self)
+                        except HTTPError as exc:
+                            assert exc.code == 503
+                        else:
+                            raise AssertionError("BLOCKED_STATUS_SERVED")
+                assert transport.fetch(self)["order_authorized"] is False
+                if not legacy:
+                    try:
+                        transport.fetch_v2(self)
+                    except HTTPError as exc:
+                        assert exc.code == 404
+                    else:
+                        raise AssertionError("V2_FLAG_OFF")
                 if exercise_client is not None:
                     exercise_client(self)
             return data
@@ -162,6 +200,16 @@ def main():
             office(int(sys.argv[3]))
         elif sys.argv[1] == "chart":
             chart(Path(sys.argv[3]))
+        elif sys.argv[1] == "installed":
+            # Office client and backend use an identical transport blob.
+            installed = Path(sys.argv[4])/"verification/private-office"
+            import sop_status_transport
+            sys.path.insert(0, str(installed))
+            import sop_status_backend
+            sys.path.pop(0)
+            assert Path(sop_status_backend.__file__).is_relative_to(installed)
+            assert Path(sop_status_transport.__file__).is_relative_to(Path(sys.argv[2]))
+            chart(Path(sys.argv[3]), legacy=True)
         elif sys.argv[1] == "publisher":
             import sop_status_publish, sop_due_runner, sop_local_cycle, sop_execution
             from quantrade.institutional.service import InstitutionalKernel
@@ -189,7 +237,13 @@ def main():
             blob = subprocess.check_output(["git", "rev-parse", CHART + ":verification/" + path],
                                            cwd=ROOT, text=True).strip()
             assert blob == expected
-        subprocess.run(command("chart", ROOT, stage(directory, CHART)),
+        modules = stage(directory, CHART)
+        installed = stage(directory, BACKEND)
+        assert (installed/"verification/private-office/sop_status_transport.py").read_bytes() == (
+            old/"verification/private-office/sop_status_transport.py").read_bytes()
+        subprocess.run(command("installed", old, modules, installed), cwd=td, env=env, check=True, timeout=40)
+        print("QT_INSTALLED_STATUS_MTLS_PASS", OFFICE, BACKEND, "mock_storage=true live=false")
+        subprocess.run(command("chart", ROOT, modules),
                        cwd=td, env=env, check=True, timeout=40)
         print("QT_CHART_LOOPBACK_MTLS_PASS", CHART, "live=false")
 

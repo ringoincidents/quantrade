@@ -17,6 +17,16 @@ TTL=60
 # Network, codec and contract errors are recoverable at the Office boundary.
 # Do not catch arbitrary application exceptions as a successful empty receipt.
 FETCH_ERRORS=(OSError,HTTPException,ValueError,KeyError,TypeError,OverflowError)
+class StatusFailure(ValueError):
+    """Only fixed codes may cross the authenticated diagnostics boundary."""
+    CODES = frozenset({"CONFIG_REJECTED", "ROUTE_REJECTED", "MALFORMED_RESPONSE",
+                       "SIGNATURE_REJECTED", "BINDING_REJECTED", "FRESHNESS_REJECTED",
+                       "SCHEMA_REJECTED"})
+    def __init__(self, code):
+        self.code = code if code in self.CODES else "CONTRACT_REJECTED"
+        super().__init__(self.code)
+
+
 def require(v):
     if not v:raise ValueError("SOP_STATUS_CONTRACT")
 def canon(x):return json.dumps(x,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
@@ -67,23 +77,55 @@ def respond(obj,now,rk,sk,loader):
     require(type(v["issued_at"]) is int and 0<=now-v["issued_at"]<TTL)
     b=validate(loader(),now)
     return sign({"schema":SCHEMA,"nonce":v["nonce"],"request_sha":hashlib.sha256(canon(obj)).hexdigest(),"checked_at":now,"body":b},key(sk,b"response"))
-def verify(obj,reply,now,sk):
-    v=check(reply,key(sk,b"response"))
-    require(set(v)=={"schema","nonce","request_sha","checked_at","body"} and v["schema"]==SCHEMA and v["nonce"]==obj["nonce"] and v["request_sha"]==hashlib.sha256(canon(obj)).hexdigest())
-    require(type(v["checked_at"]) is int and obj["issued_at"]<=v["checked_at"]<=now<obj["issued_at"]+TTL)
-    return validate(v["body"],now)
+def verify(obj, reply, now, sk):
+    # Classify contents only after verifying their signature. Never echo them.
+    try:
+        v = check(reply, key(sk, b"response"))
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        raise StatusFailure("SIGNATURE_REJECTED") from None
+    if set(v) != {"schema","nonce","request_sha","checked_at","body"} or v["schema"] != SCHEMA:
+        raise StatusFailure("SCHEMA_REJECTED")
+    if v["nonce"] != obj["nonce"] or v["request_sha"] != hashlib.sha256(canon(obj)).hexdigest():
+        raise StatusFailure("BINDING_REJECTED")
+    if type(v["checked_at"]) is not int or not obj["issued_at"] <= v["checked_at"] <= now < obj["issued_at"] + TTL:
+        raise StatusFailure("FRESHNESS_REJECTED")
+    body = v["body"]
+    generated = body.get("generated_at") if isinstance(body, dict) else None
+    if counter(generated, 2**40) and not 0 <= now - generated <= 900:
+        raise StatusFailure("FRESHNESS_REJECTED")
+    try:
+        return validate(body, now)
+    except (TypeError, ValueError, KeyError):
+        raise StatusFailure("SCHEMA_REJECTED") from None
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kw):return None
+
+
 def fetch(lab):
-    u=urlsplit(lab.url)
-    require(u.scheme=="https" and u.hostname and u.port and not(u.username or u.password or u.query or u.fragment) and u.path=="/internal/v1/qt-chart-lab")
-    require(lab.ctx.check_hostname and lab.ctx.verify_mode==ssl.CERT_REQUIRED)
+    try:
+        u = urlsplit(lab.url)
+        require(u.scheme=="https" and u.hostname and u.port and not(u.username or u.password or u.query or u.fragment)
+                and u.path=="/internal/v1/qt-chart-lab")
+        require(lab.ctx.check_hostname and lab.ctx.verify_mode==ssl.CERT_REQUIRED)
+        require(lab.rk != lab.sk and all(isinstance(k,bytes) and 32 <= len(k) <= 128 for k in (lab.rk,lab.sk)))
+    except (ValueError, AttributeError, TypeError):
+        raise StatusFailure("CONFIG_REJECTED") from None
     obj=request(int(time.time()),lab.rk)
     url=u._replace(path=PATH).geturl()
-    with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=lab.ctx)).open(Request(url,data=canon(obj),headers={"Content-Type":"application/json"},method="POST"),timeout=5) as r:
-        require(r.status==200 and r.geturl()==url)
+    with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=lab.ctx)).open(
+            Request(url,data=canon(obj),headers={"Content-Type":"application/json"},method="POST"),timeout=5) as r:
+        if r.status != 200 or r.geturl() != url:
+            raise StatusFailure("ROUTE_REJECTED")
         raw=r.read(MAX+1)
-    return verify(obj,decode(raw),int(time.time()),lab.sk)
+    try:
+        packet = decode(raw)
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        raise StatusFailure("MALFORMED_RESPONSE") from None
+    return verify(obj,packet,int(time.time()),lab.sk)
+
+
 def summary(b):
     if b is None:return "실제 업무 기록 미연결"
     t=datetime.fromtimestamp(b["generated_at"],timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("Asia/Seoul")).strftime("%H:%M")

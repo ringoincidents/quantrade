@@ -46,6 +46,44 @@ class ReferenceTransport(unittest.TestCase):
             ("https://data-dbg.krx.co.kr/svc/apis/sto/stk_bydd_trd?basDd=20261211","AUTH_KEY","fixture-kr"),
             ("https://api.massive.com/v1/open-close/AAPL/2026-12-11?adjusted=false","Authorization","Bearer fixture-us")])
 
+    def test_changed_ledger_after_reservation_prevents_dispatch(self):
+        calls=[]
+        reader=ReferenceClose({"XNYS:AAPL":"MASSIVE"},massive_key="fixture",
+                              reference_confirmed=True,budget=self.budget,clock=lambda:AT,
+                              request=lambda *args:calls.append(args))
+        def replace():
+            self.budget.path.rename(self.budget.path.with_name("saved.sqlite3"))
+            initialize(self.budget.path.parent)
+            return True
+        with self.assertRaisesRegex(ValueError,"ATTEMPT_STORE_CHANGED"):
+            reader("XNYS:AAPL",DAY,dispatch_check=replace)
+        self.assertEqual(calls,[])
+        with self.assertRaisesRegex(ValueError,"ATTEMPT_STORE_CHANGED"):
+            self.budget.reserve("XNYS:IBM",DAY,AT)
+
+    def test_response_clock_and_session_must_still_match_dispatch(self):
+        # New York midnight changes the candidate on a KST workday.
+        before=datetime(2026,12,15,4,59,59,tzinfo=timezone.utc)
+        for start,end,error in (
+                (AT,AT+timedelta(seconds=1),"REFERENCE_CLOCK_REGRESSION"),
+                (AT,AT.replace(tzinfo=None),"INVALID_AS_OF"),
+                (AT,AT+timedelta(hours=14),"REFERENCE_SESSION_MISMATCH"),
+                (before-timedelta(seconds=2),before+timedelta(seconds=1),"REFERENCE_SESSION_MISMATCH")):
+            with self.subTest(end=end),tempfile.TemporaryDirectory() as td:
+                ticks=iter((start,start,start+timedelta(seconds=2),end))
+                calls=[]
+                def request(*args):
+                    calls.append(1)
+                    return "HTTP_200",{"close":1}
+                reader=ReferenceClose({"XNYS:AAPL":"MASSIVE"},massive_key="fixture",
+                                      reference_confirmed=True,budget=initialize(td),
+                                      clock=lambda:next(ticks),request=request)
+                with self.assertRaisesRegex(ValueError,error):
+                    reader("XNYS:AAPL",DAY,dispatch_check=lambda:True)
+                self.assertEqual(calls,[1])
+                with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
+                    AttemptBudget(td).reserve("XNYS:AAPL",DAY,start)
+
     def test_confirmation_route_and_failure(self):
         with self.assertRaisesRegex(ValueError,"REFERENCE_CONFIRMATION_REQUIRED"):
             ReferenceClose({"XNYS:AAPL":"MASSIVE"})

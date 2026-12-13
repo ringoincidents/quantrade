@@ -73,11 +73,24 @@ class LocalPreflight(unittest.TestCase):
                 self.assertTrue(receipt["report_verified"])
                 self.assertFalse(receipt["deployment_authorized"])
                 self.assertFalse(receipt["trade_authorized"])
-                self.assertEqual(gate.checked,[manual,db,db])
+                self.assertEqual(gate.checked,[manual,db,manual,db])
                 self.assertNotIn(str(folder),json.dumps(receipt))
                 self.assertNotIn("DEMO_A",json.dumps(receipt))
+            for denied in (manual,db):
+                class ChangingGate(Gate):
+                    def check(self,path):
+                        if len(self.checked)==2:
+                            self.denied=denied
+                        return super().check(path)
+                with patch("storage_layout.runtime_gate",return_value=ChangingGate()):
+                    receipt=entry_report.preflight(env,now)
+                    self.assertFalse(receipt["storage_verified"])
+                    self.assertFalse(receipt["report_verified"])
+                html=entry_report.panel(manual,now,private_gate=ChangingGate())
+                self.assertIn("BLOCKED",html)
+                self.assertNotIn("DEMO_A",html)
             gate=Gate(db)
-            with patch("storage_layout.runtime_gate",return_value=gate), patch.object(entry_report,"read_latest") as read:
+            with patch("storage_layout.runtime_gate",return_value=gate), patch.object(entry_report,"detached_report") as read:
                 self.assertEqual(entry_report.preflight(env,now)["state"],"BLOCKED")
                 self.assertIn("BLOCKED",entry_report.panel(manual,now,private_gate=gate))
                 read.assert_not_called()
@@ -91,6 +104,9 @@ class LocalPreflight(unittest.TestCase):
                 sidecar.touch()
                 try:
                     self.assertEqual(entry_report.preflight(env,now)["state"],"STORE_BUSY_OR_WAL")
+                    html=entry_report.panel(manual,now,private_gate=Gate())
+                    self.assertIn("BLOCKED",html)
+                    self.assertNotIn("DEMO_A",html)
                 finally:
                     sidecar.unlink()
             self.assertEqual(db.read_bytes(),before)

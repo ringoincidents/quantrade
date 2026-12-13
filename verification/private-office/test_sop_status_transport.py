@@ -30,6 +30,52 @@ class StatusTransportTests(unittest.TestCase):
     def respond(self, obj, now=NOW, loader=packet):
         return s.respond_v2(obj, now, RK, SK, loader, replay_guard=self.guard)
 
+    def test_host_file_diagnostic_never_starts_transport_or_claims_delivery(self):
+        base = packet()["base"]
+        for age, expected in ((0,"VALID_LOCAL_ONLY"),(900,"VALID_LOCAL_ONLY"),(901,"STALE"),(-1,"FUTURE")):
+            with patch.object(backend,"read_status",return_value=base):
+                self.assertEqual(backend.check_v1(NOW+age),expected)
+        with patch.object(backend,"read_status",return_value=dict(base,accepted=1)):
+            self.assertEqual(backend.check_v1(NOW+1000),"UNSAFE_OR_MALFORMED")
+        for error, expected in ((FileNotFoundError,"MISSING"),(PermissionError,"ACCESS_DENIED"),
+                                (KeyError,"UNSAFE_OR_MALFORMED"),(ValueError,"UNSAFE_OR_MALFORMED")):
+            with patch.object(backend,"read_status",side_effect=error("private")):
+                self.assertEqual(backend.check_v1(NOW),expected)
+
+    def test_authenticated_v1_failure_stages_no_cache(self):
+        url = "https://fixture.invalid:443/internal/v1/qt-chart-lab"
+        lab = SimpleNamespace(url=url, ctx=ssl.create_default_context(), rk=RK, sk=SK)
+        obj = s.request(NOW, RK)
+        base = packet()["base"]
+        reply = s.respond(obj, NOW, RK, SK, lambda:base)
+        def change(**kw):
+            return s.sign({**{k:v for k,v in reply.items() if k!="signature"},**kw},s.key(SK,b"response"))
+        with (patch.object(s, "request", return_value=obj), patch.object(s.time, "time", return_value=NOW),
+              patch.object(s, "build_opener") as factory):
+            response = factory.return_value.open.return_value.__enter__.return_value
+            response.geturl.return_value = "https://fixture.invalid:443"+s.PATH
+            response.status = 200
+            response.read.return_value = s.canon(reply)
+            self.assertEqual(s.fetch(lab),base)
+            for raw, reason in (
+                (b"private", "MALFORMED_RESPONSE"),
+                (s.canon(dict(reply,signature="a"*64)), "SIGNATURE_REJECTED"),
+                (s.canon(change(nonce="private")), "BINDING_REJECTED"),
+                (s.canon(change(checked_at=NOW-1)), "FRESHNESS_REJECTED"),
+                (s.canon(change(body=dict(base,generated_at=NOW-901))), "FRESHNESS_REJECTED"),
+                (s.canon(change(body=dict(base,order_authorized=True))), "SCHEMA_REJECTED")):
+                response.read.return_value=raw
+                with self.assertRaisesRegex(s.StatusFailure, "^"+reason+"$"):
+                    s.fetch(lab)
+            response.geturl.return_value = url
+            with self.assertRaisesRegex(s.StatusFailure, "ROUTE_REJECTED"):
+                s.fetch(lab)
+            factory.reset_mock()
+            lab.ctx.check_hostname=False
+            with self.assertRaisesRegex(s.StatusFailure, "CONFIG_REJECTED"):
+                s.fetch(lab)
+            factory.assert_not_called()
+
     def test_quality_profile_cannot_be_stripped_or_forged(self):
         obj = s.request_v2(NOW, RK, profile=s.V2_PROFILE)
         legacy = {k: v for k, v in obj.items() if k != "profile"}
