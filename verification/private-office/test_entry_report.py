@@ -73,7 +73,7 @@ class LocalPreflight(unittest.TestCase):
                 self.assertTrue(receipt["report_verified"])
                 self.assertFalse(receipt["deployment_authorized"])
                 self.assertFalse(receipt["trade_authorized"])
-                self.assertEqual(gate.checked,[manual,db])
+                self.assertEqual(gate.checked,[manual,db,db])
                 self.assertNotIn(str(folder),json.dumps(receipt))
                 self.assertNotIn("DEMO_A",json.dumps(receipt))
             gate=Gate(db)
@@ -94,3 +94,39 @@ class LocalPreflight(unittest.TestCase):
                 finally:
                     sidecar.unlink()
             self.assertEqual(db.read_bytes(),before)
+
+    def test_concurrent_wal_switch_never_opens_live_database(self):
+        import entry_report
+        import sqlite3
+        from datetime import datetime, timezone
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory)
+            manual=folder/"manual.sqlite"
+            doc=local_report.demo()
+            result=local_report.evaluate(doc)
+            local_report.save_run(folder,doc,result,local_report.utcnow())
+            local_report.publish_run(folder,result["run_id"])
+            db=folder/"runs.sqlite3"
+            now=int(datetime.now(timezone.utc).timestamp())
+            env={"QT_MANUAL_PORTFOLIO_ENABLED":"1","QT_ENTRY_REPORT_ENABLED":"1",
+                 "QT_MANUAL_PORTFOLIO_DB":str(manual),"QT_PRIVATE_STORAGE_ACCEPTED":"1"}
+            class Gate:
+                def check(self,path):
+                    return {"private_access":True}
+            original=entry_report.read_latest_connection
+            def switch(con):
+                # Reproduce another connection changing mode AFTER the probe
+                # has copied the rollback-mode image.
+                with closing(sqlite3.connect(db)) as writer:
+                    self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone()[0],"wal")
+                self.assertFalse(entry_report.sidecars(db))
+                return original(con)
+            with patch("storage_layout.runtime_gate",return_value=Gate()), patch.object(entry_report,"read_latest_connection",side_effect=switch):
+                receipt=entry_report.preflight(env,now)
+                self.assertEqual(receipt["state"],"STORE_CHANGED")
+                self.assertFalse(receipt["report_verified"])
+            self.assertFalse(entry_report.sidecars(db))
+            with patch("storage_layout.runtime_gate",return_value=Gate()):
+                self.assertEqual(entry_report.preflight(env,now)["state"],"STORE_FORMAT_UNVERIFIED")
+            self.assertFalse(entry_report.sidecars(db))
