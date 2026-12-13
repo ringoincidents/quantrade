@@ -380,7 +380,7 @@ class Handler(legacy.Handler):
                 t,h=fragment(path,p,now,activity.get("report") if activity is not None else None)
                 if path=="/reports" and os.environ.get("QT_ENTRY_REPORT_ENABLED")=="1":
                     from entry_report import panel
-                    h=panel(self.server.available_manual_db(),now)+h
+                    h=panel(self.server.available_manual_db(),now,private_gate=self.server.private_gate)+h
             return self.workspace_send(200,json.dumps({"title":t,"html":h},ensure_ascii=False),"application/json")
         except (ValueError,KeyError):self.send(404,b"Not found","text/plain")
         except Exception:self.send(503,b"Preview unavailable","text/plain")

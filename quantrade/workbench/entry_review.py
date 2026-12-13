@@ -89,19 +89,24 @@ def evaluate(doc):
 def read_latest(db):
     """Read a single immutable publication. Never fall back past a failed run."""
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
-        con.execute("PRAGMA query_only=ON")
-        con.execute("PRAGMA trusted_schema=OFF")
-        con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 4_000_000)
-        con.execute("BEGIN")
-        report.check_store_version(con)
-        result = con.execute("""SELECT r.id,r.input,r.report,r.finished,e.state,e.manifest
-            FROM runs r LEFT JOIN exports e ON e.run_id=r.id
-            ORDER BY r.finished DESC,r.rowid DESC LIMIT 1""").fetchone()
-        report.require(result is not None, "NO_REPORT")
-        run_id, raw, stored, finished, state, manifest = result
-        report.require(state == "PUBLISHED", "PUBLICATION_PENDING")
-        report.require(not con.execute("SELECT 1 FROM rejected_runs WHERE recorded_at>=? LIMIT 1",
-                                       (finished,)).fetchone(), "NEWER_RUN_REJECTED")
+        return read_latest_connection(con)
+
+
+def read_latest_connection(con):
+    """Validate publication on the caller's private, fresh connection."""
+    con.execute("PRAGMA query_only=ON")
+    con.execute("PRAGMA trusted_schema=OFF")
+    con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 4_000_000)
+    con.execute("BEGIN")
+    report.check_store_version(con)
+    result = con.execute("""SELECT r.id,r.input,r.report,r.finished,e.state,e.manifest
+        FROM runs r LEFT JOIN exports e ON e.run_id=r.id
+        ORDER BY r.finished DESC,r.rowid DESC LIMIT 1""").fetchone()
+    report.require(result is not None, "NO_REPORT")
+    run_id, raw, stored, finished, state, manifest = result
+    report.require(state == "PUBLISHED", "PUBLICATION_PENDING")
+    report.require(not con.execute("SELECT 1 FROM rejected_runs WHERE recorded_at>=? LIMIT 1",
+                                   (finished,)).fetchone(), "NEWER_RUN_REJECTED")
     doc, saved, proof = json.loads(raw), json.loads(stored), json.loads(manifest)
     report.require(report.digest(doc) == run_id == saved["run_id"] == proof["run_id"], "IDENTITY")
     encoded = json.dumps(saved, ensure_ascii=False, indent=2).encode()
