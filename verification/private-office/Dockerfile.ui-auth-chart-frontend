@@ -53,7 +53,8 @@ COPY verification/private-office/server.py verification/private-office/test_serv
      verification/private-office/test_entry_report.py /app/
 COPY quantrade/workbench/entry_review.py quantrade/workbench/close_parity.py \
      quantrade/workbench/entry_monitor.py quantrade/workbench/local_report.py \
-     quantrade/workbench/session_calendar.py /app/quantrade/workbench/
+     quantrade/workbench/session_calendar.py quantrade/workbench/provider_probe.py \
+     quantrade/workbench/reference_close.py quantrade/workbench/reference_attempts.py /app/quantrade/workbench/
 COPY quantrade/capabilities/cash_flow_valuation.py quantrade/capabilities/thesis_contract.py \
      quantrade/capabilities/valuation_method_applicability.py quantrade/capabilities/investment_case.py \
      quantrade/capabilities/portfolio_opportunity.py quantrade/capabilities/risk_opinion.py \
@@ -64,6 +65,7 @@ RUN python -m unittest -v test_ui_functional_preview
 RUN python -B price_packet.py && python -B daily_pull.py --test && python -B reference_assessment.py
 COPY governance/ /app/governance/
 RUN python -B sop_status_transport.py
+RUN python -B -c 'from quantrade.workbench.reference_close import ReferenceClose; from quantrade.workbench.reference_attempts import AttemptBudget; print("F08_REFERENCE_IMPORT_PASS")'
 RUN python -m unittest -v test_ui_authenticated test_entry_report test_manual_portfolio test_manual_office test_treasury_archive test_manual_journal test_ips_diagnostic test_manual_accounting test_bls_archive test_official_archive test_benchmark_reference test_operating_cost
 COPY verification/chart-lab-native/index.html /app/chart-lab-assets/
 COPY --from=chart-assets /build/renderer.bundle.js /app/chart-lab-assets/renderer.bundle.js
