@@ -90,7 +90,7 @@ def detached_report(db):
         return result
 
 
-def preflight(env, now):
+def preflight(env, now, *, current_day_only=False):
     """Owner-local read-only evidence; never print holdings, paths or report data.
 
     Run with the actual Office service identity and existing approved settings.
@@ -129,14 +129,31 @@ def preflight(env, now):
             result["storage_verified"]=False
             result["state"]="BLOCKED"
             return result
-        if instant(report["as_of"]).timestamp()>now:
+        observed=instant(report["as_of"])
+        if observed.timestamp()>now:
             result["state"]="FUTURE_REPORT"
             return result
+        if current_day_only:
+            from zoneinfo import ZoneInfo
+            zone=ZoneInfo("Asia/Seoul")
+            if report["mode"]!="MANUAL":
+                result["state"]="SYNTHETIC_NOT_ADMITTED"
+                return result
+            if observed.astimezone(zone).date()!=datetime.fromtimestamp(now,zone).date():
+                result["state"]="STALE_REPORT"
+                return result
         result["report_verified"]=True
         result["state"]="SYNTHETIC_ONLY" if report["mode"]=="SYNTHETIC" else "REFERENCE_ONLY"
         return result
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RecursionError):
         return result
+
+
+def sop_receipt(env, now):
+    """Same-day owner-local evidence only, never a quote or finality receipt."""
+    if not isinstance(now,datetime) or now.utcoffset() is None:
+        raise ValueError("REFERENCE_CLOCK")
+    return preflight(env,now.timestamp(),current_day_only=True)
 
 
 def panel(manual_db, now, *, private_gate=None):

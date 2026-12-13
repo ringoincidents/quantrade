@@ -607,3 +607,65 @@ with patch.object(runner.sop, "due_inventory", return_value=[row]), patch("quant
         self.assertEqual(self.execute()["execution_recovery"]["no_linked_result"], 1)
         self.loader.assert_not_called()
         self.assertTrue(k.verify_ledger_chain())
+
+
+class EntryReferenceIntegration(unittest.TestCase):
+    def test_owner_local_report_receipt_reaches_existing_evening_ledger_once(self):
+        import json
+        from datetime import timedelta
+        from unittest.mock import patch
+        from quantrade.workbench import local_report as local, entry_review as work
+        from entry_report import sop_receipt
+        from sop_due_runner import run, entry_reference_status
+        now=datetime.fromisoformat("2026-12-12T19:55:00+09:00")
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            env={"QT_MANUAL_PORTFOLIO_ENABLED":"1","QT_ENTRY_REPORT_ENABLED":"1",
+                 "QT_MANUAL_PORTFOLIO_DB":str(root/"manual.sqlite"),
+                 "QT_PRIVATE_STORAGE_ACCEPTED":"1"}
+            gate=Mock()
+            gate.check.return_value={"private_access":True}
+            doc=local.demo()
+            # A manual report with missing approval is still a valid BLOCKED
+            # publication, never evidence of a quote or completed duty.
+            doc.update(mode="MANUAL",as_of=now.isoformat(),quotes=[],approvals=[])
+            result=work.run(root,doc,lambda *_:self.fail("provider read prohibited"),
+                            reference_confirmed=True)
+            self.assertTrue(all(r["status"]=="BLOCKED" for r in result["rows"]))
+            with patch("storage_layout.runtime_gate",return_value=gate):
+                receipt=sop_receipt(env,now)
+                self.assertEqual(receipt["state"],"REFERENCE_ONLY")
+                self.assertTrue(receipt["report_verified"])
+                self.assertEqual(sop_receipt(env,now+timedelta(days=1))["state"],"STALE_REPORT")
+                self.assertEqual(sop_receipt(env,now-timedelta(seconds=1))["state"],"FUTURE_REPORT")
+                k=InstitutionalKernel()
+                try:
+                    org=OrganizationRuntime(k)
+                    loader=Mock(side_effect=lambda at:sop_receipt(env,at))
+                    args=dict(input_loader=lambda _: (None,None),entry_reference_loader=loader)
+                    r=run(org,now,**args)
+                    self.assertEqual(r["accepted"],0)
+                    self.assertFalse(r["order_authorized"])
+                    loader.assert_called_once_with(now)
+                    rows=[json.loads(x[0]) for x in k.conn.execute(
+                        "SELECT metadata_json FROM artifacts WHERE artifact_type='SOP_REFERENCE_ATTEMPT'")]
+                    received=[x for x in rows if "entry_reference" in x["facts"]]
+                    self.assertEqual(len(received),1)
+                    item=received[0]
+                    self.assertEqual(item["sop_key"],"SOP04:EVENING:OFFICE:2026-12-12")
+                    self.assertEqual(item["state"],"BLOCKED")
+                    self.assertEqual(item["facts"]["entry_reference"],
+                        {"state":"REFERENCE_ONLY","report_integrity_checked":True,
+                         "actual_finality_verified":False,"decision_authorized":False})
+                    self.assertNotIn("DEMO_A",json.dumps(item))
+                    self.assertNotIn(str(root),json.dumps(item))
+                    run(org,now,**args)
+                    loader.assert_called_once_with(now)
+                    self.assertTrue(k.verify_ledger_chain())
+                finally:k.close()
+                forged={**receipt,"private_payload":"not allowed"}
+                self.assertEqual(entry_reference_status(lambda _:forged,now)["state"],"BLOCKED")
+                synthetic=local.demo()
+                synthetic["as_of"]=now.isoformat()
+                work.run(root,dict(synthetic,quotes=[]),lambda *_: (_ for _ in ()).throw(OSError()))
+                self.assertEqual(sop_receipt(env,now)["state"],"SYNTHETIC_NOT_ADMITTED")

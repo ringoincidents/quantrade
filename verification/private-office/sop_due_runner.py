@@ -162,18 +162,49 @@ def _reconcile(org, enabled):
     return pending, counts
 
 
-def run(org, now, *, input_loader=load_inputs, track_execution=False, cycle_lock=None):
+def entry_reference_status(loader, now):
+    """Admit only the closed-schema owner-local receipt, not report data.
+
+    The caller must separately authorize the local reader and its identity.
+    No provider call, no new duty, no change to accepted/decision states.
+    """
+    try:
+        p=loader(now)
+        fields={"schema","state","storage_verified","report_verified","reference_only",
+                "backup_verified","deployment_authorized","trade_authorized"}
+        states={"BLOCKED","FEATURE_DISABLED","STAGE_A_PRIVATE_DATA_PROHIBITED",
+                "MOUNT_GATE_UNAVAILABLE","NO_REPORT","STORE_BUSY_OR_WAL",
+                "STORE_FORMAT_UNVERIFIED","STORE_CHANGED","FUTURE_REPORT",
+                "SYNTHETIC_NOT_ADMITTED","STALE_REPORT","REFERENCE_ONLY"}
+        if (type(p) is not dict or set(p)!=fields or p["schema"]!="QT_F08_LOCAL_PREFLIGHT_V1"
+                or p["state"] not in states
+                or type(p["storage_verified"]) is not bool
+                or type(p["report_verified"]) is not bool
+                or p["reference_only"] is not True
+                or any(p[k] is not False for k in ("backup_verified","deployment_authorized","trade_authorized"))
+                or p["report_verified"]!=(p["state"]=="REFERENCE_ONLY")
+                or (p["report_verified"] and not p["storage_verified"])):
+            raise ValueError("ENTRY_RECEIPT")
+        return {"state":p["state"],"report_integrity_checked":p["report_verified"],
+                "actual_finality_verified":False,"decision_authorized":False}
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,ArithmeticError,RecursionError):
+        return {"state":"BLOCKED","report_integrity_checked":False,
+                "actual_finality_verified":False,"decision_authorized":False}
+
+
+def run(org, now, *, input_loader=load_inputs, track_execution=False, cycle_lock=None,
+        entry_reference_loader=None):
     if type(track_execution) is not bool:
         raise ValueError("EXECUTION_FLAG")
     with _writer(org.conn, cycle_lock):
         pending, recovery = _reconcile(org, track_execution)
-        result = _run_due(org, now, input_loader, track_execution, pending)
+        result = _run_due(org, now, input_loader, track_execution, pending, entry_reference_loader)
         if track_execution or pending:
             result["execution_recovery"] = recovery
         return result
 
 
-def _run_due(org, now, input_loader, track_execution, pending):
+def _run_due(org, now, input_loader, track_execution, pending, entry_reference_loader=None):
     day=now.astimezone(sop.KST).date()
     rows=sop.due_inventory(day-timedelta(days=1),day,now)
     from sop_execution import used_slots
@@ -213,6 +244,8 @@ def _run_due(org, now, input_loader, track_execution, pending):
                     if run_id:org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",start)
                     continue
             result=evaluate(row,now,projection)
+            if entry_reference_loader is not None and row["sop"]=="EVENING" and eligible:
+                result["facts"]["entry_reference"]=entry_reference_status(entry_reference_loader,now)
             slots[wid, ref] = org.record_sop_attempt(wid,result,execution_id=run_id)
         except Exception:
             if run_id:
