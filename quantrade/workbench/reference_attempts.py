@@ -37,13 +37,23 @@ def private_file(p):
         raise ValueError("ATTEMPT_STORE_UNSAFE")
 
 
+def durable_connection(con):
+    # DELETE journal commit is durable only with EXTRA directory sync.
+    # Do not silently migrate an existing WAL/other-mode ledger.
+    if con.execute("PRAGMA journal_mode").fetchone()!=("delete",):
+        raise ValueError("ATTEMPT_JOURNAL_MODE")
+    con.execute("PRAGMA synchronous=EXTRA")
+    if con.execute("PRAGMA synchronous").fetchone()!=(3,):
+        raise ValueError("ATTEMPT_SYNC_MODE")
+
+
 def initialize(directory):
     """Explicit operator setup. Never invoke from the scheduler or on failure."""
     p=private_root(directory)/NAME
     fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_WRONLY,0o600)
     os.close(fd)
     with closing(sqlite3.connect(p.as_uri()+"?mode=rw",uri=True)) as con:
-        con.execute("PRAGMA synchronous=FULL")
+        durable_connection(con)
         with con:
             con.execute("""CREATE TABLE attempts(
                 provider TEXT NOT NULL,symbol TEXT NOT NULL,session TEXT NOT NULL,
@@ -74,8 +84,10 @@ class AttemptBudget:
         private_file(self.path)
         with closing(sqlite3.connect(self.path.as_uri()+"?mode=rw",uri=True,timeout=2)) as con:
             con.execute("PRAGMA trusted_schema=OFF")
-            con.execute("PRAGMA synchronous=FULL")
+            durable_connection(con)
             con.execute("BEGIN IMMEDIATE")
+            if con.execute("PRAGMA journal_mode").fetchone()!=("delete",):
+                raise ValueError("ATTEMPT_JOURNAL_MODE")
             if con.execute("PRAGMA user_version").fetchone()!=(VERSION,):
                 raise ValueError("ATTEMPT_STORE_VERSION")
             # No inferred reset after a clock regression.
