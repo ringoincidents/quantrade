@@ -181,6 +181,10 @@ class AuthUI(unittest.TestCase):
             self.assertEqual(len(p.ids),len(set(p.ids)))
             self.assertTrue({"qt-sop-clock","qt-unknown","qt-connected","qt-generation"} <= set(p.ids))
             self.assertEqual(len(p.links),len({h for h,_ in p.links}))
+            for href,_ in p.links:
+                if href.startswith("/workspace/detail?path="):
+                    path=u.parse_qs(u.urlsplit(href).query)["path"][0]
+                    self.assertTrue(path in u.PATHS or path.startswith(("date:","research:")),path)
             if space=="office":
                 self.assertEqual(sum(h=="/assets/manual" for h,_ in p.links),1)
                 self.assertIn(("/workspace/detail?path=%2Foperations",0),p.links)
@@ -261,6 +265,10 @@ class AuthUI(unittest.TestCase):
             self.assertIn("합성 검증",self.request("/workspace?space=field")[2])
             self.assertIn("fixture-lab",self.request("/workspace?space=lab")[2])
             self.assertIn("REVIEW_REQUIRED",self.request("/workspace?space=lab")[2])
+            from unittest.mock import patch
+            with patch.dict(u.os.environ,QT_ENTRY_REPORT_ENABLED="1"):
+                self.assertNotIn("종가 검토 보고서",self.request("/workspace?space=office")[2])
+                self.assertNotIn("종가 검토 ·",self.request("/workspace/detail?path=%2Freports")[2])
     def test_organization_and_report_receipt(self):
         import time
         from types import SimpleNamespace

@@ -291,7 +291,7 @@ const known=new Set(['/', '/assets','/cases','/risk','/market','/market/bls','/m
 function safePath(p){return known.has(p)||/^\/(?:lab\/[DWMY]|(?:assets|cases|risk|reports|market)\/demo\/[a-z0-9_-]+)$/.test(p)}
 function link(p){return '/workspace/detail?path='+encodeURIComponent(p)}
 async function show(path,a){const current=++serial;if(!d.open){opener=a;scroll=window.scrollY;history.pushState({qtSheet:true},"");document.body.classList.add('modal');d.showModal();d.querySelector('.close').focus()}title.textContent='상세';body.textContent='불러오는 중';
-try{const r=await fetch(link(path),{cache:'no-store',credentials:'same-origin'});if(current!==serial||!d.open)return;if(r.status===401){title.textContent='세션 만료';body.textContent='다시 로그인하세요.';const a=document.createElement('a');a.href='/login';a.textContent='로그인';body.append(a);return}if(!r.ok)throw Error();const v=await r.json();if(current!==serial||!d.open)return;
+try{const r=await fetch(link(path),{cache:'no-store',credentials:'same-origin'});if(current!==serial||!d.open)return;if(r.status===401){window.dispatchEvent(new Event('qt-expired'));title.textContent='세션 만료';body.textContent='다시 로그인하세요.';const a=document.createElement('a');a.href='/login';a.textContent='로그인';body.append(a);return}if(!r.ok)throw Error();const v=await r.json();if(current!==serial||!d.open)return;
 title.textContent=v.title;const parsed=new DOMParser().parseFromString(v.html,'text/html');parsed.querySelectorAll('script,style,form,iframe,object,embed,link,meta,base,input,button,foreignObject').forEach(n=>n.remove());
 for(const el of parsed.body.querySelectorAll('*')){for(const at of [...el.attributes])if(/^on/i.test(at.name)||['src','srcset','action','formaction','xlink:href'].includes(at.name.toLowerCase()))el.removeAttribute(at.name);if(el.tagName==='A'){const raw=el.getAttribute('href')||'';if(raw.startsWith('/workspace/detail?path=')){}else if(raw.startsWith('/view?path='))el.href=link(new URL(raw,location.origin).searchParams.get('path'));else if(safePath(raw))el.href=link(raw);else if(raw.startsWith('/')&&!raw.startsWith('//')&&!raw.includes('\\')){}else if(!raw.startsWith('https://'))el.removeAttribute('href');el.rel='noreferrer'}}
 body.replaceChildren(...parsed.body.childNodes);d.scrollTop=0;}catch{if(current===serial&&d.open)body.textContent='상세 정보를 불러올 수 없습니다.'}}
@@ -309,7 +309,7 @@ d.addEventListener('close',()=>{closing=false;serial++;document.body.classList.r
 
 const sopClock=document.getElementById('qt-sop-clock');
 if(sopClock){
-let sopBusy=false,expiry=null;
+let inFlight=null,expiry=null;
 function clearReceipt(reason){
  clearTimeout(expiry);
  paintReceipt(null);paintAttempts(null);paintExecution(null);
@@ -375,13 +375,17 @@ function paintAttempts(rows){
  }
 }
 async function refreshSopClock(){
- if(document.hidden||sopBusy)return;
- sopBusy=true;
+ if(document.hidden||inFlight)return;
+ const request=new AbortController();
+ inFlight=request;
+ const timeout=setTimeout(()=>request.abort(),15000);
  try{
- const r=await fetch('/workspace/sop-clock',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+ const r=await fetch('/workspace/sop-clock',{cache:'no-store',credentials:'same-origin',signal:request.signal});
+ if(inFlight!==request||document.hidden)return;
  if(r.status===401){clearReceipt('세션 만료 · 다시 로그인');return}
  if(!r.ok)throw Error();
  const v=await r.json();
+ if(inFlight!==request||document.hidden)return;
  document.getElementById('qt-sop-at').textContent=v.as_of;
  document.getElementById('qt-sop-current').textContent=v.current;
  document.getElementById('qt-sop-next').textContent=v.next;
@@ -393,12 +397,18 @@ async function refreshSopClock(){
   if(left<=0)clearReceipt('원장 유효시간 경과 · 재확인 필요');
   else expiry=setTimeout(()=>clearReceipt('원장 갱신 지연 · 재확인 필요'),Math.min(75000,left));
  }
- }catch{clearReceipt('일과 갱신 실패 · 실제 기록 미확인')}
- finally{sopBusy=false}
+ }catch{if(inFlight===request)clearReceipt('일과 갱신 실패 · 실제 기록 미확인')}
+ finally{clearTimeout(timeout);if(inFlight===request)inFlight=null}
 }
+function invalidateReceipt(reason){
+ inFlight?.abort();
+ inFlight=null;
+ clearReceipt(reason);
+}
+window.addEventListener('qt-expired',()=>invalidateReceipt('세션 만료 · 다시 로그인'));
 refreshSopClock();
 setInterval(refreshSopClock,60000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearReceipt('원장 재확인 대기');else refreshSopClock()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidateReceipt('원장 재확인 대기');else refreshSopClock()});
 window.addEventListener('pageshow',e=>{if(e.persisted){clearReceipt('원장 재확인 대기');refreshSopClock()}});
 }
 """

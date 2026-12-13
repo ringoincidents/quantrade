@@ -106,10 +106,24 @@ def navigation(page, origin, width, app, screenshots):
     # Verify a previously visible receipt disappears on a failed refresh.
     if app.chart_lab:
         expect(page.locator("#qt-connected")).to_have_text("서명 확인")
+        import sop_status_backend as backend
+        record = backend.read_status()
+        record.update(report_at=record["generated_at"]-86401)
+        record["roles"].update(HQ="BLOCKED",DATA="PARTIAL_REFERENCE")
+        with patch.object(backend,"read_status",return_value=record):
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(page.locator("#qt-unknown")).to_have_text("13")
+            expect(page.locator("#qt-partial")).to_have_text("1")
+            expect(page.locator("#qt-blocked")).to_have_text("1")
+            expect(page.locator("#qt-role-HQ")).to_have_text("차단 기록")
+            expect(page.locator("#qt-actual-report")).to_contain_text("24시간 초과")
         with patch.object(app,"local_status_result",return_value=(None,"REMOTE_UNAVAILABLE")):
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             expect(page.locator("#qt-connected")).to_have_text("수신 미확인")
             expect(page.locator("#qt-generation")).not_to_contain_text("KST")
+            expect(page.locator("#qt-unknown")).to_have_text("15")
+            expect(page.locator("#qt-blocked")).to_have_text("—")
+            expect(page.locator("#qt-role-HQ")).to_have_text("미확인")
             expect(page.locator("#qt-sop-status")).to_contain_text("REMOTE_UNAVAILABLE")
     assert not errors, errors
     print("QT_NAVIGATION_PASS",width,"primary_taps<=2 back_focus=true synthetic=true")
@@ -185,6 +199,8 @@ def browser_test(client=None, *, screenshots=None):
                     link.click()
                     body.get_by_text("다시 로그인하세요.", exact=False).wait_for()
                     assert "DEMO_A" not in body.inner_text()
+                    assert page.locator("#qt-connected").inner_text()=="수신 미확인"
+                    assert "세션 만료" in page.locator("#qt-generation").inner_text()
                     body.locator('a[href="/login"]').click()
                     page.wait_for_url(origin+"/login")
                     page.fill("#token", password)
