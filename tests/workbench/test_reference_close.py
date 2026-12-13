@@ -56,7 +56,7 @@ class ReferenceTransport(unittest.TestCase):
             calls.append(args)
             return "HTTP_429",None
         a=ReferenceClose({"XNYS:AAPL":"MASSIVE"},massive_key="fixture",
-                         reference_confirmed=True,request=request,clock=lambda:AT)
+                         reference_confirmed=True,budget=self.budget,request=request,clock=lambda:AT)
         with self.assertRaises(OSError):
             a("XNYS:AAPL",DAY)
         with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
@@ -138,3 +138,58 @@ class ReferenceCapture(unittest.TestCase):
                 self.assertEqual(rows["KRX:000002"]["reason"],"TARGET_NOT_CURRENT")
                 self.assertTrue(all(r["status"]=="BLOCKED" for r in rows.values()))
                 self.assertEqual(work.read_latest(root/"runs.sqlite3"),result)
+
+
+class DurableAttempts(unittest.TestCase):
+    def test_restart_and_uncertain_failure_consume_slot(self):
+        with tempfile.TemporaryDirectory() as td:
+            budget=initialize(td)
+            calls=[]
+            def request(*args):
+                calls.append(args)
+                raise TimeoutError("uncertain")
+            def adapter(symbol):
+                return ReferenceClose({symbol:"MASSIVE"},massive_key="fixture",
+                                      reference_confirmed=True,budget=AttemptBudget(td),
+                                      request=request,clock=lambda:AT)
+            with self.assertRaises(TimeoutError):
+                adapter("XNYS:AAPL")("XNYS:AAPL",DAY)
+            for symbol in ("XNYS:AAPL","XNAS:AAPL"):
+                with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
+                    adapter(symbol)(symbol,DAY)
+            self.assertEqual(len(calls),1)
+            with self.assertRaises(FileExistsError):
+                initialize(td)
+            budget.reserve("KRX:000001",DAY,AT)
+            budget.reserve("XNYS:IBM",DAY,AT)
+            with self.assertRaisesRegex(ValueError,"REFERENCE_ATTEMPT_LIMIT"):
+                budget.reserve("XNYS:SPY",DAY,AT)
+            with self.assertRaisesRegex(ValueError,"ATTEMPT_CLOCK_REGRESSION"):
+                budget.reserve("XNYS:SPY",DAY,AT-timedelta(seconds=1))
+
+    def test_competing_reservations(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        with tempfile.TemporaryDirectory() as td:
+            initialize(td)
+            barrier=Barrier(2)
+            def reserve():
+                budget=AttemptBudget(td)
+                barrier.wait(timeout=5)
+                try:
+                    budget.reserve("XNYS:IBM",DAY,AT)
+                    return "reserved"
+                except ValueError as e:
+                    return str(e)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                tasks=[pool.submit(reserve) for _ in range(2)]
+                self.assertCountEqual([x.result(timeout=5) for x in tasks],
+                                      ["reserved","REFERENCE_ATTEMPT_LIMIT"])
+
+    def test_missing_store_never_recreated(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(FileNotFoundError):
+                AttemptBudget(td)
+            self.assertEqual(list(Path(td).iterdir()),[])
+            with self.assertRaisesRegex(ValueError,"DURABLE_ATTEMPT_BUDGET_REQUIRED"):
+                ReferenceClose({"XNYS:AAPL":"MASSIVE"},reference_confirmed=True)
