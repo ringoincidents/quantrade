@@ -16,6 +16,24 @@ def read_status(path=Path("/run/qt-sop-status/status.json")):
         raw=f.read(s.MAX+1)
     return s.decode(raw)
 
+def check_v1(now):
+    """Inspect the local v1 file only, under the caller's existing identity."""
+    try:
+        body = read_status()
+        generated = body.get("generated_at")
+        s.require(s.counter(generated, 2**40))
+        s.validate(body, generated)
+        if generated > now:
+            return "FUTURE"
+        return "STALE" if now - generated > 900 else "VALID_LOCAL_ONLY"
+    except FileNotFoundError:
+        return "MISSING"
+    except PermissionError:
+        return "ACCESS_DENIED"
+    except (OSError, KeyError, ValueError, TypeError, OverflowError):
+        return "UNSAFE_OR_MALFORMED"
+
+
 def read_activity():
     # A failed or flags-off publish may leave an older, still fresh v2 file.
     # Require the matching v1 generation without rewriting either receipt.
@@ -66,4 +84,11 @@ def main():
             os.environ["QT_CHART_LAB_CA_FILE"],os.environ["QT_CHART_LAB_CERT_FILE"],os.environ["QT_CHART_LAB_TLS_KEY_FILE"]) as server:
         server.RequestHandlerClass=status_handler(remote)
         server.serve_forever()
-if __name__=="__main__":main()
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--check-v1"]:
+        state = check_v1(int(time.time()))
+        print(s.canon({"local_v1":state, "signed_proof":False, "lab_ready_verified":False}).decode())
+        raise SystemExit(0 if state == "VALID_LOCAL_ONLY" else 2)
+    if sys.argv[1:]:
+        raise SystemExit("UNSUPPORTED_ARGUMENT")
+    main()

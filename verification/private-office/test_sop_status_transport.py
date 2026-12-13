@@ -30,6 +30,18 @@ class StatusTransportTests(unittest.TestCase):
     def respond(self, obj, now=NOW, loader=packet):
         return s.respond_v2(obj, now, RK, SK, loader, replay_guard=self.guard)
 
+    def test_host_file_diagnostic_never_starts_transport_or_claims_delivery(self):
+        base = packet()["base"]
+        for age, expected in ((0,"VALID_LOCAL_ONLY"),(900,"VALID_LOCAL_ONLY"),(901,"STALE"),(-1,"FUTURE")):
+            with patch.object(backend,"read_status",return_value=base):
+                self.assertEqual(backend.check_v1(NOW+age),expected)
+        with patch.object(backend,"read_status",return_value=dict(base,accepted=1)):
+            self.assertEqual(backend.check_v1(NOW+1000),"UNSAFE_OR_MALFORMED")
+        for error, expected in ((FileNotFoundError,"MISSING"),(PermissionError,"ACCESS_DENIED"),
+                                (KeyError,"UNSAFE_OR_MALFORMED"),(ValueError,"UNSAFE_OR_MALFORMED")):
+            with patch.object(backend,"read_status",side_effect=error("private")):
+                self.assertEqual(backend.check_v1(NOW),expected)
+
     def test_authenticated_v1_failure_stages_no_cache(self):
         url = "https://fixture.invalid:443/internal/v1/qt-chart-lab"
         lab = SimpleNamespace(url=url, ctx=ssl.create_default_context(), rk=RK, sk=SK)
