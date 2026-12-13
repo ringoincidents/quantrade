@@ -92,3 +92,43 @@ class ReferenceCapture(unittest.TestCase):
                              ("BLOCKED","QUOTE_NOT_FINAL","80"))
             self.assertEqual(work.read_latest(root/"runs.sqlite3"),result)
             self.assertNotIn("fixture-kr",(root/"runs.sqlite3").read_bytes().decode("latin1"))
+
+    def test_expiry_or_scheduled_revocation_between_reads(self):
+        for change in ("expiry","revocation"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as td:
+                root=Path(td)
+                doc=local.demo()
+                now=[AT]
+                boundary=(AT+timedelta(seconds=1)).isoformat()
+                targets=[]
+                approvals=[]
+                for i, original in enumerate(doc["targets"][:2],1):
+                    target=dict(original,instrument="KRX:"+str(i).zfill(6),currency="KRW")
+                    if change=="expiry":
+                        target["expires_at"]=boundary
+                    targets.append(target)
+                    approvals.append(dict(ref=target["approval_ref"],operator="owner-fixture",
+                                          target_hash=local.digest(target),approved_at=target["approved_at"]))
+                doc.update(mode="MANUAL",targets=targets,approvals=approvals,
+                           enabled=[x["instrument"] for x in targets],quotes=[],
+                           expected_sessions={"KRX":{"session_date":DAY.isoformat(),
+                                                       "close_at":"2026-12-11T15:30:00+09:00"}})
+                if change=="revocation":
+                    doc["revocations"]=[dict(ref="scheduled-revocation",operator="owner-fixture",
+                        target_hash=local.digest(targets[1]),revoked_at=boundary)]
+                calls=[]
+                def read(instrument,session):
+                    calls.append(instrument)
+                    now[0]+=timedelta(seconds=2)
+                    return dict(payload={"OutBlock_1":[{"ISU_CD":instrument.split(":")[1],
+                                "BAS_DD":"20261211","TDD_CLSPRC":"80"}]},
+                                endpoint="stk_bydd_trd",revision=1,retrieved_at=now[0])
+                with patch.object(local,"utcnow",side_effect=lambda:now[0].isoformat()):
+                    for target in targets:
+                        local.record_local_approval(root,target,"owner-fixture")
+                    result=work.run(root,doc,read,reference_confirmed=True,capture_reference=True)
+                self.assertEqual(calls,["KRX:000001"])
+                rows={r["instrument"]:r for r in result["rows"]}
+                self.assertEqual(rows["KRX:000002"]["reason"],"TARGET_NOT_CURRENT")
+                self.assertTrue(all(r["status"]=="BLOCKED" for r in rows.values()))
+                self.assertEqual(work.read_latest(root/"runs.sqlite3"),result)
