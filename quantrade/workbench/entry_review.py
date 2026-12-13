@@ -15,6 +15,27 @@ from . import close_parity as parity
 from . import local_report as report
 
 
+def dispatch_eligible(directory, doc, row, started):
+    """Check the exact target and stored declaration at the dispatch boundary."""
+    check=dict(doc,quotes=[],as_of=report.utcnow())
+    report.require(report.instant(check["as_of"])>=report.instant(started),
+                   "REFERENCE_CLOCK_REGRESSION")
+    current=report.evaluate(check,manual_confirmed=True)
+    instrument=row["instrument"]
+    fresh=next(x for x in current["rows"] if x["instrument"]==instrument)
+    if fresh["reason"]!="MISSING_QUOTE" or fresh["target_ref"]!=row["target_ref"]:
+        return False
+    qualification=report.preflight_intake(directory,check,current,started)
+    if qualification[instrument]!="LOCAL_DECLARATION_RECORDED_UNAUTHENTICATED":
+        return False
+    check["as_of"]=report.utcnow()
+    report.require(report.instant(check["as_of"])>=report.instant(started),
+                   "REFERENCE_CLOCK_REGRESSION")
+    fresh=next(x for x in report.evaluate(check,manual_confirmed=True)["rows"]
+               if x["instrument"]==instrument)
+    return fresh["reason"]=="MISSING_QUOTE" and fresh["target_ref"]==row["target_ref"]
+
+
 def run(directory, watchlist, read_close, *, reference_confirmed=False, capture_reference=False):
     """Read once per eligible target. Never persist raw responses or exceptions.
 
@@ -68,7 +89,14 @@ def run(directory, watchlist, read_close, *, reference_confirmed=False, capture_
                 continue
         session = date.fromisoformat(row["session_date"])
         try:
-            raw = read_close(instrument, session)
+            from .reference_close import ReferenceClose
+            if isinstance(read_close,ReferenceClose):
+                report.require(capture_reference and not synthetic,
+                               "REFERENCE_CAPTURE_REQUIRED")
+                raw=read_close(instrument,session,dispatch_check=lambda:
+                               dispatch_eligible(directory,doc,row,started))
+            else:
+                raw=read_close(instrument,session)
             params = dict(instrument=instrument, session=session, retrieved_at=raw["retrieved_at"])
             venue = report.market(instrument)
             if venue == "KRX":
@@ -89,7 +117,10 @@ def run(directory, watchlist, read_close, *, reference_confirmed=False, capture_
                 corporate_action_status="CLEAR" if synthetic else "UNVERIFIED"))
         except OSError:
             failures[instrument] = "CLOSE_SOURCE_UNAVAILABLE"
-        except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
+        except ValueError as exc:
+            failures[instrument] = ("REFERENCE_APPROVAL_CHANGED" if str(exc)=="REFERENCE_APPROVAL_CHANGED"
+                                    else "CLOSE_RESPONSE_INVALID")
+        except (KeyError, TypeError, OverflowError, AttributeError):
             failures[instrument] = "CLOSE_RESPONSE_INVALID"
     if capture_reference:
         finished=report.utcnow()
