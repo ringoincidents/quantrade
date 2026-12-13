@@ -76,7 +76,7 @@ class ReferenceCapture(unittest.TestCase):
                 now[0]+=timedelta(seconds=2)
                 return "HTTP_200",{"OutBlock_1":[{"ISU_CD":"000001","BAS_DD":"20261211",
                                                 "TDD_CLSPRC":"80"}]}
-            adapter=ReferenceClose({"KRX:000001":"stk_bydd_trd"},krx_key="fixture",
+            adapter=ReferenceClose({"KRX:000001":"stk_bydd_trd"},krx_key="fixture-kr",
                                    reference_confirmed=True,request=request,clock=lambda:now[0])
             with patch.object(local,"utcnow",side_effect=lambda:now[0].isoformat()):
                 missing=work.run(root,doc,adapter,reference_confirmed=True,capture_reference=True)
