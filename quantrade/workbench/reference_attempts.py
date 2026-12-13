@@ -35,6 +35,7 @@ def private_file(p):
     if (not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or s.st_nlink!=1
         or stat.S_IMODE(s.st_mode)!=0o600 or s.st_dev!=p.parent.stat().st_dev):
         raise ValueError("ATTEMPT_STORE_UNSAFE")
+    return s.st_dev, s.st_ino
 
 
 def durable_connection(con):
@@ -69,7 +70,13 @@ def initialize(directory):
 class AttemptBudget:
     def __init__(self,directory):
         self.path=private_root(directory)/NAME
-        private_file(self.path)
+        self.identity=private_file(self.path)
+
+    def check_identity(self):
+        """Refuse an observable ledger replacement within this adapter's lifetime."""
+        private_root(self.path.parent)
+        if private_file(self.path)!=self.identity:
+            raise ValueError("ATTEMPT_STORE_CHANGED")
 
     def reserve(self,instrument,session,at):
         venue=market(instrument)
@@ -80,12 +87,12 @@ class AttemptBudget:
         symbol=instrument.split(":",1)[1]
         day=at.astimezone(KST).date().isoformat()
         stamp=at.astimezone(timezone.utc).isoformat(timespec="microseconds")
-        private_root(self.path.parent)
-        private_file(self.path)
+        self.check_identity()
         with closing(sqlite3.connect(self.path.as_uri()+"?mode=rw",uri=True,timeout=2)) as con:
             con.execute("PRAGMA trusted_schema=OFF")
             durable_connection(con)
             con.execute("BEGIN IMMEDIATE")
+            self.check_identity()
             if con.execute("PRAGMA journal_mode").fetchone()!=("delete",):
                 raise ValueError("ATTEMPT_JOURNAL_MODE")
             if con.execute("PRAGMA user_version").fetchone()!=(VERSION,):
@@ -102,4 +109,4 @@ class AttemptBudget:
             con.execute("INSERT INTO attempts VALUES (?,?,?,?,?)",
                         (provider,symbol,session.isoformat(),day,stamp))
             con.commit()
-        # No network until the committed reservation returns.
+        self.check_identity()

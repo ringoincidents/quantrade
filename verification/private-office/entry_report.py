@@ -9,7 +9,7 @@ import stat
 from contextlib import closing
 
 from manual_portfolio import private_path
-from quantrade.workbench.entry_review import read_latest, read_latest_connection
+from quantrade.workbench.entry_review import read_latest_connection
 from quantrade.workbench.local_report import instant
 
 REASONS = {
@@ -24,6 +24,7 @@ REASONS = {
     "LOCAL_RECORD_MISMATCH": "저장된 승인 기록이 검토 기준과 일치하지 않습니다.",
     "LOCAL_RECORD_AFTER_AS_OF": "승인 기록이 보고서 기준 시각보다 늦습니다.",
     "APPROVAL_MISMATCH": "Founder 승인 기록과 평가 기준이 일치하지 않습니다.",
+    "REFERENCE_APPROVAL_CHANGED": "요청 직전 승인 상태가 변경되어 종가를 요청하지 않았습니다.",
     "TARGET_NOT_CURRENT": "승인이 만료되었거나 철회되었습니다.",
     "MISSING_TARGET": "승인된 평가 기준이 없습니다.",
 }
@@ -125,10 +126,10 @@ def preflight(env, now, *, current_day_only=False):
                 result["state"]=str(exc)
                 return result
             raise
-        if not gate.check(db)["private_access"]:
-            result["storage_verified"]=False
-            result["state"]="BLOCKED"
+        result["storage_verified"]=False
+        if report_db(manual,private_gate=gate)!=db:
             return result
+        result["storage_verified"]=True
         observed=instant(report["as_of"])
         if observed.timestamp()>now:
             result["state"]="FUTURE_REPORT"
@@ -166,7 +167,9 @@ def panel(manual_db, now, *, private_gate=None):
         db = report_db(manual_db, private_gate=private_gate)
         if not db.is_file():
             return blocked("저장된 검토 보고서가 없습니다.")
-        report = read_latest(db)
+        report = detached_report(db)
+        if report_db(manual_db,private_gate=private_gate)!=db:
+            raise ValueError("REPORT_MOUNT_UNVERIFIED")
         age = now - instant(report["as_of"]).timestamp()
         if age < 0:
             return blocked("보고서 기준 시각이 현재보다 늦습니다.")

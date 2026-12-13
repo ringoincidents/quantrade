@@ -10,7 +10,7 @@ import re
 from . import local_report as report
 from .provider_probe import request_json
 from .reference_attempts import AttemptBudget, KST
-from .session_calendar import price_reference_candidates
+from .session_calendar import price_reference_candidates, require_aware
 
 KRX_ENDPOINTS = frozenset(("stk_bydd_trd", "ksq_bydd_trd"))
 MAX_INSTRUMENTS = 3
@@ -70,6 +70,7 @@ class ReferenceClose:
         if not callable(dispatch_check):
             raise ValueError("REFERENCE_DISPATCH_CHECK_REQUIRED")
         reserved_at=self.clock()
+        require_aware(reserved_at)
         if reserved_at<start:
             raise ValueError("REFERENCE_CLOCK_REGRESSION")
         self.budget.reserve(instrument,session,reserved_at)
@@ -77,15 +78,21 @@ class ReferenceClose:
         # A lock wait or fsync can outlive a previously checked approval.
         if dispatch_check() is not True:
             raise ValueError("REFERENCE_APPROVAL_CHANGED")
+        self.budget.check_identity()
         dispatched_at=self.clock()
+        require_aware(dispatched_at)
         if dispatched_at<reserved_at or dispatched_at.astimezone(KST).date()!=reserved_at.astimezone(KST).date():
             raise ValueError("REFERENCE_CLOCK_REGRESSION")
         if session.isoformat()!=price_reference_candidates(dispatched_at)["KRX" if venue=="KRX" else "US"]:
             raise ValueError("REFERENCE_SESSION_MISMATCH")
         status,payload=self.request(url,header,key)
         finished=self.clock()
-        if finished<start:
+        require_aware(finished)
+        if finished<dispatched_at:
             raise ValueError("REFERENCE_CLOCK_REGRESSION")
+        if (finished.astimezone(KST).date()!=dispatched_at.astimezone(KST).date()
+                or session.isoformat()!=price_reference_candidates(finished)["KRX" if venue=="KRX" else "US"]):
+            raise ValueError("REFERENCE_SESSION_MISMATCH")
         if status!="HTTP_200" or payload is None:
             raise OSError("CLOSE_SOURCE_UNAVAILABLE")
         return dict(payload=payload,retrieved_at=finished,revision=1,**extra)
