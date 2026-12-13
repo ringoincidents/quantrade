@@ -142,4 +142,26 @@ class AuditBridge(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"CONTINUATION_CONFLICT"):self.publish(3001)
         self.assertEqual(self.api.calls,0)
 
+    def test_review_and_pending_share_complete_hold_validation(self):
+        b.prepare(self.db,self.audit(200,{"STAGE_BLOCKED":1}),200)
+        sha=b.review_ready(self.db,self.source,200,3000)["digest"]
+        b.approve_continuation(self.db,self.source,200,sha,"owner",3000)
+        self.assertEqual(b.review_ready(self.db,self.source,200,3000)["state"],"HELD_UNSENT")
+        self.assertIsNone(b.pending(self.db,3000))
+        with self.assertRaisesRegex(ValueError,"CONTINUATION_CONFLICT"):
+            b.review_ready(self.db,self.source,200,2999)
+        for col,bad,good in (("approval_ref","","owner"),("approval_ref","invalid space","owner"),
+                             ("approved_at",2000,3000),("approved_at",3001,3000),
+                             ("approved_at","damaged",3000),("fingerprint","bad",None)):
+            if good is None:
+                good=self.db.execute("SELECT fingerprint FROM audit_hq_continuation").fetchone()[0]
+            with self.db:self.db.execute("UPDATE audit_hq_continuation SET "+col+"=?",(bad,))
+            with self.assertRaisesRegex(ValueError,"CONTINUATION_CONFLICT"):
+                b.review_ready(self.db,self.source,200,3000)
+            with self.assertRaisesRegex(ValueError,"CONTINUATION_CONFLICT"):
+                b.pending(self.db,3000)
+            with self.db:self.db.execute("UPDATE audit_hq_continuation SET "+col+"=?",(good,))
+        self.assertEqual(b.review_ready(self.db,self.source,200,3000)["state"],"HELD_UNSENT")
+        self.assertEqual(self.api.calls,0)
+
 if __name__=="__main__":unittest.main()
