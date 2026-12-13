@@ -329,6 +329,97 @@ class InvestmentOfficeInstitutionalBridgeTests(unittest.TestCase):
         values.update(overrides)
         return self.bridge.bind(self.case_id, **values)
 
+    def test_synthetic_client_review_hold_and_counterfactual_learning(self):
+        """One isolated decision path. No simulated fill and no live authority."""
+        from dataclasses import asdict
+        from quantrade.institutional.client_capital import ClientCapitalRuntime
+        from quantrade.institutional.organization import OrganizationRuntime
+        from quantrade.institutional.strategy_director import compile_company_strategy
+        from quantrade.institutional.performance_capital import PerformanceCapitalLoop
+        from quantrade.institutional.investment_office_learning_bridge import (
+            case_learning_to_strategy_performance_state,
+        )
+        from quantrade.capabilities.investment_case import (
+            InvestmentCaseInput, ScenarioAssumption, evaluate_investment_case,
+        )
+        from quantrade.capabilities.valuation_crosscheck import (
+            ValuationCrossCheckInput, ValuationMethodSnapshot,
+            ValuationScenarioSnapshot, evaluate_valuation_crosscheck,
+        )
+        from quantrade.capabilities.portfolio_opportunity import (
+            PortfolioOpportunityInput, PortfolioConstraintSnapshot,
+            CapitalAlternative, assess_portfolio_opportunity,
+        )
+        from quantrade.capabilities.risk_opinion import (
+            RiskOpinionInput, CandidateRiskProfile, RiskPolicySnapshot,
+            RiskStateSnapshot, create_risk_opinion,
+        )
+        from quantrade.capabilities.case_learning import (
+            CaseLearningInput, OutcomeSnapshot, FalsificationResult, evaluate_case_learning,
+        )
+
+        capital = ClientCapitalRuntime(self.kernel, OrganizationRuntime(self.kernel))
+        client = "FIXTURE-CLIENT"
+        capital.create_client(client, profile={
+            "essential_monthly_spend": 1_000_000, "emergency_reserve_months": 6,
+            "max_drawdown_pct": 20, "max_planning_return_pct": 20, "research_universe": ["KR"],
+        })
+        liquid, portfolio = 10_000_000, 40_000_000
+        plan = capital.build_capital_plan(client, liquid_assets=liquid, portfolio_value=portfolio,
+                                          as_of="2026-10-05")
+        mandate_id = capital.create_mandate(plan)
+        mandate = capital.get_mandate(mandate_id)
+        directive = compile_company_strategy(mandate=mandate, client_state={"liquid_assets": liquid},
+                                              research_state={"material_update": True})
+        self.assertIn("RESEARCH", directive["actions"])
+        self.assertFalse(directive["execution_authority"])
+        source, thesis = _fundamental(), _thesis()
+        asset, at = source["query"]["asset_id"], thesis["as_of"]
+        cases = (("bear", .25, 60), ("base", .5, 125), ("bull", .25, 170))
+        economics = evaluate_investment_case(InvestmentCaseInput(
+            thesis["case_id"], asset, at, 100, "KRW", 365, 10,
+            tuple(ScenarioAssumption(key, key.title(), prob, price) for key, prob, price in cases)))
+        scenario = tuple(ValuationScenarioSnapshot(*values) for values in cases)
+        valuation = evaluate_valuation_crosscheck(ValuationCrossCheckInput(
+            thesis["case_id"], tuple(ValuationMethodSnapshot(key, key, "fixture:"+key, 100, 10, scenario)
+                                     for key in ("PE", "DCF"))))
+        constraints = PortfolioConstraintSnapshot(
+            "PORT", PORTFOLIO_AS_OF, mandate["status"] == "ACTIVE", mandate_id, 2, 15,
+            liquid*100/(liquid+portfolio), mandate["liquidity_reserve"]*100/(liquid+portfolio),
+            4, ("fixture:limits",))
+        review = assess_portfolio_opportunity(PortfolioOpportunityInput(economics, (
+            CapitalAlternative("CASH", "CASH", 3, 0, ("fixture:cash",)),
+            CapitalAlternative("CORE", "CORE_BENCHMARK", 8, -20, ("fixture:core",)),
+        ), constraints, valuation))
+        self.assertEqual(review.opportunity_cost["best_alternative_id"], "CORE")
+        opinion = create_risk_opinion(RiskOpinionInput(
+            review, CandidateRiskProfile(asset, -40, .45, 2, False, ("fixture:risk",)),
+            RiskPolicySnapshot("POLICY", PORTFOLIO_AS_OF, 10, 2, -mandate["max_drawdown_pct"],
+                               .8, 5, False, True, True, ("fixture:policy",)),
+            RiskStateSnapshot("PORT", PORTFOLIO_AS_OF, 2, -5, ("fixture:state",))))
+        handoff = self._bind(fundamental=source, thesis=thesis, portfolio=asdict(review), risk=asdict(opinion))
+        self.assertTrue(handoff["committee_entered"])
+        self.assertFalse(handoff["authority"]["execution_authorized"])
+        self.kernel.assess_materiality(self.case_id, "HIGH", "SCENARIO")
+        decision = self.kernel.decide(self.case_id, "HOLD", "Synthetic only. No actual Founder decision.")
+        self.assertFalse(self.kernel.conn.execute("SELECT 1 FROM execution_records").fetchone())
+
+        # A later candidate outcome is a counterfactual. It must never enter NAV.
+        loop = PerformanceCapitalLoop(capital)
+        perf = loop.record_performance(client, period_start="2026-10-05", period_end="2027-10-05",
+                                       start_value=portfolio, end_value=portfolio,
+                                       attribution={"scenario_hold": decision})
+        self.assertEqual(loop.performance_record(perf)["attribution"]["economic_pnl"], 0)
+        later = "2027-10-05T12:01:00+09:00"
+        learning = evaluate_case_learning(CaseLearningInput(
+            economics, thesis, OutcomeSnapshot(DOMAIN_CASE_ID, later, 80, 8, ("fixture:outcome",)),
+            (FalsificationResult("FAL-1", "TRIGGERED", later, ("fixture:reversal",)),)))
+        state = case_learning_to_strategy_performance_state(asdict(learning))
+        self.assertTrue(state["review_required"])
+        self.assertFalse(state["actual_portfolio_value_added_measured"])
+        self.assertFalse(state["execution_authority"])
+        self.assertTrue(self.kernel.verify_ledger_chain())
+
     def test_full_handoff_enters_existing_committee_without_decision(self):
         result = self._bind()
 

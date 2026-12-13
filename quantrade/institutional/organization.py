@@ -153,10 +153,12 @@ class OrganizationRuntime:
                 {"artifact_id":aid,"review_sha256":receipt["review_sha256"],"handoff_accepted":False})
             return aid
 
-    def record_sop_attempt(self, work_order_id: str, result: dict) -> str:
+    def record_sop_attempt(self, work_order_id: str, result: dict, *, execution_id: str | None = None) -> str:
         """Record the bounded scheduled reference computation, not a completed
         investment duty. The canonical work remains blocked until acceptance.
         The caller must have authenticated local input archives before compute.
+        A tracked attempt consumes its exact start once. Commit the artifact,
+        receipt and terminal together, even across abrupt process termination.
         """
         import hashlib,re
         from .sop_schedule import KST
@@ -199,10 +201,19 @@ class OrganizationRuntime:
                 raise ValueError("ATTEMPT_PREMATURE_MISS")
             if result["state"]!="MISSED_WINDOW" and checked>end+timedelta(minutes=5):
                 raise ValueError("ATTEMPT_LATE")
+            if execution_id is not None:
+                start = {"work_order_id": work_order_id, "role": result["role"],
+                         "slot": slot, "checked_at": result["checked_at"]}
+                events = self.conn.execute("""SELECT event_type,payload FROM ledger_events
+                    WHERE aggregate_type='SOPExecution' AND aggregate_id=?""", (execution_id,)).fetchall()
+                if (result["state"] == "MISSED_WINDOW" or len(events) != 1
+                        or events[0][0] != "SOP_EXECUTION_STARTED"
+                        or json.loads(events[0][1]) != start):
+                    raise ValueError("ATTEMPT_EXECUTION_BINDING")
             ref="sop-attempt:"+slot
             old=self.conn.execute("SELECT artifact_id FROM artifacts WHERE work_order_id=? AND artifact_type='SOP_REFERENCE_ATTEMPT' AND content_ref=?",(work_order_id,ref)).fetchall()
             if old:
-                if len(old)!=1:raise ValueError("ATTEMPT_DUPLICATE")
+                if len(old)!=1 or execution_id is not None:raise ValueError("ATTEMPT_DUPLICATE")
                 return old[0]["artifact_id"]
             aid=_id("ART")
             self.conn.execute("""INSERT INTO artifacts
@@ -211,6 +222,9 @@ class OrganizationRuntime:
                 (aid,work_order_id,"SOP_REFERENCE_ATTEMPT","Scheduled reference computation",ref,raw,_now()))
             self.kernel._ledger("WorkOrder",work_order_id,"SOP_REFERENCE_ATTEMPT_RECORDED",
                 {"artifact_id":aid,"result_sha256":hashlib.sha256(raw.encode()).hexdigest(),"state":result["state"],"handoff_accepted":False})
+            if execution_id is not None:
+                self.kernel._ledger("SOPExecution", execution_id, "SOP_EXECUTION_RECORDED",
+                    {**start, "artifact_id": aid, "state": result["state"]})
             return aid
 
     def _insert_work_order(

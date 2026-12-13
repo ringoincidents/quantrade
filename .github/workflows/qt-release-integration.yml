@@ -1,17 +1,14 @@
 name: QuanTrade 1.0 integration offline regression
 on:
   pull_request:
-    branches: [main, integration/quantrade-1.0-20261129]
+    branches: [main, integration/quantrade-1.0-20261129, research/qt-operational-handoff-20261209]
     paths:
       - 'quantrade/**'
       - 'research/**'
       - 'verification/**'
       - 'tests/**'
-      - 'scripts/qt_release_offline.py'
-      - 'scripts/qt_release_copy_contract.py'
+      - 'scripts/qt_release_*.py'
       - 'scripts/qt_ops_release_preflight.py'
-      - 'scripts/qt_release_cross_pin_v1.py'
-      - 'scripts/qt_release_cross_pin_ledger.py'
       - '.github/workflows/qt-release-integration.yml'
   push:
     branches: [main, integration/quantrade-1.0-20261129]
@@ -23,6 +20,10 @@ on:
       - 'scripts/qt_release_*.py'
       - 'scripts/qt_ops_release_preflight.py'
       - '.github/workflows/qt-release-integration.yml'
+# Superseded PR runs can stop. Every protected-branch push keeps its own run.
+concurrency:
+  group: qt-release-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -171,7 +172,10 @@ jobs:
       - name: Install existing pinned broker test dependency
         run: python -m pip install --no-deps urllib3==2.8.0
       - name: Run guarded local SOP and execution projection regression
-        run: python scripts/qt_release_offline.py office-local
+        run: |
+          python scripts/qt_release_offline.py office-local
+          python scripts/qt_release_offline.py duty
+          python scripts/qt_release_offline.py workbench
       - name: Verify dated price packet and matched-session reference contracts
         env:
           PYTHONPATH: .:verification/private-office:research/market_data_vault:research/qt_mri
@@ -182,11 +186,12 @@ jobs:
 
       - name: Fetch exact historical code objects for isolated compatibility test
         run: |
-          for sha in 471b2597f29b321469ff86c540012dbb33923976 04f26fb6868f6200531d64c312188f3cef5b916e cf477961bf59717964234d486b466ad6b773f8fc 4f19b711e24077b2cf1306a46be9c04577424eac; do
-            git fetch --no-tags --depth=1 origin "$sha"
-          done
+          git fetch --no-tags --depth=1 origin 471b2597f29b321469ff86c540012dbb33923976 04f26fb6868f6200531d64c312188f3cef5b916e cf477961bf59717964234d486b466ad6b773f8fc 4f19b711e24077b2cf1306a46be9c04577424eac cb5ee2e50c670928af9d657f9dbb37680c81b175 c1326507cc4f40a03a5b3e9d139c9dd0155c270b b93ecc6838f8377d0c98e67d3e357900b2481d80 fe7236cac3743dd321ac03537140d41b5ffd5177
       - name: Verify bidirectional legacy v1 signed transport with pinned versions
-        run: python -B scripts/qt_release_cross_pin_v1.py
+        run: |
+          python -B scripts/qt_release_cross_pin_v1.py
+          python -B scripts/qt_release_cross_pin_sop.py
+          python -B scripts/qt_release_cross_pin_services.py
       - name: Verify historical hash-chain readers on new synthetic ledger events
         run: python -B scripts/qt_release_cross_pin_ledger.py
       - name: Verify visibility mixed-state rollback and flag inventory (synthetic bytes)
@@ -203,6 +208,14 @@ jobs:
           persist-credentials: false
       - name: Build actual worker image with network-disabled RUN steps
         run: docker build --network none -t qt-handoff-worker -f verification/fundamental-case/Dockerfile .
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test archive ownership and rollback readers in the existing worker image
+        run: |
+          git fetch --no-tags --depth=1 origin 471b2597f29b321469ff86c540012dbb33923976 04f26fb6868f6200531d64c312188f3cef5b916e cf477961bf59717964234d486b466ad6b773f8fc 4f19b711e24077b2cf1306a46be9c04577424eac
+          python -m pip install --no-deps urllib3==2.8.0
+          python -B scripts/qt_release_cross_pin_archive.py
       - name: Build actual chart Office image (public npm dependencies required)
         run: docker build -t qt-handoff-office -f verification/private-office/Dockerfile.ui-auth-chart-frontend .
       - name: Verify non-root image runtime, no provider traffic

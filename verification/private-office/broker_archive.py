@@ -5,7 +5,6 @@ import os, sys, stat, json, hashlib, fcntl, getpass, tempfile, subprocess
 from pathlib import Path
 from datetime import datetime,timezone
 from zoneinfo import ZoneInfo
-from broker_reader import BrokerReader, TLSDirectTransport, Blocked
 MOUNT=Path("/mnt/qt-chart-lab")
 ROOT=MOUNT/"broker-private"
 IMAGE=Path("/var/lib/qt-chart-lab/storage.luks")
@@ -66,6 +65,9 @@ def setup():
     print("QT_BROKER_CREDENTIALS_SET")
 
 def run():
+    # The local publisher only reads receipts. Import network dependencies
+    # exclusively on the collection path, before consuming the attempt.
+    from broker_reader import BrokerReader, TLSDirectTransport
     check()
     day=datetime.now(KST).date().isoformat()
     archive=ROOT/(day+".json")
