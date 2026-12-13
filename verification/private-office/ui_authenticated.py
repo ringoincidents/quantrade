@@ -62,6 +62,18 @@ def render_duty(v,space):
         out+='<p class="notice">Holdings 실제 인수 및 독립 감사와 별도입니다.</p>'
     return out
 
+def fold_section(html,title):
+    """Fold a known flat section; retain its contents and existing routes."""
+    start='<section class="block"><h2>'+title+'</h2>'
+    if html.count(start)!=1:return html
+    at=html.index(start)+len(start)
+    end=html.index("</section>",at)
+    content=html[at:end]
+    # Do not partially fold nested sections or unexpected markup.
+    if "<section" in content:return html
+    return html[:at-len(start)]+'<section class="block"><details class="qt-fold"><summary>'+title+'</summary>'+content+'</details>'+html[end:]
+
+
 def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,stage_pull=False):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
     h=h.replace('<h1 class="title">',sop_clock.render(datetime.now(timezone.utc),duty_view)+'<h1 class="title">',1)
@@ -119,6 +131,29 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
     if duty_view is not None and space in ("field","office"):
         h=h.replace("</main>",ui.section("공개 업무 원장",render_duty(duty_view,space))+"</main>")
     h=h.replace('</main>', '<section class="block"><details><summary>설정</summary><p class="notice">인증 세션 30분 · 주문 비활성 · 실계좌 금액 미연결</p><p><a href="/legacy">기존 업무실 보기</a></p><form method="post" action="/logout"><button>잠금 / 로그아웃</button></form></details></section></main>')
+    # Keep the primary authenticated overview short; detailed links and
+    # existing demo/provenance labels remain available inside native groups.
+    if not stage_pull:
+        if space=="field":
+            titles=("경제 일정","거시경제","종목 및 운용","공개 업무 원장")
+        elif space=="lab":
+            titles=("연구 계획","연구 도구","연구 업무 원장")
+        else:
+            titles=("실제 업무 활동 기록","공개 업무 원장")
+            h=h.replace('<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows,
+                '<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'
+                '<details class="qt-fold"><summary>15개 부서 상세</summary>'+rows+'</details>',1)
+            a='<a class="item" href="/assets/manual">수동 포트폴리오 ›</a>'
+            b=detail("/performance","성과 실험","합성 검증")
+            if a in h and b in h:
+                i=h.index(a);j=h.index(b,i)+len(b)
+                h=h[:i]+'<details class="qt-fold"><summary>자산 관리 및 성과</summary>'+h[i:j]+'</details>'+h[j:]
+            h=h.replace('<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>',"",1)
+            # The operations heading is kept as the later insertion anchor.
+            a='<h2>기관 운영</h2>';i=h.index(a)+len(a);j=h.index("</section>",i)
+            h=h[:i]+'<details class="qt-fold"><summary>업무·보고 메뉴</summary>'+h[i:j]+'</details>'+h[j:]
+        for name in titles:h=fold_section(h,name)
+        h=h.replace("</style>",".qt-fold>summary{cursor:pointer;min-height:44px;padding:9px 0;font-weight:550}.qt-fold[open]>summary{border-bottom:1px solid #bbb}.qt-fold>summary:focus-visible{outline:2px solid #111;outline-offset:2px}@media(max-width:799px){.title{margin:16px 0 12px}.block{padding:12px 0}.paper{padding:14px 14px 24px}}</style>",1)
     return h
 
 def report_panel(report,now):
@@ -365,11 +400,11 @@ class Handler(legacy.Handler):
                 if space not in {"field","lab","office"}:raise ValueError()
                 html=home(space,self.server.available_manual_db(),self.server.fx_db,self.server.private_locked(),self.server.duty_view(),bool(self.server.stage_source))
                 if space=="lab" and self.server.chart_lab and not self.server.stage_source:
-                    html=html.replace("</main>",'<section class="block"><a class="item" href="/chart-lab">공동 차트 연구실 · 합성 검증</a></section></main>',1)
+                    html=html.replace('<h1 class="title">랩</h1>','<h1 class="title">랩</h1><section class="block"><a class="item" href="/chart-lab">공동 차트 연구실 · 합성 검증</a></section>',1)
                 if space=="office" and not self.server.stage_source:
                     if os.environ.get("QT_ENTRY_REPORT_ENABLED")=="1":
                         html=html.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/reports","종가 검토 보고서","기준 가격 · 출처 · 검토 사유"),1)
-                    html=html.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+ops.render(),1)
+                    html=html.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail(ops.PATH,"기관 상황판","검증된 원장 상태 · 상세 조직도")+'<details class="qt-fold"><summary>전체 조직도</summary>'+ops.render()+'</details>',1)
                 return self.workspace_send(200,html,"text/html; charset=utf-8")
             path=q.get("path",[""])[0]
             if path not in PATHS and not path.startswith(("date:","research:")):raise ValueError()
