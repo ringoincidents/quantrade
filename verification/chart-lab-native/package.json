@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "esbuild renderer.js --bundle --format=iife --outfile=renderer.bundle.js",
-    "test:browser": "node test_browser.cjs"
+    "test:browser": "python3 -B ../../scripts/qt_release_office_browser.py --chart-assets"
   },
   "dependencies": {
     "klinecharts": "10.1.1"

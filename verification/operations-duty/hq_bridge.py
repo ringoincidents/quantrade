@@ -112,6 +112,7 @@ class GitHub:
         # Do not treat incomplete pagination as proof of absence.
         raise ValueError("COMMENTS_PAGE_LIMIT")
     def post(self,body):return self.request(PATH,{"body":body})
+    def receipt_time(self):return int(time.time())
 def actor_id(comment):
     user=comment.get("user")
     if not isinstance(user,dict):return None
@@ -146,7 +147,7 @@ def match_remote(db,row,comments,now,expected_actor):
     try:
         at=epoch(c["created_at"]);cid=bounded(c["id"],1)
         lower=view["created_at"]
-        if row["state"]=="DELIVERY_UNKNOWN":lower=max(lower,bounded(row["attempted"],0,now))
+        if row["state"]=="DELIVERY_UNKNOWN":lower=bounded(row["attempted"],lower,now)
         if c["created_at"]!=c["updated_at"] or not lower<=at<=now:return {"state":"REMOTE_TIME_OR_EDIT_MISMATCH"}
     except (KeyError,ValueError,TypeError,OverflowError):return {"state":"REMOTE_METADATA_UNVERIFIED"}
     return {"state":"REMOTE_PUBLICATION_VERIFIED","comment_id":cid,"remote_created":at}
@@ -185,8 +186,8 @@ def approve_continuation(db,sha,approval_ref,now):
         row=db.execute("SELECT * FROM hq_outbox WHERE digest=?",(sha,)).fetchone()
         if not row or row["state"]!="DELIVERY_UNKNOWN" or row["comment_id"] is not None:
             raise ValueError("UNKNOWN_ROW_REQUIRED")
-        validate_outbox(db,row,now)
-        attempt=bounded(row["attempted"],row["hour"],now)
+        view=validate_outbox(db,row,now)
+        attempt=bounded(row["attempted"],view["created_at"],now)
         if now<row["hour"]+7200:raise ValueError("REPORT_NOT_EXPIRED")
         old=db.execute("SELECT hour,attempted,approval_ref FROM hq_continuation WHERE digest=?",(sha,)).fetchone()
         if old:
@@ -209,13 +210,24 @@ def failure_code(exc):
     if isinstance(exc,(URLError,OSError)):return "POST_TRANSPORT_ERROR"
     return "POST_RESPONSE_UNVERIFIED"
 
+def post_receipt(comment,body,expected_actor,attempted,verified_at):
+    """Do not turn a malformed, previous or edited reply into a delivery receipt."""
+    if not isinstance(comment,dict) or actor_id(comment)!=expected_actor or comment.get("body")!=body:
+        raise ValueError("RECEIPT_MISMATCH")
+    created=epoch(comment.get("created_at"))
+    if comment["created_at"]!=comment.get("updated_at") or not attempted<=created<=verified_at:
+        raise ValueError("RECEIPT_TIME_OR_EDIT_MISMATCH")
+    return bounded(comment.get("id"),1)
+
 def publish(db,api,now,expected_actor):
     row=prepare(db)
-    if now<row["hour"] or now-row["hour"]>=7200:raise ValueError("STALE_REPORT")
-    if api.actor()!=expected_actor:raise ValueError("PUBLISHER_IDENTITY")
+    view=validate_outbox(db,row,now)
+    if now<view["created_at"] or now-row["hour"]>=7200:raise ValueError("STALE_REPORT")
+    if api.actor()!=bounded(expected_actor,1):raise ValueError("PUBLISHER_IDENTITY")
     if db.execute("""SELECT 1 FROM hq_outbox o WHERE o.state='DELIVERY_UNKNOWN' AND o.digest<>?
        AND NOT EXISTS (SELECT 1 FROM hq_continuation c WHERE c.digest=o.digest
-       AND c.hour=o.hour AND c.attempted=o.attempted AND c.hour<? AND c.approved_at<=?) LIMIT 1""",
+       AND c.hour=o.hour AND c.attempted=o.attempted AND c.hour<? AND c.approved_at<=?
+       AND c.approved_at>=o.hour+7200 AND o.comment_id IS NULL) LIMIT 1""",
        (row["digest"],row["hour"],now)).fetchone():
         return "DELIVERY_UNKNOWN"
     if row["state"]=="SENT":return "SENT"
@@ -238,13 +250,15 @@ def publish(db,api,now,expected_actor):
         record_delivery(db,row["digest"],now,"POST_INTENT_RECORDED")
     try:
         c=api.post(row["body"])
-        if actor_id(c)!=expected_actor or c.get("body")!=row["body"]:raise ValueError("RECEIPT_MISMATCH")
-        cid=bounded(c["id"],1)
+        cid=post_receipt(c,row["body"],expected_actor,now,api.receipt_time())
     except Exception as exc:
         with db:record_delivery(db,row["digest"],now,failure_code(exc))
         raise
     with db:
-        db.execute("UPDATE hq_outbox SET state='SENT',comment_id=? WHERE digest=? AND state='DELIVERY_UNKNOWN'",(cid,row["digest"]))
+        cur=db.execute("""UPDATE hq_outbox SET state='SENT',comment_id=?
+            WHERE digest=? AND state='DELIVERY_UNKNOWN' AND attempted=? AND body=? AND comment_id IS NULL""",
+            (cid,row["digest"],now,row["body"]))
+        if cur.rowcount!=1:raise ValueError("OUTBOX_CHANGED")
         record_delivery(db,row["digest"],now,"POST_RECEIPT_VERIFIED",cid,expected_actor)
     return "SENT"
 def epoch(s):

@@ -1,5 +1,8 @@
-"""Authenticated office UI read-only organization view; no live adapter connected."""
+"""Authenticated office UI: signed local reference receipts, not live execution."""
 from html import escape
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+import sop_status_transport as telemetry
 from urllib.parse import quote
 from operations_graph_candidate import graph, GROUPS
 from operations_board_candidate import ROLES, LABELS
@@ -18,20 +21,41 @@ def view(mode):
     return graph(s,NOW,'SCENARIO',d)
 def link(path,label,style=''):
     return '<a href="/workspace/detail?path='+quote(path,safe='')+'" style="'+E(style)+'">'+E(label)+'</a>'
-def render(mode='live',role=None):
+LIVE_LABELS={"PARTIAL_REFERENCE":("참고 분석 기록","#92641d"),"BLOCKED":("차단 기록","#a43737"),"UNAVAILABLE":("미확인","#777")}
+def receipt(body,now):
+    """Validate both generation freshness and report freshness independently."""
+    if body is None:return None
+    try:return telemetry.validate(body,now)
+    except (ValueError,TypeError,KeyError):return None
+def report_label(body,now):
+    if body is None:return "실제 원장 미연결 또는 검증 실패"
+    at=body["report_at"]
+    if at is None:return "실제 보고서 기록 없음"
+    stamp=datetime.fromtimestamp(at,timezone.utc).astimezone(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M KST")
+    return stamp+(" · 이전 기록 (24시간 초과)" if now-at>86400 else " · 최근 참고분석 기록")
+def receipt_fragment(body,now):
+    p=receipt(body,now)
+    return ('<section class="block"><h2>실제 업무 결과 수신 상태</h2>'
+            '<p data-qt-receipt="1">'+E(report_label(p,now))+'</p>'
+            '<p data-qt-counts="1">'+E("참고 "+str(p["reference_cells"])+"/"+str(p["required_cells"])+" · 누적 시도 "+str(p["attempt_count"])+" · 정식 인수 0건" if p else "검증된 결과 수치 없음")+'</p>'
+            '<p>로컬 참고분석 기록이며 현재 실행 중인 업무, 보고서 본문 전달, Founder 수신 확인 또는 투자 승인 증거가 아닙니다.</p></section>')
+def render(mode='live',role=None,local_status=None,now=None):
+    now=int(datetime.now(timezone.utc).timestamp()) if now is None else now
+    p=receipt(local_status,now) if mode=="live" else None
     v=view(mode); rows={r['role']:r for r in v['rows']}
     def status(r):
-        if mode=='live':return '미확인','#777'
+        if mode=='live':return LIVE_LABELS[p['roles'][r]] if p and p['report_at'] is not None else LIVE_LABELS['UNAVAILABLE']
         if r=='DATA':return '직접 차단','#a43737'
         if 'EX-'+r in v['impacts']:return '후속 영향','#92641d'
         return '수행 예시','#3c7657'
     def node(r):
         s,c=status(r)
-        return '<a href="/workspace/detail?path='+quote(PATH+'/'+mode+'/'+r,safe='')+'" style="display:block;text-decoration:none;border:1px solid #c9c9c9;padding:7px 5px;margin:3px 0;min-width:0;overflow-wrap:anywhere;font-size:12px"><span style="color:'+c+'">●</span> '+E(ROLES[r])+'<small style="color:'+c+'">'+E(s)+'</small></a>'
-    header='<p class="notice">'+('실제 운영 · 인증 업무 원장 미연결 · 모든 부서 미확인' if mode=='live' else '훈련 예시 · SCENARIO · 실제 사건/실제 업무 아님')+'</p><p>'+link(PATH,'실제 운영')+'　'+link(PATH+'/scenario','장애 훈련 예시')+'</p>'
+        return '<a href="/workspace/detail?path='+quote(PATH+'/'+mode+'/'+r,safe='')+'" style="display:block;text-decoration:none;border:1px solid #c9c9c9;padding:7px 5px;margin:3px 0;min-width:0;overflow-wrap:anywhere;font-size:12px"><span '+('data-qt-dot="'+E(r)+'" ' if mode=='live' else '')+'style="color:'+c+'">●</span> '+E(ROLES[r])+'<small '+('data-qt-live-role="'+E(r)+'" ' if mode=='live' else '')+'style="color:'+c+'">'+E(s)+'</small></a>'
+    header='<p class="notice">'+('실제 운영 · 최근 참고분석 기록 · 현재 실행 여부는 미확인' if mode=='live' else '훈련 예시 · SCENARIO · 실제 사건/실제 업무 아님')+'</p><p>'+link(PATH,'실제 운영')+'　'+link(PATH+'/scenario','장애 훈련 예시')+'</p>'
+    if mode=='live':header+=receipt_fragment(p,now)
     if role:
         s,c=status(role); row=rows[role]
-        body=header+'<h2>'+E(ROLES[role])+'</h2><p style="color:'+c+'">'+E(s)+'</p>'
+        body=header+'<h2>'+E(ROLES[role])+'</h2><p '+('data-qt-live-role="'+E(role)+'" ' if mode=='live' else '')+'style="color:'+c+'">'+E(s)+'</p>'
         if mode=='live':return body+'<p>업무 ID·수신 시각·처리시간·인수·비용·의존 관계: 미확인</p>'
         for w in row['works']:body+='<p>'+E(w['id'])+' · '+E(w['title'])+'<small>인수 '+E(w['acceptance'])+'</small></p>'
         imp=v['impacts'].get('EX-'+role,{})
@@ -48,7 +72,7 @@ def render(mode='live',role=None):
         body+='<section style="border:1px solid #aaa;padding:6px;min-width:0"><strong style="font-size:12px">'+E(name)+'</strong>'+''.join(node(r) for r in rs)
         if 'RISK' in rs:body+='<small>RISK 독립 거부권 · Founder 직보</small>'
         body+='</section>'
-    body+='</div><p class="muted">회색 미확인 · 빨강 직접 차단 · 황색 후속 영향 · 녹색 수행 예시</p>'
+    body+='</div><p class="muted">회색 미확인 · 빨강 차단 · 황색 참고 분석/후속 영향 · 녹색 수행 예시(훈련만)</p>'
     if mode=='scenario':
         body+='<h2>업무 의존 경로</h2><p class="muted">특정 합성 투자안건 · 다른 독립 업무는 계속 가능</p>'
         for i,r in enumerate(CHAIN):
@@ -57,9 +81,9 @@ def render(mode='live',role=None):
         body+='<p>독립감사부 및 위험관리부의 별도 업무는 이 예시의 차단 경로에 포함되지 않음.</p>'
     else:body+='<p class="muted">실제 업무 의존 관계·사건 타임라인은 검증된 원장 연결 후에만 표시.</p>'
     return body
-def fragment(path):
+def fragment(path,local_status=None,now=None):
     if path not in PATHS:raise ValueError('PATH')
     parts=path.split('/')
-    if path==PATH:return '지휘통제 상황판',render()
+    if path==PATH:return '지휘통제 상황판',render(local_status=local_status,now=now)
     if path==PATH+'/scenario':return '지휘통제 상황판 · 훈련',render('scenario')
-    return '부서 상세',render(parts[2],parts[3])
+    return '부서 상세',render(parts[2],parts[3],local_status=local_status,now=now)

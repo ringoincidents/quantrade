@@ -34,6 +34,62 @@ class Verifier:
             self.used[nonce]=int(stamp)+SKEW
         return True
 
+def validate_cash_flow(cash,filing_ref,period):
+    expected={"basis","metric_unit","filing_ref","period","metrics","full_fcf_verified","owner_cash_flow_verified","valuation_authorized"}
+    if not isinstance(cash,dict) or set(cash)!=expected:raise ValueError("CASH_FLOW_SCHEMA")
+    if (cash["basis"],cash["metric_unit"],cash["filing_ref"],cash["period"])!=("CFS_ANNUAL_EXACT_CFO_PPE_ONLY","KRW_TRILLION",filing_ref,period):raise ValueError("CASH_FLOW_IDENTITY")
+    if any(cash[k] is not False for k in ("full_fcf_verified","owner_cash_flow_verified","valuation_authorized")):raise ValueError("CASH_FLOW_AUTHORITY")
+    m=cash["metrics"]
+    if not isinstance(m,dict) or set(m)!={"operating_cash_flow","ppe_cash_purchase"} or any(not isinstance(v,str) or not re.fullmatch(r"-?[0-9]{1,12}\.[0-9]{3}",v) for v in m.values()):raise ValueError("CASH_FLOW_NUMBER")
+    if Decimal(m["ppe_cash_purchase"])<0:raise ValueError("CASH_FLOW_SIGN")
+    return {**cash,"metrics":dict(m)}
+
+def validate_comparative(c,filing_ref,period,published,*,current_assets=None):
+    fields={"basis","metric_unit","filing_ref","period","prior_period","available_at","metrics","historical_pit_verified","industry_cycle_verified","valuation_authorized"}
+    if not isinstance(c,dict) or set(c) not in (fields,fields|{"inventory_metrics"}):raise ValueError("COMPARATIVE_SCHEMA")
+    if (c["basis"],c["metric_unit"],c["filing_ref"],c["period"],c["prior_period"],c["available_at"])!=("CFS_PRIOR_ANNUAL_COMPARATIVE_AS_REPORTED","KRW_TRILLION",filing_ref,period,"2024-12-31",published) or period!="2025-12-31":raise ValueError("COMPARATIVE_IDENTITY")
+    if any(c[k] is not False for k in ("historical_pit_verified","industry_cycle_verified","valuation_authorized")):raise ValueError("COMPARATIVE_AUTHORITY")
+    m=c["metrics"]
+    if not isinstance(m,dict) or set(m)!={"revenue","operating_income","net_income"} or any(not isinstance(v,str) or not re.fullmatch(r"-?[0-9]{1,12}\.[0-9]{3}",v) for v in m.values()):raise ValueError("COMPARATIVE_NUMBER")
+    if Decimal(m["revenue"])<=0:raise ValueError("COMPARATIVE_REVENUE")
+    result={**c,"metrics":dict(m)}
+    if "inventory_metrics" in c:
+        inv=c["inventory_metrics"]
+        if not isinstance(inv,dict) or set(inv)!={"current_year_end","prior_year_end"} or any(not isinstance(v,str) or not re.fullmatch(r"[0-9]{1,12}\.[0-9]{3}",v) for v in inv.values()):raise ValueError("INVENTORY_NUMBER")
+        if current_assets is None or Decimal(inv["current_year_end"])>Decimal(current_assets):raise ValueError("INVENTORY_ASSETS")
+        result["inventory_metrics"]=dict(inv)
+    return result
+
+def validate_owner_attribution(item,filing_ref,period,published,metrics):
+    fields={"basis","metric_unit","filing_ref","period","available_at","metrics","share_class_verified","owner_cash_flow_verified","valuation_authorized"}
+    if not isinstance(item,dict) or set(item)!=fields:raise ValueError("ATTRIBUTION_SCHEMA")
+    if (item["basis"],item["metric_unit"],item["filing_ref"],item["period"],item["available_at"])!=("CFS_ANNUAL_PARENT_ATTRIBUTION_EXACT_KRW","KRW",filing_ref,period,published):raise ValueError("ATTRIBUTION_IDENTITY")
+    if any(item[k] is not False for k in ("share_class_verified","owner_cash_flow_verified","valuation_authorized")):raise ValueError("ATTRIBUTION_AUTHORITY")
+    keys={"equity","parent_equity","noncontrolling_equity","net_income","parent_profit","noncontrolling_profit"}
+    m=item["metrics"]
+    if not isinstance(m,dict) or set(m)!=keys or any(not isinstance(v,str) or not re.fullmatch(r"-?[0-9]{1,24}",v) for v in m.values()):raise ValueError("ATTRIBUTION_AMOUNT")
+    from decimal import localcontext
+    with localcontext() as ctx:
+        ctx.prec=50
+        v={k:Decimal(x) for k,x in m.items()}
+        if v["parent_equity"]<=0:raise ValueError("ATTRIBUTION_EQUITY")
+        for total,parent,minority in (("equity","parent_equity","noncontrolling_equity"),("net_income","parent_profit","noncontrolling_profit")):
+            if v[total]!=v[parent]+v[minority] or abs(v[total]/Decimal(10**12)-Decimal(metrics[total]))>Decimal(".0005"):raise ValueError("ATTRIBUTION_RECONCILIATION")
+    return {**item,"metrics":dict(m)}
+
+def validate_share_count(item,filing_ref,period,published):
+    flags=("current_share_count_verified","class_rights_verified","eps_denominator_verified","valuation_authorized")
+    if not isinstance(item,dict) or set(item)!={"basis","filing_ref","period","available_at","classes",*flags}:raise ValueError("SHARE_SCHEMA")
+    if (item["basis"],item["filing_ref"],item["period"],item["available_at"])!=("DART_ANNUAL_SHARE_COUNTS_AS_REPORTED",filing_ref,period,published):raise ValueError("SHARE_IDENTITY")
+    if any(item[k] is not False for k in flags):raise ValueError("SHARE_AUTHORITY")
+    classes=item["classes"];fields={"cumulative_issued","cumulative_reduced","issued","treasury","outstanding"}
+    if not isinstance(classes,dict) or set(classes)!={"COMMON","PREFERRED","TOTAL"}:raise ValueError("SHARE_CLASSES")
+    for row in classes.values():
+        if not isinstance(row,dict) or set(row)!=fields or any(type(v) is not int or not 0<=v<10**18 for v in row.values()):raise ValueError("SHARE_COUNTS")
+        if row["cumulative_issued"]-row["cumulative_reduced"]!=row["issued"] or row["issued"]-row["treasury"]!=row["outstanding"]:raise ValueError("SHARE_RECONCILIATION")
+    if min(classes[k]["outstanding"] for k in ("COMMON","PREFERRED"))<=0 or any(classes["TOTAL"][k]!=classes["COMMON"][k]+classes["PREFERRED"][k] for k in fields):raise ValueError("SHARE_TOTAL")
+    return {**item,"classes":{k:dict(v) for k,v in classes.items()}}
+
 def validate(obj,clock=time.time):
     if not isinstance(obj,dict) or obj.get("state")!="REPORT_READY":raise ValueError("REPORT_NOT_READY")
     if obj.get("asset_id")!="KRX:005930" or obj.get("period")!="2025-12-31" or obj.get("metric_unit")!="KRW_TRILLION":raise ValueError("IDENTITY")
@@ -56,6 +112,10 @@ def validate(obj,clock=time.time):
     # Rounded source amounts: verify reported ratios to bounded display tolerance.
     expected={"operating_margin_pct":m["operating_income"]/m["revenue"]*100,"net_margin_pct":m["net_income"]/m["revenue"]*100,"liabilities_to_equity_pct":m["liabilities"]/m["equity"]*100}
     if any(abs(Decimal(clean["ratios"][k])-v)>Decimal("0.02") for k,v in expected.items()):raise ValueError("RATIO")
+    if "cash_flow_reference" in obj:clean["cash_flow_reference"]=validate_cash_flow(obj["cash_flow_reference"],clean["filing_ref"],clean["period"])
+    if "comparative_reference" in obj:clean["comparative_reference"]=validate_comparative(obj["comparative_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"],current_assets=clean["metrics"]["assets"])
+    if "owner_attribution_reference" in obj:clean["owner_attribution_reference"]=validate_owner_attribution(obj["owner_attribution_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"],clean["metrics"])
+    if "share_count_reference" in obj:clean["share_count_reference"]=validate_share_count(obj["share_count_reference"],clean["filing_ref"],clean["period"],clean["publication_date_eod"])
     clean["handoff"]="AUTHENTICATED_INTERNAL_REPORT"
     clean["durable_storage"]=False
     clean["raw_retained"]=False
@@ -108,6 +168,12 @@ def fetch(key,*,connection_factory=http.client.HTTPConnection,clock=time.time):
                 report["price_reference"]=validate_price(obj["price_reference"],datetime.fromtimestamp(clock(),timezone.utc))
             except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
                 report["price_reference_state"]="INVALID_OR_STALE"
+        if "price_partial_reference" in obj and "price_reference" in report:
+            try:
+                from price_packet import validate_short
+                report["price_partial_reference"]=validate_short(obj["price_partial_reference"],report["price_reference"])
+            except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
+                report["price_partial_reference_state"]="INVALID_OR_UNBOUND"
         return report
     except (ValueError,TypeError,KeyError,InvalidOperation,OverflowError,AttributeError):
         return {"state":"REPORT_INVALID_OR_STALE"}

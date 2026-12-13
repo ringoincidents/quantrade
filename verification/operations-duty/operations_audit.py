@@ -12,7 +12,7 @@ import re
 import sys
 import sqlite3
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime,timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -48,10 +48,91 @@ def expected(start,end):
                 due=int(datetime(day.year,day.month,day.day,h,m,tzinfo=KST).timestamp())
                 if start<due<=end:yield sop,due
         day+=timedelta(days=1)
+
+
+def dependency_block(stage, row, source_state, stages):
+    """Only attribute blocks backed by the same job and recorded dependency."""
+    if stage == "ASSURE":
+        return source_state in {"BLOCKED", "MISSED"} and row["reason"] == "INPUT_UNVERIFIED"
+    parents = {"COMPARE": ("ASSURE",), "HANDOFF": ("ASSURE", "COMPARE")}
+    return any(row["reason"] == parent + "_BLOCKED" and parent in stages
+               and stages[parent]["state"] == "BLOCKED"
+               for parent in parents.get(stage, ()))
+
+
+def operational_context(slots, jobs, issues, completed, dependent, counts, checked):
+    """Local scheduled evidence only. Never clear findings or infer live acceptance.
+
+    Current means the last *expected* slot per source, even if a job is missing.
+    Keep non-slot exceptions separate: e.g. old delivery uncertainty stays open.
+    Counts use the full audit, not its bounded list of samples.
+    """
+    if "pending_reviews" not in checked:  # validation stopped before snapshot checks
+        return {"scope": "UNVERIFIED", "sources": {}, "pending_reviews": None,
+                "other_findings": dict(counts), "operational_verification_required": ["AUDIT_COVERAGE"]}
+    sources = {}
+    other = counts.copy()
+    for sop in SCHEDULE:
+        dates = sorted(due for source, due in slots if source == sop)
+        latest = dates[-1] if dates else None
+        last_failed = None
+        last_completed = None
+        streak = 0
+        period = {name: {"findings": Counter(), "source_failure_reasons": Counter(),
+                         "dependency_blocks": 0} for name in ("historical", "current")}
+        for due in dates:
+            key = (sop, due)
+            part = period["current" if due == latest else "historical"]
+            failures = issues.get(key, {})
+            if failures:
+                last_failed = due
+                part["findings"].update(failures)
+                other.subtract(failures)
+                part["dependency_blocks"] += dependent[key]
+                if "SOURCE_BLOCKED" in failures or "SOURCE_MISSED" in failures:
+                    reason = jobs[key]["reason"]
+                    if reason not in {"HTTPError", "TimeoutError", "URLError", "INTERRUPTED", "WINDOW_EXPIRED"}:
+                        reason = "OTHER"
+                    part["source_failure_reasons"][reason] += 1
+            if key in completed and not failures:
+                streak += 1
+                last_completed = due
+            else:
+                streak = 0
+
+        if latest is None:
+            status = "NO_SCHEDULED_SLOT"
+        elif latest == last_failed:
+            status = "CURRENT_FAILURE"
+        elif counts["SCHEDULER_STALE"] or counts["HISTORY_GAP"]:
+            status = "UNVERIFIED"
+        elif not streak:
+            status = "PENDING"
+        elif last_failed is not None:
+            status = "RECOVERED_LOCAL"
+        else:
+            status = "COMPLETED_LOCAL"
+        sources[sop] = {"status": status, "latest_due": latest, "last_failure_due": last_failed,
+                        "last_completed_due": last_completed, "consecutive_completions": streak, **period}
+
+    needed = ["SOURCE_FINALITY", "ELAPSED_OPERATION", "INDEPENDENT_ACCEPTANCE"]
+    if counts["HQ_DELIVERY_UNCERTAIN"]:
+        needed.append("HQ_RECEIPT")
+    if counts["REVIEW_PENDING"]:
+        needed.append("GOVERNANCE_REVIEW")
+    return {"scope": "LOCAL_SCHEDULED_SOURCE_AND_HANDOFF", "sources": sources,
+            "other_findings": dict(+other), "pending_reviews": checked["pending_reviews"],
+            "operational_verification_required": needed}
+
+
 def audit(db,now):
     counts=Counter(); samples=[]; checked=Counter(); delivery=[]
+    slots=set(); jobs={}; issues=defaultdict(Counter); completed=set(); dependent=Counter()
+    coverage={"declared_start":None,"last_tick":None,"audit_activation":None,"observed_span_seconds":None,
+              "actual_elapsed_verified":False,"independent_acceptance":False}
     def finding(code,sop=None,due=None):
         counts[code]+=1
+        if (sop,due) in slots:issues[sop,due][code]+=1
         if len(samples)<SAMPLE_LIMIT:
             # Only fixed codes and validated local identifiers, never raw bodies.
             samples.append({"code":code,"sop":sop if sop in SCHEDULE else None,
@@ -62,6 +143,8 @@ def audit(db,now):
                 "finding_count":sum(counts.values()),"findings":dict(sorted(counts.items())),
                 "samples":samples,"checked":dict(checked),"scope_days":30,
                 "audit_execution":"COMPLETED","hq_delivery_unconfirmed":delivery,
+                "coverage_evidence":coverage,
+                "operational_context":operational_context(slots,jobs,issues,completed,dependent,counts,checked),
                 "source_independently_verified":False,"execution_authorized":False,
                 "llm_calls":0,"trade_authorized":False}
     required={"public_meta","public_jobs","public_reports","duty_handoffs","duty_reviews","duty_period_reports"}
@@ -74,6 +157,8 @@ def audit(db,now):
     last=meta.get("last_tick");start=meta.get("coverage_start");activation=meta.get("audit_activation")
     if any(type(x) is not int for x in (last,start,activation)) or not 0<=start<=activation<=last<=now:
         finding("COVERAGE_UNVERIFIED");return finish()
+    coverage.update(declared_start=start,last_tick=last,audit_activation=activation,
+                    observed_span_seconds=last-activation)
     if now-last>HEARTBEAT_LIMIT:finding("SCHEDULER_STALE")
     if "history_gap" in meta:finding("HISTORY_GAP")
     lower=max(start,now-LOOKBACK)
@@ -103,8 +188,11 @@ def audit(db,now):
                     or p.get("latest_session_verified") is not False
                     or p.get("original_publication_time_verified") is not False):
                     raise ValueError("CONTRACT")
-                seen=int(datetime.fromisoformat(p["observed_at"]).timestamp())
-                if not due<=r["attempted"]<=seen<=r["finished"]<=now:raise ValueError("TIME")
+                # A late result cannot demonstrate recovery of the scheduled
+                # slot (same completion deadline as elapsed_evidence.py).
+                observed=datetime.fromisoformat(p["observed_at"])
+                if (observed.tzinfo is None or not due<=r["attempted"]<=int(observed.timestamp())<=r["finished"]<=now
+                    or r["attempted"]>=due+GRACE or r["finished"]>due+GRACE):raise ValueError("TIME")
             except (ValueError,TypeError,KeyError,OverflowError):
                 finding("SOURCE_ARTIFACT_INVALID",sop,due)
         stages={h["stage"]:h for h in db.execute("SELECT * FROM duty_handoffs WHERE sop=? AND due=?",(sop,due))}
@@ -116,25 +204,31 @@ def audit(db,now):
         decoded={}
         for stage,h in stages.items():
             checked["handoff_stages"]+=1
-            if stage not in OWNERS or h["owner"]!=OWNERS.get(stage) or not due<=h["at"]<=now:
+            if (stage not in OWNERS or h["owner"]!=OWNERS.get(stage) or not due<=h["at"]<=now
+                or (r["finished"] is not None and h["at"]<r["finished"])):
                 finding("STAGE_METADATA_INVALID",sop,due)
             if h["state"]=="COMPLETED":
                 try:decoded[stage]=verified(h["body"],h["digest"])
                 except (ValueError,TypeError,KeyError):finding("STAGE_ARTIFACT_INVALID",sop,due)
             elif h["state"]=="BLOCKED":
                 finding("STAGE_BLOCKED",sop,due)
+                if (sop,due) in slots and dependency_block(stage,h,state,stages):
+                    dependent[sop,due]+=1
                 if h["body"] is not None or h["digest"] is not None:finding("BLOCKED_STAGE_HAS_ARTIFACT",sop,due)
             else:finding("UNKNOWN_STAGE_STATE",sop,due)
         for stage in ("ASSURE","COMPARE"):
             if stage in decoded and decoded[stage].get("input_digest")!=r["digest"]:
                 finding("SOURCE_STAGE_LINK_INVALID",sop,due)
-        if "COMPARE" in decoded and "ASSURE" not in decoded:finding("DEPENDENCY_VIOLATION",sop,due)
+        if "COMPARE" in decoded and ("ASSURE" not in decoded or stages["COMPARE"]["at"]<stages["ASSURE"]["at"]):finding("DEPENDENCY_VIOLATION",sop,due)
         if "HANDOFF" in decoded:
             p=decoded["HANDOFF"]
             if ("COMPARE" not in decoded or p.get("comparison_digest")!=stages["COMPARE"]["digest"]
                 or p.get("trade_authorized") is not False or p.get("llm_calls")!=0
+                or ("COMPARE" in stages and stages["HANDOFF"]["at"]<stages["COMPARE"]["at"])
                 or state!="COLLECTED"):finding("HANDOFF_LINK_INVALID",sop,due)
         if state!="COLLECTED" and decoded:finding("COMPLETION_WITHOUT_SOURCE",sop,due)
+        if (sop,due) in slots and state=="COLLECTED" and set(decoded)==set(OWNERS):
+            completed.add((sop,due))
     orphan=db.execute("""SELECT count(*) FROM duty_handoffs h LEFT JOIN public_jobs j
         ON h.sop=j.sop AND h.due=j.due WHERE j.sop IS NULL AND h.due>?""",(lower,)).fetchone()[0]
     for _ in range(min(orphan,1000)):finding("ORPHAN_STAGE")
@@ -156,6 +250,7 @@ def audit(db,now):
             p=verified(r["body"],r["digest"])
             if p["kind"]!=r["kind"] or p["period_end"]!=r["period_end"] or p["created_at"]!=r["created"] or p["trade_authorized"] is not False or p["llm_calls"]!=0:
                 raise ValueError("PERIOD_CONTRACT")
+            if not all(type(p[k]) is int for k in ("period_start","period_end","created_at")) or not 0<=p["period_start"]<p["period_end"]<=p["created_at"]<=now:raise ValueError("PERIOD_TIME")
             if p["expected_source_jobs"]!=(p["period_end"]-p["period_start"])//86400*4:raise ValueError("EXPECTED")
             if p["all_completed"] and (not p["coverage_complete"] or p["source_states"].get("COLLECTED",0)!=p["expected_source_jobs"] or p["handoff_states"].get("COMPLETED",0)!=p["expected_source_jobs"]):
                 raise ValueError("FALSE_COMPLETION")
@@ -190,7 +285,13 @@ def save(path,result):
     db=sqlite3.connect(path,timeout=5)
     try:
         db.execute("CREATE TABLE IF NOT EXISTS audits(at INTEGER PRIMARY KEY,body TEXT NOT NULL,digest TEXT NOT NULL)")
-        with db:db.execute("INSERT OR IGNORE INTO audits VALUES(?,?,?)",(result["checked_at"],canon(result),digest(result)))
+        body,sha=canon(result),digest(result)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            prior=db.execute("SELECT body,digest FROM audits WHERE at=?",(result["checked_at"],)).fetchone()
+            if prior is not None:
+                if tuple(prior)!=(body,sha):raise ValueError("AUDIT_TIMESTAMP_CONFLICT")
+            else:db.execute("INSERT INTO audits VALUES(?,?,?)",(result["checked_at"],body,sha))
     finally:db.close()
 def main():
     p=argparse.ArgumentParser();p.add_argument("--source-db",required=True);p.add_argument("--audit-db",required=True)

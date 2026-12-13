@@ -134,14 +134,14 @@ def daily_reference_html(r):
     p=r.get("price_reference")
     h='<h2>실데이터 통합 참고 보고서</h2><p class="notice">범위 제한 · 최종 투자판단 불가 · 영구 저장 및 독립 검토 미완료</p>'
     if not p:return h+'<p>시세 보고서 미수신 또는 유효기간 경과</p>'
-    h+='<p>기준 거래일 '+escape(p["session"])+' / 수집 '+escape(p["captured_at"])+'</p>'
+    h+='<p>요청 기준 거래일 '+escape(p["session"])+' / 수집 '+escape(p["captured_at"])+'</p>'
     h+='<p>KRX 제공 행의 시장 폭 / 미국 수정 일봉 지표 · 확정 종가 및 전체 종목 범위 미검증</p>'
     for label,row in p["rows"].items():
         h+='<h3>'+escape(label)+'</h3><p>'+escape(row["state"])+'</p>'
         if row["state"]=="OBSERVED_BREADTH":
             h+='<p>상승 '+str(row["up"])+' / 하락 '+str(row["down"])+' / 보합 '+str(row["flat"])+' / 제외 '+str(row["excluded"])+'</p>'
         if row["state"]=="OBSERVED_FEATURES":
-            h+='<p>'+str(row["bars"])+'개 일봉 · '+escape(row["first"])+' ~ '+escape(row["last"])+'</p><table>'
+            h+='<p>'+('이전 거래일 참고자료 · ' if row['last']!=p['sessions']['US'] else '')+str(row["bars"])+'개 일봉 · '+escape(row["first"])+' ~ '+escape(row["last"])+'</p><table>'
             h+=''.join('<tr><td>'+escape(k)+'</td><td>'+format(v,'.4f')+'</td></tr>' for k,v in sorted(row["features"].items()))+'</table>'
     return h+'<p>누락: 실제 포트폴리오, 현재 종목별 가치평가, 분봉/다중 시간봉, 수급, 독립 위험평가 및 일일 반복 운용. 주문 권한 없음.</p>'
 

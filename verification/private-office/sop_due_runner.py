@@ -4,7 +4,8 @@ No historical observation is called live. No attempt is accepted investment work
 """
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
-import json
+from contextlib import contextmanager, nullcontext
+import fcntl, json, os, stat, time, uuid
 import broker_archive as a
 import broker_daily_work as daily
 from broker_local_assessment import assess
@@ -96,27 +97,166 @@ def evaluate(row,now,inputs):
     # pass with one observation. Explicitly retain all material requirements.
     return base
 
-def run(org,now,*,input_loader=load_inputs):
+@contextmanager
+def _writer(conn, cycle_lock):
+    """Reuse the local service's existing writer lock, including direct reruns."""
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    if not path:  # Private in-memory test kernel.
+        yield
+        return
+    lock_path = Path(path).with_name("sop-cycle.lock")
+    if cycle_lock is None:
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        stream = os.fdopen(fd, "r+")
+    else:
+        stream = nullcontext(cycle_lock)
+    with stream as lock:
+        info = os.fstat(lock.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600
+                or not os.path.samestat(info, lock_path.lstat())):
+            raise ValueError("SOP_WRITER_LOCK")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def _reconcile(org, enabled):
+    """Classify abandoned starts under the exclusive cycle lock, including
+    those outside today's inventory or the publisher's ten-row window.
+    Recovery time is not an execution end. No result is fabricated.
+    """
+    from sop_execution import check_start, recovery_record
+    from sop_status_transport import UNRESOLVED_AFTER
+    pending = set()
+    counts = {"result_on_file": 0, "no_linked_result": 0, "unresolved": 0}
+    with org.conn:
+        org.conn.execute("BEGIN IMMEDIATE")
+        if not org.kernel.verify_ledger_chain():
+            raise ValueError("LEDGER_INTEGRITY")
+        starts = org.conn.execute("""WITH runs AS (
+                SELECT aggregate_id, count(*) AS n,
+                       sum(event_type='SOP_EXECUTION_STARTED') AS starts,
+                       sum(event_type IN ('SOP_EXECUTION_RECORDED','SOP_EXECUTION_FAILED',
+                                          'SOP_EXECUTION_RECONCILED')) AS ends
+                FROM ledger_events WHERE aggregate_type='SOPExecution' GROUP BY aggregate_id
+            ) SELECT ledger_id, e.aggregate_id, payload, occurred_at, n
+            FROM ledger_events e JOIN runs r ON e.aggregate_id=r.aggregate_id
+            WHERE e.aggregate_type='SOPExecution' AND e.event_type='SOP_EXECUTION_STARTED'
+              AND (r.n!=2 OR r.starts!=1 OR r.ends!=1)
+            ORDER BY ledger_id""").fetchall()
+        now = int(time.time())
+        for start_id, run_id, raw, at, size in starts:
+            start = json.loads(raw)
+            occurrence = check_start(org.conn, start, at)
+            stamp = datetime.fromisoformat(at)
+            if stamp.utcoffset() is None or not 0 <= int(stamp.timestamp()) <= now:
+                raise ValueError("EXECUTION_TIME")
+            wid = start["work_order_id"]
+            if size != 1 or not enabled or now - int(stamp.timestamp()) <= UNRESOLVED_AFTER:
+                pending.add(wid)
+                counts["unresolved"] += 1
+                continue
+            recovery = recovery_record(org.conn, start, occurrence, start_id, at)
+            counts[recovery["resolution"].lower()] += 1
+            org.kernel._ledger("SOPExecution", run_id, "SOP_EXECUTION_RECONCILED", recovery)
+    return pending, counts
+
+
+def entry_reference_status(loader, now):
+    """Admit only the closed-schema owner-local receipt, not report data.
+
+    The caller must separately authorize the local reader and its identity.
+    No provider call, no new duty, no change to accepted/decision states.
+    """
+    try:
+        p=loader(now)
+        fields={"schema","state","storage_verified","report_verified","reference_only",
+                "backup_verified","deployment_authorized","trade_authorized"}
+        states={"BLOCKED","FEATURE_DISABLED","STAGE_A_PRIVATE_DATA_PROHIBITED",
+                "MOUNT_GATE_UNAVAILABLE","NO_REPORT","STORE_BUSY_OR_WAL",
+                "STORE_FORMAT_UNVERIFIED","STORE_CHANGED","FUTURE_REPORT",
+                "SYNTHETIC_NOT_ADMITTED","STALE_REPORT","REFERENCE_ONLY"}
+        if (type(p) is not dict or set(p)!=fields or p["schema"]!="QT_F08_LOCAL_PREFLIGHT_V1"
+                or p["state"] not in states
+                or type(p["storage_verified"]) is not bool
+                or type(p["report_verified"]) is not bool
+                or p["reference_only"] is not True
+                or any(p[k] is not False for k in ("backup_verified","deployment_authorized","trade_authorized"))
+                or p["report_verified"]!=(p["state"]=="REFERENCE_ONLY")
+                or (p["report_verified"] and not p["storage_verified"])):
+            raise ValueError("ENTRY_RECEIPT")
+        return {"state":p["state"],"report_integrity_checked":p["report_verified"],
+                "actual_finality_verified":False,"decision_authorized":False}
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,ArithmeticError,RecursionError):
+        return {"state":"BLOCKED","report_integrity_checked":False,
+                "actual_finality_verified":False,"decision_authorized":False}
+
+
+def run(org, now, *, input_loader=load_inputs, track_execution=False, cycle_lock=None,
+        entry_reference_loader=None):
+    if type(track_execution) is not bool:
+        raise ValueError("EXECUTION_FLAG")
+    with _writer(org.conn, cycle_lock):
+        pending, recovery = _reconcile(org, track_execution)
+        result = _run_due(org, now, input_loader, track_execution, pending, entry_reference_loader)
+        if track_execution or pending:
+            result["execution_recovery"] = recovery
+        return result
+
+
+def _run_due(org, now, input_loader, track_execution, pending, entry_reference_loader=None):
     day=now.astimezone(sop.KST).date()
     rows=sop.due_inventory(day-timedelta(days=1),day,now)
-    selected=[];projection=None;loaded=False
+    from sop_execution import used_slots
+    staged = []
     for row in rows:
         if row["trigger"]!="SCHEDULED" or row["window_start"] is None:continue
         if row["schedule_state"] not in ("DUE","WINDOW_ELAPSED"):continue
+        occ={k:v for k,v in row.items() if k!="schedule_state"}
+        staged.append((org.stage_sop_reference(occ), row))
+    slots, invalid = used_slots(org.conn, {wid for wid, _ in staged})
+    selected=[];projection=None;loaded=False;input_failed=False;deferred=0
+    for wid, row in staged:
+        if wid in pending or wid in invalid:continue
         end=datetime.fromisoformat(row["window_end"])
         period=row["scope"] in PERIODS
         slot=now.astimezone(sop.KST).date().isoformat() if period and now<end else "FINAL" if period else "SESSION"
-        occ={k:v for k,v in row.items() if k!="schedule_state"}
-        wid=org.stage_sop_reference(occ)
-        existing=org.conn.execute("SELECT 1 FROM artifacts WHERE work_order_id=? AND artifact_type='SOP_REFERENCE_ATTEMPT' AND content_ref=?",(wid,"sop-attempt:"+slot)).fetchone()
-        if existing:continue
+        ref = "sop-attempt:" + slot
+        if (wid, ref) in slots:continue
         # Report is produced separately after the existing 19:55 batch.
         if row["sop"]=="EVENING" and now<sop.local(day,19,55) and now<=end:continue
-        if now<=end+timedelta(minutes=5) and not loaded:
-            projection=inputs_projection(*input_loader(now),now);loaded=True
-        result=evaluate(row,now,projection)
-        org.record_sop_attempt(wid,result)
+        # Record actual computation boundaries, not scheduled windows.
+        # Missed windows never become a fabricated execution.
+        eligible=now<=end+timedelta(minutes=5)
+        if input_failed and eligible:
+            deferred+=1;continue
+        run_id=uuid.uuid4().hex if track_execution and eligible else None
+        if run_id:
+            start = {"work_order_id": wid, "role": row["owner"], "slot": slot, "checked_at": now.isoformat()}
+            org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_STARTED",start)
+        try:
+            if eligible and not loaded:
+                try:projection=inputs_projection(*input_loader(now),now);loaded=True
+                except (ValueError,OSError,KeyError,TypeError,ArithmeticError,AttributeError,IndexError,RecursionError):
+                    # Do not consume the attempt slot; eligible duties may retry
+                    # next cycle. Missed windows still get their actual record.
+                    input_failed=True;deferred+=1
+                    if run_id:org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",start)
+                    continue
+            result=evaluate(row,now,projection)
+            if entry_reference_loader is not None and row["sop"]=="EVENING" and eligible:
+                result["facts"]["entry_reference"]=entry_reference_status(entry_reference_loader,now)
+            slots[wid, ref] = org.record_sop_attempt(wid,result,execution_id=run_id)
+        except Exception:
+            if run_id:
+                # A writer may already have committed before a caller failed.
+                if org.conn.execute("""SELECT count(*) FROM ledger_events
+                        WHERE aggregate_type='SOPExecution' AND aggregate_id=?""", (run_id,)).fetchone()[0] == 1:
+                    org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",start)
+            raise
         selected.append(result["state"])
     return {"new_attempts":len(selected),"partial_reference":selected.count("PARTIAL_REFERENCE"),
             "blocked":selected.count("BLOCKED"),"missed_window":selected.count("MISSED_WINDOW"),
+            "input_failed":input_failed,"deferred_input_failure":deferred,
+            **({"invalid_attempt_history":len(invalid)} if invalid else {}),
             "accepted":0,"order_authorized":False}

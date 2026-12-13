@@ -5,6 +5,17 @@ from zoneinfo import ZoneInfo
 KST=ZoneInfo("Asia/Seoul")
 ET=ZoneInfo("America/New_York")
 from quantrade.workbench.session_calendar import price_reference_candidates as candidates
+def allowed_us_last(target,last):
+    # Latest requested session remains the target. Accept only up to two
+    # prior scheduled US sessions as explicitly dated historical references.
+    # Never substitute the target date for the provider's actual last bar.
+    from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED,US_2027_CLOSED
+    t=date.fromisoformat(target);d=date.fromisoformat(last)
+    if not 0<=(t-d).days<=7 or d.weekday()>=5 or d in ANNUAL_US_CLOSED|US_2027_CLOSED:return False
+    if d.year not in (2026,2027) or t.year not in (2026,2027):return False
+    sessions=sum((d+timedelta(days=i)).weekday()<5 and (d+timedelta(days=i)) not in ANNUAL_US_CLOSED|US_2027_CLOSED for i in range(1,(t-d).days+1))
+    return sessions<=2
+
 def start_for(day):return (date.fromisoformat(day)-timedelta(days=364)).isoformat()
 LABELS=("KRX_KOSPI","KRX_KOSDAQ","MASSIVE_AAPL","MASSIVE_IBM","MASSIVE_SPY")
 MACRO=("DGS2","DGS10","DEXKOUS")
@@ -54,11 +65,47 @@ def validate(p,now=None):
             require(type(row["breadth_fraction"]) is float and abs(row["breadth_fraction"]-row["up"]/row["eligible"])<1e-12)
         else:
             require(state=="OBSERVED_FEATURES" and set(row)=={"state","bars","first","last","features"})
-            require(type(row["bars"]) is int and 205<=row["bars"]<=370 and row["last"]==p["sessions"]["US"] and start_for(p["sessions"]["US"])<=row["first"]<p["sessions"]["US"])
+            require(type(row["bars"]) is int and 205<=row["bars"]<=370 and allowed_us_last(p["sessions"]["US"],row["last"]) and start_for(p["sessions"]["US"])<=row["first"]<row["last"])
             f=row["features"];require(isinstance(f,dict) and set(f)==FEATURES and all(type(v) in (int,float) and math.isfinite(v) for v in f.values()))
             require(f["close"]>0 and f["return20"]>-1 and f["return60"]>-1 and f["volatility20"]>=0 and -1<f["drawdown60"]<=0 and f["sma200_slope5"]>-1)
             require(0<=f["rsi14"]<=100 and f["atr14"]>=0 and f["volume_ratio20"]>=0 and f["ma_width"]>=0 and all(f[f"sma{n}"]>0 for n in (5,10,20,60,120,200)))
     return p
+SHORT_FEATURES={"close","return20","return60","volatility20","drawdown60"}
+SHORT_BLOCKERS={"LONG_SESSION_COVERAGE","LONG_CALENDAR_UNAVAILABLE"}
+def validate_short(extension,core):
+    """Validate an optional signed short-window reference bound to v4.
+
+    Call only with a validated, current core packet. It does not attest the
+    provider, actual sessions, finality, price adjustments or independent review.
+    """
+    require(isinstance(extension,dict) and set(extension)=={"schema","captured_at","rows","finality_verified","decision_authorized","order_authorized"})
+    require(extension["schema"]=="QT-SHORT-PRICE-REFERENCE-v1" and extension["captured_at"]==core["captured_at"])
+    require(all(extension[k] is False for k in ("finality_verified","decision_authorized","order_authorized")))
+    rows=extension["rows"]
+    require(isinstance(rows,dict) and 1<=len(rows)<=3)
+    target=core["sessions"]["US"]
+    from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED,US_2027_CLOSED
+    for label,row in rows.items():
+        require(label in {"MASSIVE_AAPL","MASSIVE_IBM","MASSIVE_SPY"} and core["rows"][label]=={"state":"VALIDATION_BLOCKED"})
+        require(isinstance(row,dict) and set(row)=={"state","bars","first","last","features","long_blocker"})
+        require(row["state"]=="OBSERVED_SHORT_FEATURES" and type(row["bars"]) is int and row["bars"]==61 and row["long_blocker"] in SHORT_BLOCKERS)
+        require(allowed_us_last(target,row["last"]))
+        d=date.fromisoformat(row["last"]);count=0
+        while True:
+            require(d.year in (2026,2027))
+            if d.weekday()<5 and d not in ANNUAL_US_CLOSED|US_2027_CLOSED:count+=1
+            if count==61:break
+            d-=timedelta(days=1)
+        require(row["first"]==d.isoformat() and start_for(target)<=row["first"])
+        f=row["features"]
+        require(isinstance(f,dict) and set(f)==SHORT_FEATURES and all(type(v) in (int,float) and math.isfinite(v) for v in f.values()))
+        require(f["close"]>0 and f["return20"]>-1 and f["return60"]>-1 and f["volatility20"]>=0 and -1<f["drawdown60"]<=0)
+    return extension
+
+def pack_short(rows,core):
+    return validate_short({"schema":"QT-SHORT-PRICE-REFERENCE-v1","captured_at":core["captured_at"],"rows":rows,
+        "finality_verified":False,"decision_authorized":False,"order_authorized":False},core)
+
 def pack(rows,at,macro=None):
     sessions=candidates(at)
     return validate({"schema":"QT-OBSERVED-PRICE-v4","session":"KRX "+sessions["KRX"]+" / US "+sessions["US"],"sessions":sessions,"captured_at":at.isoformat(),
@@ -88,5 +135,32 @@ def selftest():
     p=pack({"KRX_KOSPI":breadth(q),"KRX_KOSDAQ":breadth(None),
         **{"MASSIVE_"+k:dict(state="OBSERVED_FEATURES",bars=251,first="2025-12-05",last="2026-12-04",features=f.copy()) for k in ("AAPL","IBM","SPY")}},at)
     assert validate(p,at)==p
+    q=copy.deepcopy(p);q["rows"]["MASSIVE_AAPL"]["last"]="2026-12-03"
+    assert validate(q,at)==q
+    for last in ("2026-12-05","2026-12-01","2026-11-27"):
+        q=copy.deepcopy(p);q["rows"]["MASSIVE_AAPL"]["last"]=last
+        try:validate(q,at)
+        except ValueError:continue
+        raise AssertionError("unsupported session accepted")
+    # Derive the start independently from the existing calendar.
+    from quantrade.workbench.session_calendar import ANNUAL_US_CLOSED
+    days=[date(2026,12,4)-timedelta(days=i) for i in range(100)]
+    first=[d for d in days if d.weekday()<5 and d not in ANNUAL_US_CLOSED][60].isoformat()
+    blocked=pack({k:{"state":"VALIDATION_BLOCKED"} for k in LABELS},at)
+    sf={k:f[k] for k in SHORT_FEATURES}
+    sr={"state":"OBSERVED_SHORT_FEATURES","bars":61,"first":first,"last":"2026-12-04","features":sf,"long_blocker":"LONG_SESSION_COVERAGE"}
+    ext=pack_short({"MASSIVE_SPY":sr},blocked)
+    assert validate_short(ext,blocked)==ext
+    for change in ({"captured_at":"2000-01-01T00:00:00+00:00"},{"order_authorized":True}):
+        try:validate_short({**ext,**change},blocked)
+        except ValueError:pass
+        else:raise AssertionError("bad short extension accepted")
+    for change in ({"first":"2026-01-01"},{"features":{**sf,"sma200":1}},{"bars":60},{"last":"2026-12-05"}):
+        try:pack_short({"MASSIVE_SPY":{**sr,**change}},blocked)
+        except ValueError:pass
+        else:raise AssertionError("bad short row accepted")
+    try:pack_short({"MASSIVE_SPY":sr},p)
+    except ValueError:pass
+    else:raise AssertionError("short overrides full row")
     print("QT_PRICE_PACKET_OFFLINE_PASS",flush=True)
 if __name__=="__main__":selftest()

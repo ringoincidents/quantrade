@@ -311,6 +311,18 @@ def approval_context(con, doc, report):
     return report
 
 def save_run(directory, doc, report, started):
+    return _stage_run(directory, doc, report, started, preflight=False)
+
+def preflight_intake(directory, doc, report, started):
+    """Check the same history before a callback as at publication.
+
+    Release the lock before the read. Reject conflicts durably, but never
+    publish a provisional report or hold a transaction over external I/O.
+    """
+    require(not doc["quotes"], "MIXED_QUOTES")
+    return _stage_run(directory, doc, report, started, preflight=True)
+
+def _stage_run(directory, doc, report, started, *, preflight):
     p = private_dir(directory)
     db = p/"runs.sqlite3"
     require(not db.is_symlink(), "UNSAFE_STORE")
@@ -325,6 +337,11 @@ def save_run(directory, doc, report, started):
         con.execute("BEGIN IMMEDIATE")
         try:
             persist_validated(con, doc, report, started)
+            if preflight:
+                qualification = approval_context(con, doc, json.loads(canonical(report)))
+                con.rollback()
+                return {r["instrument"]:r["approval_evidence"]["qualification"]
+                        for r in qualification["rows"]}
         except ValueError as error:
             con.rollback()
             # Record rejected raw input separately; never promote its revisions.
