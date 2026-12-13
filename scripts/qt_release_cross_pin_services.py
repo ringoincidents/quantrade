@@ -93,7 +93,7 @@ def office(port):
     assert wrong["state"] == "INVALID_RESPONSE_AUTH"
 
 
-def chart(old):
+def chart(old, *, exercise_client=None):
     import sop_status_backend as backend
     import chart_lab_frontend as frontend
     import sop_status_transport as transport
@@ -133,6 +133,8 @@ def chart(old):
                     assert exc.code == 404
                 else:
                     raise AssertionError("V2_FLAG_OFF")
+                if exercise_client is not None:
+                    exercise_client(self)
             return data
 
     fixture = sys.modules["test_chart_lab_remote"]
