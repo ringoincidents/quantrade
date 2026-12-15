@@ -1,0 +1,192 @@
+{
+  "policy": {
+    "id": "QT-IPS",
+    "version": "0.2",
+    "decision_id": "QT-DEC-20261129-01",
+    "decision_date_kst": "2026-11-29",
+    "status": "FOUNDER_APPROVED_IMPLEMENTATION_PENDING",
+    "runtime_activation_authorized": false,
+    "effective_runtime_at": null,
+    "reference_only": true,
+    "base_currency": "KRW",
+    "human_record": "QT_IPS_V0_2.md"
+  },
+  "allocation_bps": {
+    "cash": 2000,
+    "growth_value_direct_equity": 4000,
+    "dividend_direct_equity": 1000,
+    "diversified_etf": 3000
+  },
+  "cash_currency_indicative_bps": {
+    "KRW": 6000,
+    "USD": 4000
+  },
+  "position": {
+    "core": {
+      "case_loss_budget_bps": 80,
+      "stress_floor_bps": 1500,
+      "category_cap_bps": 800,
+      "conditional": true
+    },
+    "normal": {
+      "case_loss_budget_bps": 50,
+      "stress_floor_bps": 2000,
+      "category_cap_bps": 500
+    },
+    "speculative": {
+      "case_loss_budget_bps": 25,
+      "stress_floor_bps": 3000,
+      "category_cap_bps": 200
+    },
+    "include_existing_and_pending": true,
+    "minimum_of_constraints": true
+  },
+  "exposure_bps": {
+    "issuer": 1000,
+    "sector": 2500,
+    "theme": 2000,
+    "speculative_total": 500,
+    "broad_diversified_etf": 3000,
+    "leveraged_inverse": 0
+  },
+  "etf": {
+    "exclusive_allocation_bucket": true,
+    "purpose_tags": true,
+    "lookthrough_required_for_material_risk": true,
+    "unknown_status": "EXPOSURE_UNVERIFIED"
+  },
+  "entry_tranches": [
+    {
+      "min_krw": 0,
+      "max_exclusive_krw": 100000,
+      "percent": [
+        100
+      ]
+    },
+    {
+      "min_krw": 100000,
+      "max_exclusive_krw": 300000,
+      "percent": [
+        50,
+        50
+      ]
+    },
+    {
+      "min_krw": 300000,
+      "max_exclusive_krw": null,
+      "percent": [
+        40,
+        30,
+        30
+      ]
+    }
+  ],
+  "exit_candidate_percent": [
+    30,
+    30,
+    40
+  ],
+  "drawdown_bps": {
+    "watch": 500,
+    "caution": 800,
+    "defensive": 1200,
+    "special_review": 1500,
+    "emergency": 1800,
+    "auto_liquidation": false,
+    "auto_recovery": false
+  },
+  "research": {
+    "buy_weights": {
+      "valuation": 25,
+      "quality": 20,
+      "growth": 15,
+      "technical": 15,
+      "macro_industry": 15,
+      "evidence": 10
+    },
+    "buy_thresholds": [
+      50,
+      65,
+      75,
+      85
+    ],
+    "margin_candidate_bps": {
+      "stable": 2000,
+      "ordinary": 2500,
+      "cyclical": 3000,
+      "uncertain": 4000
+    },
+    "financial_health_candidate_floor": 10,
+    "financial_health_floor_enabled": false,
+    "sell_weights": {
+      "thesis": 30,
+      "valuation": 25,
+      "risk": 20,
+      "macro_industry": 15,
+      "alternative": 10
+    },
+    "sell_review_thresholds": [
+      60,
+      80
+    ],
+    "missing_required_data_blocks": true,
+    "score_is_research_only": true
+  },
+  "execution": {
+    "default_order_type": "LIMIT",
+    "live_order_enabled": false,
+    "auto_cancel_enabled": false,
+    "normal_plan_sessions": 1,
+    "max_plan_sessions": 5,
+    "extended_hours_default": "HOLD",
+    "auto_rollover": false,
+    "require_risk_clearance": true,
+    "require_founder_approval": true,
+    "require_version_binding": true,
+    "broker_confirmation_required": true
+  },
+  "ai_budget": {
+    "enabled": false,
+    "authorized_monthly_usd_cents": 0,
+    "candidate_monthly_usd_cents": 500,
+    "ordinary_candidate_usd_cents": 450,
+    "reserve_candidate_usd_cents": 50,
+    "candidate_department_usd_cents": {
+      "fundamental": 150,
+      "counter_risk": 150,
+      "macro_technical": 100,
+      "committee": 50,
+      "reserve": 50
+    },
+    "ordinary_daily_allocation": "ordinary monthly / actual days; same-month unused accrual",
+    "routine_daily_calls": 5,
+    "case_initial_calls": 1,
+    "case_additional_reviews": 2,
+    "event_cooldown_hours": 6,
+    "new_candidate_score_min": 70,
+    "material_holding_risk_exception": true,
+    "unknown_usage_blocks": true
+  },
+  "governance": {
+    "risk_veto_override": false,
+    "independent_reviews_before_adoption": {
+      "D2": 1,
+      "D3": 2
+    },
+    "D3_founder_approval_required": true,
+    "fail_closed_on_missing_material_data": true
+  },
+  "pending_acceptance": [
+    "client risk capacity",
+    "allocation tolerance bands",
+    "aggregate risk model",
+    "look-through coverage",
+    "score/sector calibration",
+    "drawdown release criteria",
+    "broker capability",
+    "budget timezone/per-call ceiling/emergency reserve release",
+    "SOP execution windows",
+    "independent review",
+    "F08 existing acceptance gates"
+  ]
+}

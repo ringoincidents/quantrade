@@ -1,0 +1,35 @@
+[Unit]
+Description=QuanTrade isolated verification office (no automatic start)
+After=network.target
+[Service]
+Type=simple
+User=qt-verify-office
+Group=qt-verify-office
+WorkingDirectory=/opt/quantrade-verify/current/verification/private-office
+EnvironmentFile=/etc/quantrade-verify/office.env
+Environment=QT_OFFICE_BIND=127.0.0.1
+Environment=PORT=18080
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/quantrade-verify/current:/opt/quantrade-verify/current/research/market_data_vault:/opt/quantrade-verify/current/research/qt_mri
+ExecStartPre=/usr/bin/python3 -I -B -c "import sys; sys.exit(0 if sys.version_info[:3] == (3,14,4) else 1)"
+ExecStart=/usr/bin/python3 -B /opt/quantrade-verify/current/verification/private-office/ui_authenticated.py
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=-/srv/qt-verify-private
+ReadOnlyPaths=-/srv/qt-verify-public
+MemoryMax=96M
+CPUQuota=20%
+TasksMax=16
+RuntimeMaxSec=300
+Restart=no
+TimeoutStopSec=15
+# No [Install] section: manually staged for bounded acceptance only.
