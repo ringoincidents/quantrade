@@ -29,7 +29,8 @@ def private_path(path):
     return p
 def private_dir(p):
     p=private_path(p)
-    require(p.is_dir() and stat.S_IMODE(p.stat().st_mode)&0o077==0,"PRIVATE_DIRECTORY_REQUIRED")
+    from permissions_qt import private_permissions
+    require(p.is_dir() and private_permissions(p),"PRIVATE_DIRECTORY_REQUIRED")
     return p
 def read(p,limit):
     require(p.is_file() and not p.is_symlink(),"FILE_UNAVAILABLE")
@@ -42,6 +43,9 @@ def write_new(p,b):
     with os.fdopen(fd,"wb") as f:
         f.write(b);f.flush();os.fsync(f.fileno())
 def sync_dir(p):
+    if os.name == "nt":
+        # Files are flushed individually. Windows lacks POSIX directory fsync.
+        return
     fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY)
     try:os.fsync(fd)
     finally:os.close(fd)
@@ -112,7 +116,7 @@ def pack(index_path,raw_dir,destination,*,rights_confirmed=False):
         counts=validate_index(db,blobs)
     finally:db.close()
     data=read(index,MAX_DB)
-    with index.open("rb") as f:os.fsync(f.fileno())
+    with index.open("r+b") as f:os.fsync(f.fileno())
     manifest={"schema":SCHEMA,"index_sha256":sha(data),"index_bytes":len(data),
               "raw_sha256":sorted({x[1] for x in batches}),"counts":counts,
               "rights_attested":True,"independent_rights_verified":False}
