@@ -72,7 +72,8 @@ def request_one(market,day,*,approval_ref,rights_ref,storage_ref,method,private_
     p=p.resolve()
     check(not any((q/".git").exists() for q in (p,*p.parents)),"REPOSITORY_PATH_FORBIDDEN")
     st=p.stat()
-    check(st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)&0o077==0,"PRIVATE_DIRECTORY_PERMISSIONS")
+    from permissions_qt import private_permissions
+    check(private_permissions(p),"PRIVATE_DIRECTORY_PERMISSIONS")
     params={"basDd":day_key(day)}
     url=ROOT+SERVICES[market]
     if method=="GET":url+="?"+urlencode(params)
