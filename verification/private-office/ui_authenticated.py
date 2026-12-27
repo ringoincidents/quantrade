@@ -209,7 +209,7 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
     if space=="office" and not stage_pull:
         h=h.replace('</main>',anatomy()+'</main>',1)
         rows="".join('<div class="row"><span>'+r+'</span><strong id="qt-role-'+r+'">미확인</strong></div>' for r in sop_status.ROLES)
-        h=h.replace("</main>",'<details class="block"><summary>기관별 원장 코드</summary><p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows+'</details></main>',1)
+        h=h.replace("</main>",'<details class="block"><summary>실제 기관 연구 원장</summary><p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows+'</details></main>',1)
     if stage_pull and space=="field":
         h=h.replace("<h2>경제 일정</h2>","<h2>경제 일정 (기존 참고 스냅샷)</h2><p class=\"notice\">실제 갱신 상태는 아래 공개 업무 원장 참조</p>")
     if duty_view is not None and space=="lab":
