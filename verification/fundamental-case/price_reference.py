@@ -89,7 +89,10 @@ def collect(at):
             status,data=request_json("https://data-dbg.krx.co.kr/svc/apis/sto/"+endpoint+"?basDd="+kr_day.replace("-",""),"AUTH_KEY",kr)
             if data is None:out[label]={"state":status};continue
             out[label]={"state":"OBSERVED_BREADTH",**krx_report(data,symbol,day=kr_day)}
-        except Exception:out[label]={"state":"VALIDATION_BLOCKED"}
+        except Exception as exc:
+            code=str(exc) if isinstance(exc,ValueError) and str(exc) in {"EMPTY","WRONG_SESSION","DUPLICATE","COVERAGE"} else type(exc).__name__
+            print("QT_KRX_VALIDATION",label,kr_day,code,flush=True)
+            out[label]={"state":"VALIDATION_BLOCKED"}
     for symbol in ("AAPL","IBM","SPY"):
         label="MASSIVE_"+symbol
         try:
