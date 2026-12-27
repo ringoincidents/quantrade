@@ -109,6 +109,19 @@ def collect(at):
             status,data=request_json("https://api.massive.com/v2/aggs/ticker/"+symbol+"/range/1/day/"+start+"/"+us_day+"?adjusted=true&sort=asc&limit=500","Authorization","Bearer "+us if us else "")
             if data is None:out[label]={"state":status};continue
             out[label]={"state":"OBSERVED_FEATURES",**us_report(data,symbol,day=us_day,start=start,allow_lag=True)}
+            if symbol=="AAPL" and out[label]["last"]!=us_day:
+                try:
+                    auth="Bearer "+us if us else ""
+                    st,one=request_json("https://api.massive.com/v2/aggs/ticker/AAPL/range/1/day/"+us_day+"/"+us_day+"?adjusted=true&sort=asc&limit=1","Authorization",auth)
+                    bars=(one or {}).get("results",[])
+                    print("QT_AAPL_SINGLE_DAY",us_day,st,"bars",len(bars),flush=True)
+                    if bars and len(bars)==1 and one.get("ticker")==symbol and one.get("adjusted") is True and one.get("status") in ("OK","DELAYED") and not one.get("next_url"):
+                        merged=dict(data,results=data["results"]+bars)
+                        candidate=us_report(merged,symbol,day=us_day,start=start,allow_lag=False)
+                        out[label]={"state":"OBSERVED_FEATURES",**candidate}
+                    st,tick=request_json("https://api.massive.com/v2/last/trade/AAPL","Authorization",auth)
+                    print("QT_AAPL_LAST_TRADE_ACCESS",st,"row",isinstance((tick or {}).get("results"),dict),flush=True)
+                except Exception as exc:print("QT_AAPL_SINGLE_DAY_BLOCKED",type(exc).__name__,flush=True)
             print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY","target",us_day,"observed",out[label]["last"],flush=True)
         except Exception as exc:
             allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER"}
