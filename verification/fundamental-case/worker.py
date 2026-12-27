@@ -11,18 +11,32 @@ class Work:
         self.lifecycle=Lifecycle()
         self.price_lock=threading.Lock()
         self.price_day=None
+        self.attempts=0
+        self.retry_at=0
+        self.busy=False
         self.price_reference=None
         self.price_ready=threading.Event()
     def refresh_price(self,now=None):
-        from price_reference import allowed,collect
+        from price_reference import collect
         from price_packet import pack,KST,candidates
         at=now or datetime.now(timezone.utc)
-        if not allowed(at):return False
+        if os.getenv("QT_PRICE_DAILY_REFERENCE")!="1":return False
+        try:sessions=candidates(at)
+        except ValueError:return False
         day=at.astimezone(KST).date()
         with self.price_lock:
-            if self.price_day==day:return False
-            self.price_day=day
-            self.price_reference=None
+            if self.busy:return False
+            slot=(day,sessions["KRX"],sessions["US"])
+            if self.price_day!=slot:
+                self.price_day=slot
+                self.attempts=0
+                self.retry_at=0
+            if self.attempts>=3 or at.timestamp()<self.retry_at:return False
+            # Cold starts can restore previous scheduled closes before 18:00 KST.
+            # Space requests and preserve the last successful snapshot on failures.
+            self.attempts+=1
+            self.retry_at=at.timestamp()+(900 if self.attempts==1 else 10800)
+            self.busy=True
             self.price_ready.clear()
         def task():
             try:
@@ -33,11 +47,22 @@ class Work:
                 if candidates(completed)!=candidates(at):raise ValueError("SESSION_ROLLOVER")
                 packet=pack(rows,completed,macro)
                 with self.price_lock:
-                    if self.price_day==day:self.price_reference=packet
+                    def quality(p):
+                        if not p or p["sessions"]!=sessions or (completed-datetime.fromisoformat(p["captured_at"])).total_seconds()>86400:return -1
+                        k=p["rows"]["KRX_KOSPI"]
+                        a=p["rows"]["MASSIVE_AAPL"]
+                        return 2*bool(k.get("target_quote"))+2*(a.get("last")==sessions["US"])+int(a.get("state")=="OBSERVED_FEATURES")
+                    score=quality(packet)
+                    if score>=quality(self.price_reference):self.price_reference=packet
+                    if score==5:self.attempts=3
+                    print("QT_REFERENCE_COVERAGE",score,flush=True)
                 print("QT_PRICE_DAILY_PACKET_READY",day.isoformat(),flush=True)
             except Exception:
                 print("QT_PRICE_DAILY_BLOCKED",flush=True)
-            finally:self.price_ready.set()
+            finally:
+                with self.price_lock:
+                    self.busy=False
+                    self.price_ready.set()
         threading.Thread(target=task,daemon=True).start()
         return True
     def run(self):
