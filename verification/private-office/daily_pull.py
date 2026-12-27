@@ -5,6 +5,7 @@ from datetime import datetime,timezone
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler,HTTPSHandler
 import ssl
 PATH="/internal/v1/daily-reference"
+PATH_V2="/internal/v2/daily-reference"
 URL="https://private-office-auth-verification.up.railway.app"+PATH
 MAX=32768
 SKEW=60
@@ -16,16 +17,20 @@ def key_bytes(s):
     if not isinstance(s,str) or not HEX.fullmatch(s):raise ValueError("KEY")
     return bytes.fromhex(s)
 def mac(k,b):return hmac.new(k,b,hashlib.sha256).hexdigest()
-def request_message(stamp,nonce):return ("qt-daily-pull-v1\nGET\n"+PATH+"\n"+stamp+"\n"+nonce).encode()
-def reply_message(stamp,nonce,body):return ("qt-daily-pull-response-v1\n"+stamp+"\n"+nonce+"\n"+digest(body)).encode()
+def request_message(stamp,nonce,*,version=1):
+    if version not in (1,2):raise ValueError("VERSION")
+    return ("qt-daily-pull-v"+str(version)+"\nGET\n"+(PATH if version==1 else PATH_V2)+"\n"+stamp+"\n"+nonce).encode()
+def reply_message(stamp,nonce,body,*,version=1):
+    if version not in (1,2):raise ValueError("VERSION")
+    return ("qt-daily-pull-response-v"+str(version)+"\n"+stamp+"\n"+nonce+"\n"+digest(body)).encode()
 class Verifier:
     def __init__(self,key,clock=time.time):
         self.key=key_bytes(key);self.clock=clock;self.used={};self.lock=threading.Lock()
-    def check(self,stamp,nonce,sig):
+    def check(self,stamp,nonce,sig,*,version=1):
         if not re.fullmatch(r"[0-9]{1,12}",stamp or "") or not NONCE.fullmatch(nonce or "") or not HEX.fullmatch(sig or ""):return "HEADER_FORMAT"
         now=int(self.clock())
         if abs(now-int(stamp))>SKEW:return "CLOCK_WINDOW"
-        if not hmac.compare_digest(mac(self.key,request_message(stamp,nonce)),sig):return "SIGNATURE_MISMATCH"
+        if not hmac.compare_digest(mac(self.key,request_message(stamp,nonce,version=version)),sig):return "SIGNATURE_MISMATCH"
         with self.lock:
             self.used={k:v for k,v in self.used.items() if v>=now}
             if nonce in self.used:return "REPLAY"
