@@ -80,57 +80,45 @@ def queue_view(now):
         role=row["owner"]
         name=labels.get(row["sop"],labels.get(row["scope"],row["sop"]))
         window=" → ".join(datetime.fromisoformat(x).astimezone(s.KST).strftime("%m/%d %H:%M") for x in (row["window_start"],row["window_end"]) if x)
-        by_role.setdefault(role,[]).append('<p style="border-top:1px solid #dce4e9;padding-top:7px"><b>'+tags[row["schedule_state"]]+' · '+escape(name)+'</b><br>'+escape(window or "시각 미정")+' · 인계 '+escape(row["receiver"])+'</p>')
+        by_role.setdefault(role,[]).append('<p style="border-top:1px solid #ddd;padding-top:7px"><b>'+tags[row["schedule_state"]]+' · '+escape(name)+'</b><br>'+escape(window or "시각 미정")+' · 인계 '+escape(row["receiver"])+'</p>')
     return " · ".join(v+" "+str(counts[k]) for k,v in tags.items()),by_role
 
 
 def anatomy():
     from html import escape
-    h="""<section class="block" id="qt-anatomy" style="overflow-wrap:anywhere;text-align:left">
+    h="""<section class="block" id="qt-anatomy">
 <style>
-#qt-anatomy{--ink:#172e39;--quiet:#475e69;color:var(--ink);background:#f6f8f9;border:1px solid #d6e1e5;padding:16px;border-radius:18px;margin:14px 0}
-#qt-anatomy *{box-sizing:border-box}
-#qt-anatomy h2{font-size:21px;margin:4px 0 8px;color:var(--ink)}
-#qt-anatomy p{font-size:13px;line-height:1.6;margin:6px 0;color:var(--quiet)}
-#qt-anatomy .anTop{background:#113441;border-radius:12px;padding:14px;color:white}
-#qt-anatomy .anTop p{color:#d4e4ea}
-#qt-anatomy .anTop b{display:block;color:white;font-size:16px}
-#qt-anatomy .rail{height:7px;display:flex;background:#71858e;border-radius:6px;overflow:hidden;margin:12px 0}
-#qt-anatomy .rail i{background:#56dbb0;width:0}
-#qt-anatomy .rail i+i{background:#ffb465}
-#qt-anatomy .anGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px;align-items:start}
-#qt-anatomy details{background:white;border:1px solid #dae2e6;border-radius:11px;margin:0;padding:11px;min-width:0}
-#qt-anatomy summary{cursor:pointer;display:block;color:var(--ink);padding:0;font-size:15px;font-weight:700}
-#qt-anatomy summary::after{content:'＋';float:right}
-#qt-anatomy details[open]>summary::after{content:'−'}
-#qt-anatomy em{font:600 11px monospace;color:#356789;margin-right:7px}
-#qt-anatomy small{display:inline-block;background:#edf1f3;color:#465866;font-size:11px;border-radius:5px;padding:3px 6px;margin:5px 0;font-weight:600}
-#qt-anatomy [data-state=PARTIAL_REFERENCE]{background:#d7f5e9;color:#126144}
-#qt-anatomy [data-state=BLOCKED]{background:#ffeed9;color:#8d4400}
-#qt-anatomy h3{margin:16px 0 7px;font-size:14px;letter-spacing:.02em;color:#2a5368}
-#qt-anatomy code{font:12px/1.6 monospace;color:#254865;white-space:normal}
-#qt-anatomy .filters{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0}
-#qt-anatomy button{font-size:12px;border-radius:20px;background:#fff;color:#244a60;border:1px solid #bed0db;padding:7px 12px;width:auto;min-height:32px;cursor:pointer}
-#qt-anatomy button[aria-pressed=true]{background:#164659;color:white}
+#qt-anatomy{overflow-wrap:anywhere}
 #qt-anatomy [hidden]{display:none!important}
+#qt-anatomy .an-nav{display:flex;flex-wrap:wrap;gap:0 18px;border-bottom:1px solid #bbb}
+#qt-anatomy button{padding:9px 0;background:none;border:0;border-bottom:2px solid transparent;color:#666;font:inherit;min-height:42px;border-radius:0}
+#qt-anatomy button[aria-pressed=true]{border-color:currentColor;color:inherit;font-weight:600}
+#qt-anatomy summary{cursor:pointer;list-style:none}
+#qt-anatomy summary::-webkit-details-marker{display:none}
+#qt-anatomy summary strong:after{content:"　＋";font-weight:400}
+#qt-anatomy details[open]>summary strong:after{content:"　−"}
+#qt-anatomy .an-info{padding:8px 0 14px;border-bottom:1px solid #bbb}
+#qt-anatomy .an-info p{margin:5px 0}
+#qt-anatomy .an-info b{font-weight:500}
+#qt-anatomy .anGroup h3{font:inherit;font-weight:600;margin:22px 0 2px}
+#qt-anatomy summary strong{font-size:12px;flex-shrink:0}
+#qt-anatomy .an-info code{font-size:12px;white-space:normal}
 </style>
 <h2>기관 해부도</h2>
-<div class="anTop"><b id="an-count">15개 기관 · 기록 확인 중</b>
-<div class="rail"><i id="an-ok"></i><i id="an-hold"></i></div>
-<p id="an-time">최근 분석과 현재 실행을 구분합니다.</p>
-<p id="an-portfolio">계좌 요약 대기 · 잔고 금액은 서버에 보관</p></div>
-<p id="an-quote">시세 연결 확인 중</p>
-<p>기관을 펼쳐 입력·산출물, 실행 코드와 남은 조건을 확인하세요. pc_ 모듈은 4060 PC에 설치된 기능입니다.</p>
-<div class="filters"><button type="button" data-filter="ALL" aria-pressed="true">전체</button><button type="button" data-filter="PARTIAL_REFERENCE">참고 분석</button><button type="button" data-filter="BLOCKED">차단</button><button type="button" data-filter="UNAVAILABLE">미확인</button></div>"""
+<p id="an-count">15개 기관 · 원장 확인 중</p>
+<small id="an-time">보고서 시각 확인 중</small>
+<small id="an-portfolio">계좌 요약 확인 중</small>
+<small id="an-quote">시세 연결 확인 중</small>
+<div class="an-nav"><button type="button" data-filter="ALL" aria-pressed="true">전체</button><button type="button" data-filter="PARTIAL_REFERENCE">참고 분석</button><button type="button" data-filter="BLOCKED">차단</button><button type="button" data-filter="UNAVAILABLE">미확인</button></div>"""
     now=datetime.now(timezone.utc)
     from zoneinfo import ZoneInfo
     summary,queue=queue_view(now)
-    h+='<p><b>어제와 오늘의 일정</b> · '+now.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m/%d %H:%M KST")+'<br>'+summary+'<br>열람 시 계산한 예정표입니다. 실행 기록은 위에서 별도로 확인합니다.</p>'
+    h+='<p class="muted">어제와 오늘 · '+now.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m/%d %H:%M KST")+'<br>'+summary+'<br>계획은 열람 시각 기준입니다. pc_ 코드는 PC에서만 실행됩니다.</p>'
     for start,end,group in [(0,2,"01　총괄 · 고객"),(2,8,"02　수집 → 분석 → 반증"),(8,12,"03　배분 → 위험 → 심의 → 결정"),(12,15,"04　집행 → 성과 → 감사")]:
         h+='<div class="anGroup"><h3>'+group+'</h3><div class="anGrid">'
         for code,name,task,flow,tool,skill,gate in ORG_MAP[start:end]:
             work="".join(queue.get(code,["<p>해당 기간에 배정된 정기 일정 없음</p>"]))
-            h+=f'<details data-role="{code}" data-level="UNAVAILABLE"><summary><em>{code}</em>{name}<br><small id="an-{code}">미확인</small></summary><p>{task}</p><p>{flow}</p><code>{escape(tool)}</code><p><b>기술</b>　{skill}</p><p><b>확인 조건</b>　{gate}</p><p id="trace-{code}">실행 중인 작업을 확인할 기록 없음</p>{work}</details>'
+            h+=f'<details data-role="{code}" data-level="UNAVAILABLE"><summary class="row"><span>{name}　<span class="muted">{code}</span><small>{task}</small></span><strong id="an-{code}">미확인</strong></summary><div class="an-info"><p>{flow}</p><p><b>분석 방법</b>　{skill}</p><p><b>확인 조건</b>　{gate}</p><code>{escape(tool)}</code><small id="trace-{code}">실행 기록 확인 중</small>{work}</div></details>'
         h+='</div></div>'
     return h+"""<p id="an-empty" hidden>이 상태의 기관이 없습니다.</p>
 <details style="margin-top:12px"><summary>상시 서버 점검 기록 · 2026.12.28 KST</summary>
@@ -219,9 +207,9 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
     if space=="office" and not stage_pull:
-        h=h.replace('<h1 class="title">',anatomy()+'<h1 class="title">',1)
+        h=h.replace('</main>',anatomy()+'</main>',1)
         rows="".join('<div class="row"><span>'+r+'</span><strong id="qt-role-'+r+'">미확인</strong></div>' for r in sop_status.ROLES)
-        h=h.replace("</main>",ui.section("실제 기관 연구 원장",'<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows)+"</main>",1)
+        h=h.replace("</main>",'<details class="block"><summary>기관별 원장 코드</summary><p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows+'</details></main>',1)
     if stage_pull and space=="field":
         h=h.replace("<h2>경제 일정</h2>","<h2>경제 일정 (기존 참고 스냅샷)</h2><p class=\"notice\">실제 갱신 상태는 아래 공개 업무 원장 참조</p>")
     if duty_view is not None and space=="lab":
@@ -287,8 +275,8 @@ function showRoles(p){
   a.querySelector('#trace-'+code).textContent=(report?'보고서 '+date+' KST':'보고서 미수신')+' · 현재 작업 ID 미전송';
  }
  a.querySelector('#an-count').textContent='참고 분석 '+ok+'　차단 '+hold+'　미확인 '+(cards.length-ok-hold);
- a.querySelector('#an-ok').style.width=100*ok/cards.length+'%';
- a.querySelector('#an-hold').style.width=100*hold/cards.length+'%';
+
+
  a.querySelector('#an-time').textContent=report?date+' KST · 누적 '+p.attempt_count+'회 · 자료 '+p.reference_cells+'/'+p.required_cells+(old?' · 24시간 경과':''):'최근 서명 보고서 미확인 · 정지 여부 불명';
  a.querySelector('#an-portfolio').textContent=(report?'계좌 기반 분석 '+p.issuer_count+'개사':'계좌 요약 미수신')+' · 보유 금액 미전송';
  filterRoles(a.querySelector('[aria-pressed=true]')?.dataset.filter||'ALL');
