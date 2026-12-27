@@ -5,7 +5,7 @@ import socket
 import threading
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from link_transport import Verifier,PATH,PORT,FIXTURE,mac,response_message
+from link_transport import QUOTES,Verifier,PATH,PORT,FIXTURE,mac,response_message
 
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
@@ -30,15 +30,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/health":
             self.reply(200,b'{"alive":true}')
             return
-        if self.path!=PATH:
+        if self.path not in (PATH,QUOTES):
             self.reply(404)
             return
         stamp,nonce,sig=[self.single(n) for n in ("X-QT-Time","X-QT-Nonce","X-QT-Signature")]
-        result=self.server.verifier.verify(stamp,nonce,sig)
+        result=self.server.verifier.verify(stamp,nonce,sig,self.path)
         if result!="PASS":
             self.reply(503 if result in ("LINK_KEY_NOT_CONFIGURED","BUSY") else 403)
             return
-        body=json.dumps(FIXTURE,sort_keys=True,separators=(",",":")).encode()
+        body=json.dumps(quote_snapshot() if self.path==QUOTES else FIXTURE,sort_keys=True,separators=(",",":")).encode()
         self.reply(200,body,mac(self.server.verifier.key,response_message(stamp,nonce,body)))
     def do_POST(self):
         self.reply(405)
@@ -115,6 +115,62 @@ def broker_read_probe(env,now=None,reader_factory=None,transport_factory=None):
             try:transport.close()
             except Exception:pass
 
+import time
+quote_lock=threading.Lock()
+snapshot={"status":"PENDING"}
+next_poll=0
+reader=None
+
+
+def clean_price(row):
+    from decimal import Decimal
+    code=row["symbol"]
+    if code not in ("005930","AAPL") or row["currency"]!=("KRW" if code=="005930" else "USD"):raise ValueError()
+    at=datetime.fromisoformat(row["timestamp"])
+    age=(datetime.now(timezone.utc)-at).total_seconds()
+    v=Decimal(str(row["lastPrice"]))
+    if not -1<=age<=604800 or not v.is_finite() or not 0<v<=10**10 or v.as_tuple().exponent < -8:raise ValueError()
+    return dict(symbol=code,currency=row["currency"],timestamp=at.isoformat(),price=str(v))
+
+
+def collect_quotes():
+    global reader,next_poll,snapshot
+    from broker_reader import TLSProxyTransport,BrokerReader,EXPECTED_IP,HTTPStatus
+    result={"status":"UNAVAILABLE"}
+    try:
+        if reader is None:
+            proxy=verified_tls_proxy_candidate(os.environ["PROXY_URL"])
+            reader=BrokerReader(TLSProxyTransport(proxy),os.environ["TOSS_CLIENT_ID"],os.environ["TOSS_CLIENT_SECRET"])
+        reader.deadline=time.monotonic()+32
+        if not reader.token or reader.clock()>=reader.expiry:
+            if reader._request("GET","EGRESS")!=EXPECTED_IP:raise ValueError("EGRESS_MISMATCH")
+        reader._ensure_token()
+        rows=[]
+        for symbol in ("005930","AAPL"):
+            data=reader._request("GET","/api/v1/prices",headers={"Authorization":"Bearer "+reader.token},fields={"symbols":symbol})
+            values=data["result"]
+            if len(values)==1 and values[0]["symbol"]==symbol:rows.append(clean_price(values[0]))
+        result={"status":"OBSERVED" if rows else "EMPTY","rows":rows}
+    except Exception as e:
+        if isinstance(e,HTTPStatus):result["status"]="HTTP_"+str(e.status)
+        elif str(e) in ("PROXY_TLS_HANDSHAKE_FAILED","PROXY_TLS_CERTIFICATE_UNVERIFIED","PROXY_TLS_UNREACHABLE","EGRESS_MISMATCH","TOKEN_SCHEMA_INVALID","TRANSPORT_OR_PARSE_ERROR","PROXY_CONFIGURATION_INVALID"):
+            result["status"]=str(e)
+    finally:
+        with quote_lock:
+            snapshot=result
+            next_poll=time.monotonic()+(10 if result.get("rows") else 600)
+        print("QT_MARKET_ONLY",result["status"],flush=True)
+
+
+def quote_snapshot():
+    global next_poll
+    with quote_lock:
+        if time.monotonic()>=next_poll:
+            next_poll=float("inf")
+            threading.Thread(target=collect_quotes,daemon=True).start()
+        return snapshot
+
+
 if __name__=="__main__":
     key=os.environ.get("OFFICE_BROKER_LINK_KEY","")
     server=PrivateGateway(("::",PORT),key)
@@ -123,4 +179,5 @@ if __name__=="__main__":
         def probe():
             print("QT_BROKER_READ_PROBE",broker_read_probe(os.environ),"order_authorized=false",flush=True)
         threading.Thread(target=probe,daemon=True).start()
+    if server.verifier.key:quote_snapshot()
     server.serve_forever()
