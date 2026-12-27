@@ -62,9 +62,52 @@ def render_duty(v,space):
         out+='<p class="notice">Holdings 실제 인수 및 독립 감사와 별도입니다.</p>'
     return out
 
+def quoted_pair():
+    from link_transport import market_prices
+    from decimal import Decimal
+    r=legacy.research_report()
+    p=r.get("price_reference") or {}
+    rows=p.get("rows",{})
+    kr=rows.get("KRX_KOSPI",{})
+    us=rows.get("MASSIVE_AAPL",{})
+    daily={}
+    if kr.get("state")=="PRIOR_KRX_CLOSE":
+        daily["005930"]=(kr["day"],kr["close"])
+    elif kr.get("target_quote"):
+        daily["005930"]=(p["sessions"]["KRX"],kr["target_quote"]["close"])
+    if us.get("state")=="OBSERVED_FEATURES":
+        daily["AAPL"]=(us["last"],us["features"]["close"])
+    response=market_prices(os.environ.get("OFFICE_BROKER_LINK_KEY",""))
+    now=datetime.now(timezone.utc)
+    output={}
+    for symbol,exchange,currency in (("005930","KRX","KRW"),("AAPL","US","USD")):
+        line="일봉 대기"
+        if symbol in daily:
+            day,value=daily[symbol]
+            label="이전 거래일" if day!=p["sessions"][exchange] else "요청 거래일"
+            amount=f"{value:,.0f}원" if currency=="KRW" else f"{value:,.4f} USD"
+            line=amount+" · "+day+" · "+label
+        tick="현재가 미수신"
+        for row in response.get("rows",[]):
+            if row.get("symbol")!=symbol or row.get("currency")!=currency:continue
+            at=datetime.fromisoformat(row["timestamp"])
+            age=(now-at).total_seconds()
+            amount=Decimal(row["price"])
+            if -1<=age<=604800 and 0<amount<=10**10:
+                tick=f"{amount:,} {currency} · "+at.isoformat()+(" · 최근 체결" if age<=30 else " · 지연 또는 장외")
+        output[symbol]=dict(daily=line,tick=tick)
+    return dict(quotes=output,asof=now.isoformat(),status=response.get("status","UNAVAILABLE"),order_authorized=False)
+
+
 def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,stage_pull=False):
     h=ui.home(space).replace('href="/?space=', 'href="/workspace?space=').replace('href="/view?path=', 'href="/workspace/detail?path=').replace('src="/ui.js"', 'src="/workspace.js"').replace('공개·합성 검토','인증 업무실')
     h=h.replace('<h1 class="title">',sop_clock.render(datetime.now(timezone.utc),duty_view)+'<h1 class="title">',1)
+    if not stage_pull:
+        quotes='<section id="qt-pair" style="overflow-wrap:anywhere"><h2>삼성전자와 Apple</h2><p class="muted" id="pair-status">시세 확인 중</p>'
+        for code,label in (("005930","삼성전자 · 005930"),("AAPL","Apple · AAPL")):
+            quotes+=f'<div class="item"><span><strong>{label}</strong><br><span id="tick-{code}">현재가 확인 중</span><br><small id="daily-{code}">일봉 대기</small></span></div>'
+        quotes+='<p class="muted">15초마다 조회 · 미국 일봉은 수정주가 · 주문 비활성</p></section>'
+        h=h.replace('<h1 class="title">',quotes+'<h1 class="title">',1)
     # Keep provenance adjacent to the relevant data; only relocate generic settings.
     if space=="field":
         v="미확보"
@@ -146,6 +189,27 @@ d.querySelector('.close').onclick=()=>d.close();d.addEventListener('click',e=>{i
 const sopClock=document.getElementById('qt-sop-clock');
 if(sopClock){
 let sopBusy=false;
+let qtQuoteBusy=false;
+async function checkPair(){
+ const panel=document.getElementById('qt-pair');
+ if(!panel||document.hidden||qtQuoteBusy)return;
+ qtQuoteBusy=true;
+ try{
+  const r=await fetch('/workspace/quotes',{cache:'no-store',credentials:'same-origin'});
+  if(!r.ok)throw Error();
+  const v=await r.json();
+  for(const k of ["005930","AAPL"]){
+   const item=v.quotes[k];
+   document.getElementById("daily-"+k).textContent=item.daily;
+   document.getElementById("tick-"+k).textContent=item.tick;
+  }
+  document.getElementById("pair-status").textContent='조회 '+new Date(v.asof).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST · '+v.status;
+ }catch{
+  document.getElementById("pair-status").textContent="조회 실패 · 이전 일봉 표시";
+  for(const k of ["005930","AAPL"])document.getElementById("tick-"+k).textContent="현재가 확인 불가";
+ }finally{qtQuoteBusy=false}
+}
+checkPair();setInterval(checkPair,15000);document.addEventListener("visibilitychange",checkPair);
 async function refreshSopClock(){
  if(document.hidden||sopBusy)return;
  sopBusy=true;
@@ -272,17 +336,19 @@ class Handler(legacy.Handler):
             return manual_journal_office.get(self)
         if u.path == "/assets/manual" and not u.query:
             return manual_office.get(self)
-        if u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/workspace/sop-clock","/legacy"):
+        if u.path not in ("/","/workspace","/workspace/detail","/workspace.js","/workspace/sop-clock","/workspace/quotes","/legacy"):
             return super().do_GET()
         if not self.preflight():return
         if not self.auth.active(self.session()):
-            if u.path in ("/workspace/detail","/workspace.js","/workspace/sop-clock"):
+            if u.path in ("/workspace/detail","/workspace.js","/workspace/sop-clock","/workspace/quotes"):
                 return self.send(401,b'{"error":"UNAUTHORIZED"}',"application/json")
             return self.send(303,location="/login")
         q=parse_qs(u.query)
         try:
             if u.path=="/legacy":return self.send(200,legacy.page("/"))
             if u.path=="/workspace.js":return self.workspace_send(200,JS,"application/javascript")
+            if u.path=="/workspace/quotes":
+                return self.workspace_send(200,json.dumps(quoted_pair(),ensure_ascii=False),"application/json")
             if u.path=="/workspace/sop-clock":
                 now=datetime.now(timezone.utc)
                 v=sop_clock.project(now)
