@@ -15,7 +15,7 @@ import urllib3
 
 from portfolio_projection import ALLOWED, collect, Blocked
 
-READ_RESEARCH={"/api/v1/candles","/api/v1/orders"}
+READ_RESEARCH={"/api/v1/prices","/api/v1/candles","/api/v1/orders"}
 BASE="https://openapi.tossinvest.com"
 EGRESS_URL="https://api.ipify.org"
 EXPECTED_IP="141.164.41.178"
