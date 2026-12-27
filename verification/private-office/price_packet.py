@@ -5,6 +5,12 @@ from zoneinfo import ZoneInfo
 KST=ZoneInfo("Asia/Seoul")
 ET=ZoneInfo("America/New_York")
 from quantrade.workbench.session_calendar import price_reference_candidates as candidates
+def prior_krx(target):
+    from quantrade.workbench.session_calendar import KR_NOTICE_CLOSED,KR_2027_PROVISIONAL
+    d=date.fromisoformat(target)-timedelta(days=1)
+    while d.weekday()>=5 or d in KR_NOTICE_CLOSED|KR_2027_PROVISIONAL:d-=timedelta(days=1)
+    return d.isoformat()
+
 def allowed_us_last(target,last):
     # Latest requested session remains the target. Accept only up to two
     # prior scheduled US sessions as explicitly dated historical references.
@@ -48,6 +54,12 @@ def validate(p,now=None):
     rows=p["rows"];require(isinstance(rows,dict) and set(rows)==set(LABELS))
     for label,row in rows.items():
         require(isinstance(row,dict));state=row["state"]
+        if state=="PRIOR_KRX_CLOSE":
+            require(label=="KRX_KOSPI" and set(row)=={"state","day","asset_id","currency","close"})
+            require(row["asset_id"]=="KRX:005930" and row["currency"]=="KRW")
+            require(type(row["close"]) is int and 0<row["close"]<=10**10)
+            require(row["day"]==prior_krx(p["sessions"]["KRX"]))
+            continue
         if state not in ("OBSERVED_BREADTH","OBSERVED_FEATURES"):
             require(set(row)=={"state"} and isinstance(state,str) and
                 (state in FAILURES or state.startswith("HTTP_") and state[5:].isdigit() and len(state)==8))
