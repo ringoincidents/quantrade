@@ -47,7 +47,7 @@ def legacy_archive_report(report):
     price=report.get("price_reference")
     if not price:return report
     target=price["sessions"]["US"]
-    rows={k:({"state":"VALIDATION_BLOCKED"} if k.startswith("MASSIVE_") and
+    rows={k:({"state":"VALIDATION_BLOCKED"} if r.get("state")=="PRIOR_KRX_CLOSE" or k.startswith("MASSIVE_") and
         r.get("state")=="OBSERVED_FEATURES" and r.get("last")!=target else r)
         for k,r in price["rows"].items()}
     return {**report,"price_reference":{**price,"rows":rows}}
