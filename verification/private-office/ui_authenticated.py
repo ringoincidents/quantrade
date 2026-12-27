@@ -62,6 +62,57 @@ def render_duty(v,space):
         out+='<p class="notice">Holdings 실제 인수 및 독립 감사와 별도입니다.</p>'
     return out
 
+ORG_MAP=[["HQ","총괄본부","업무 배정과 누락 대조","기관별 결과 → 인수 대장","sop_schedule.py · reconcile_schedule","배정·인수 분리","수신 확인과 독립 검토"],["CLI","고객정보","계좌 스냅샷과 목표 현금 대조","잔고·약정 → 운용 여력","broker_archive.py · pc_founder.plan","원장 대조 · 현금흐름 추정","PC 목표와 서버 계좌의 연결"],["DATA","정보수집","한국·미국 거래일과 가격 검증","KRX · Massive → 일봉","price_reference.collect · price_packet.validate","휴장일 계산 · 이전 거래일 구분","두 시장 요청 거래일 일치"],["MACRO","거시경제","금리차·환율 변화 추적","FRED · 국채 → 거시 지표","macro_reference.collect","시계열 대조 · 결측 검출","현재 시점 자료·업종 자금 흐름"],["FUND","기업가치","공시와 가치 가정 검토","DART → 재무 지표","case_pilot.analyze · reference_assessment.py","결산기 검증 · 회계식 대조","최근 공시와 평가 가정 승인"],["TECH","기술분석","가격과 거래량 변화 계산","조정 일봉 → 추세·변동성","price_reference.us_report · indicators.py","SMA · RSI · MACD · ATR","가격 이력 길이와 기준일"],["STR","투자전략","추세·반등·현금 대안 비교","종목군 → 후보 순위","sector_rotation.analyze · pc_founder.research","업종 확산 · 시점별 순위","모집단·대안 전략 검증"],["CTR","반증연구","투자 가설의 무효 조건 검토","가설 → 반대 근거","local_department_review.py · pc_gate.review","독립 재계산 · 거부 조건","사건별 독립 반론"],["PORT","포트폴리오","보유 비중과 재원 확인","보유 원장 → 집중도·배분안","broker_local_assessment.py · pc_founder.portfolio","HHI · 비용 · 상관 한도","현금 포함 순자산·계좌 화면 연결"],["RISK","위험관리","충격 손실과 한도 위반 검토","노출 → 한도 판정","local_department_review.py · pc_gate.py","복합 충격 · 잔여 현금","전체 노출과 미체결 주문 검토"],["IC","투자위원회","위험과 반론을 한 사건에 대조","사건·반론 → 심의안","pc_investment_cycle.committee","모의 심의 · 거부권 검사","독립 위험 의견과 반론"],["DEC","결정관리","결정 버전과 유효기간 추적","심의 → 결정 이력","pc_receipts.basis · effective","이력 검증 · 취소·재심","선행 심의와 사전 기록"],["EXEC","집행관리","체결·보류를 구분해 재현","결정·한도 → 모의 수량","pc_research_input.outcome","가격 한도 · 미체결 분리","실주문 차단 유지"],["PERF","성과회계","평가손익과 실제 성과 구분","보유·현금흐름 → 기간 성과","broker_daily_work.py · pc_learning.posterior","입출금 보정 · 20/60일 평가","배당·세금·체결·비교지수"],["AUD","독립감사","누락과 인수 증거 추적","업무 대장 → 예외 목록","operations_audit.audit · pc_watch.py","연속성 검증 · 복구 시험","기존 예외 검토와 독립 인수"]]
+
+def anatomy():
+    from html import escape
+    h="""<section class="block" id="qt-anatomy" style="overflow-wrap:anywhere;text-align:left">
+<style>
+#qt-anatomy{--ink:#172e39;--quiet:#475e69;color:var(--ink);background:#f6f8f9;border:1px solid #d6e1e5;padding:16px;border-radius:18px;margin:14px 0}
+#qt-anatomy *{box-sizing:border-box}
+#qt-anatomy h2{font-size:21px;margin:4px 0 8px;color:var(--ink)}
+#qt-anatomy p{font-size:13px;line-height:1.6;margin:6px 0;color:var(--quiet)}
+#qt-anatomy .anTop{background:#113441;border-radius:12px;padding:14px;color:white}
+#qt-anatomy .anTop p{color:#d4e4ea}
+#qt-anatomy .anTop b{display:block;color:white;font-size:16px}
+#qt-anatomy .rail{height:7px;display:flex;background:#71858e;border-radius:6px;overflow:hidden;margin:12px 0}
+#qt-anatomy .rail i{background:#56dbb0;width:0}
+#qt-anatomy .rail i+i{background:#ffb465}
+#qt-anatomy .anGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px;align-items:start}
+#qt-anatomy details{background:white;border:1px solid #dae2e6;border-radius:11px;margin:0;padding:11px;min-width:0}
+#qt-anatomy summary{cursor:pointer;display:block;color:var(--ink);padding:0;font-size:15px;font-weight:700}
+#qt-anatomy summary::after{content:'＋';float:right}
+#qt-anatomy details[open]>summary::after{content:'−'}
+#qt-anatomy em{font:600 11px monospace;color:#356789;margin-right:7px}
+#qt-anatomy small{display:inline-block;background:#edf1f3;color:#465866;font-size:11px;border-radius:5px;padding:3px 6px;margin:5px 0;font-weight:600}
+#qt-anatomy [data-state=PARTIAL_REFERENCE]{background:#d7f5e9;color:#126144}
+#qt-anatomy [data-state=BLOCKED]{background:#ffeed9;color:#8d4400}
+#qt-anatomy h3{margin:16px 0 7px;font-size:14px;letter-spacing:.02em;color:#2a5368}
+#qt-anatomy code{font:12px/1.6 monospace;color:#254865;white-space:normal}
+#qt-anatomy .filters{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0}
+#qt-anatomy button{font-size:12px;border-radius:20px;background:#fff;color:#244a60;border:1px solid #bed0db;padding:7px 12px;width:auto;min-height:32px;cursor:pointer}
+#qt-anatomy button[aria-pressed=true]{background:#164659;color:white}
+#qt-anatomy [hidden]{display:none!important}
+</style>
+<h2>기관 해부도</h2>
+<div class="anTop"><b id="an-count">15개 기관 · 기록 확인 중</b>
+<div class="rail"><i id="an-ok"></i><i id="an-hold"></i></div>
+<p id="an-time">최근 분석과 현재 실행을 구분합니다.</p>
+<p id="an-portfolio">계좌 요약 대기 · 잔고 금액은 서버에 보관</p></div>
+<p id="an-quote">시세 연결 확인 중</p>
+<p>기관을 펼쳐 입력·산출물, 실행 코드와 남은 조건을 확인하세요. pc_ 모듈은 4060 PC에 설치된 기능입니다.</p>
+<div class="filters"><button type="button" data-filter="ALL" aria-pressed="true">전체</button><button type="button" data-filter="PARTIAL_REFERENCE">참고 분석</button><button type="button" data-filter="BLOCKED">차단</button><button type="button" data-filter="UNAVAILABLE">미확인</button></div>"""
+    for start,end,group in [(0,2,"01　총괄 · 고객"),(2,8,"02　수집 → 분석 → 반증"),(8,12,"03　배분 → 위험 → 심의 → 결정"),(12,15,"04　집행 → 성과 → 감사")]:
+        h+='<div class="anGroup"><h3>'+group+'</h3><div class="anGrid">'
+        for code,name,task,flow,tool,skill,gate in ORG_MAP[start:end]:
+            h+=f'<details data-role="{code}" data-level="UNAVAILABLE"><summary><em>{code}</em>{name}<br><small id="an-{code}">미확인</small></summary><p>{task}</p><p>{flow}</p><code>{escape(tool)}</code><p><b>기술</b>　{skill}</p><p><b>확인 조건</b>　{gate}</p><p id="trace-{code}">실행 중인 작업을 확인할 기록 없음</p></details>'
+        h+='</div></div>'
+    return h+"""<p id="an-empty" hidden>이 상태의 기관이 없습니다.</p>
+<details style="margin-top:12px"><summary>상시 서버 점검 기록 · 2026.12.28 KST</summary>
+<p>12월 27일 19:35 계좌 보관 → 19:45 시세·공시 → 19:50 포트폴리오 보관. 계좌와 포트폴리오 무결성 검사 통과. 대시보드에는 요약만 전달됩니다.</p>
+<p>02:55 기관 작업 35건 중 28건 미등록, 7건 등록 후 차단. 새 시도 0건 · 저녁 분석 대기. 이 수치는 기관 수와 다릅니다.</p>
+<p>02:49 감사 예외 22건 · 국채 원천 5 · 후속 단계 15 · 본부 수신 미확인 1 · 검토 대기 1. 과거 예외를 현재 장애와 구분해 검토해야 합니다.</p></details></section>"""
+
 def quoted_pair():
     from link_transport import market_prices
     from decimal import Decimal
@@ -143,6 +194,7 @@ def home(space,manual_db=None,fx_db=None,private_locked=False,duty_view=None,sta
         h=h[:start]+content+h[end:]
         h=h.replace('<h2>기관 운영</h2>','<h2>기관 운영</h2>'+detail("/","투자 업무 대장")+'<a class="item" href="/assets/manual"><span>수동 포트폴리오</span><span>›</span></a>')
     if space=="office" and not stage_pull:
+        h=h.replace('<h1 class="title">',anatomy()+'<h1 class="title">',1)
         rows="".join('<div class="row"><span>'+r+'</span><strong id="qt-role-'+r+'">미확인</strong></div>' for r in sop_status.ROLES)
         h=h.replace("</main>",ui.section("실제 기관 연구 원장",'<p id="qt-actual-report" class="muted">서버 기록 확인 중</p>'+rows)+"</main>",1)
     if stage_pull and space=="field":
@@ -186,6 +238,36 @@ body.replaceChildren(...parsed.body.childNodes);d.scrollTop=0;}catch{if(current=
 document.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const u=new URL(a.href,location.href);if(u.origin===location.origin&&u.pathname==='/workspace/detail'){e.preventDefault();show(u.searchParams.get('path'),a)}});
 d.querySelector('.close').onclick=()=>d.close();d.addEventListener('click',e=>{if(e.target===d)d.close()});d.addEventListener('close',()=>{serial++;document.body.classList.remove('modal');body.replaceChildren();opener?.focus({preventScroll:true});window.scrollTo(0,scroll)});
 
+function filterRoles(value){
+ const a=document.querySelector('#qt-anatomy');if(!a)return;
+ a.querySelectorAll('[data-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.filter===value)));
+ a.querySelectorAll('[data-role]').forEach(x=>x.hidden=value!=='ALL'&&x.dataset.level!==value);
+ a.querySelectorAll('.anGroup').forEach(x=>x.hidden=!x.querySelector('[data-role]:not([hidden])'));
+ a.querySelector('#an-empty').hidden=!!a.querySelector('[data-role]:not([hidden])');
+}
+document.querySelectorAll('#qt-anatomy [data-filter]').forEach(x=>x.addEventListener('click',()=>filterRoles(x.dataset.filter)));
+function showRoles(p){
+ const a=document.querySelector('#qt-anatomy');if(!a)return;
+ const cards=a.querySelectorAll('[data-role]'), report=p&&p.report_at;
+ const date=report?new Date(report*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
+ const old=report&&Date.now()/1000-report>86400;
+ let ok=0,hold=0;
+ for(const card of cards){
+  const code=card.dataset.role;
+  const state=report?p.roles[code]:'UNAVAILABLE';
+  const tag=a.querySelector('#an-'+code);
+  card.dataset.level=tag.dataset.state=state;
+  if(state==='PARTIAL_REFERENCE')ok++;if(state==='BLOCKED')hold++;
+  tag.textContent=(old?'이전 · ':'')+({PARTIAL_REFERENCE:'참고 분석',BLOCKED:'차단',UNAVAILABLE:'미확인'}[state]||'미확인');
+  a.querySelector('#trace-'+code).textContent=(report?'보고서 '+date+' KST':'보고서 미수신')+' · 현재 작업 ID 미전송';
+ }
+ a.querySelector('#an-count').textContent='참고 분석 '+ok+'　차단 '+hold+'　미확인 '+(cards.length-ok-hold);
+ a.querySelector('#an-ok').style.width=100*ok/cards.length+'%';
+ a.querySelector('#an-hold').style.width=100*hold/cards.length+'%';
+ a.querySelector('#an-time').textContent=report?date+' KST · 누적 '+p.attempt_count+'회 · 자료 '+p.reference_cells+'/'+p.required_cells+(old?' · 24시간 경과':''):'최근 서명 보고서 미확인 · 정지 여부 불명';
+ a.querySelector('#an-portfolio').textContent=(report?'계좌 기반 분석 '+p.issuer_count+'개사':'계좌 요약 미수신')+' · 보유 금액 미전송';
+ filterRoles(a.querySelector('[aria-pressed=true]')?.dataset.filter||'ALL');
+}
 const sopClock=document.getElementById('qt-sop-clock');
 if(sopClock){
 let sopBusy=false;
@@ -203,6 +285,8 @@ async function checkPair(){
    document.getElementById("daily-"+k).textContent=item.daily;
    document.getElementById("tick-"+k).textContent=item.tick;
   }
+  const note=document.getElementById('an-quote');
+  if(note)note.textContent=(v.status==='OBSERVED'?'현재가 응답 수신':v.status.startsWith('PROXY_TLS')?'토스 프록시 TLS 연결 실패 · 일봉만 사용':'현재가 미확인 · '+v.status)+' · 주문 차단';
   document.getElementById("pair-status").textContent='조회 '+new Date(v.asof).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST · '+v.status;
  }catch{
   document.getElementById("pair-status").textContent="조회 실패 · 이전 일봉 표시";
@@ -223,14 +307,14 @@ async function refreshSopClock(){
  document.getElementById('qt-sop-next').textContent=v.next;
  document.getElementById('qt-sop-status').textContent=v.execution_text;
  const scope=document.getElementById('qt-actual-scope'), report=document.getElementById('qt-actual-report');
- const p=v.local_status;
+ const p=v.local_status;showRoles(p);
  if(scope)scope.textContent=p?'실제 보유종목 '+p.issuer_count+'개 · 참고 '+p.reference_cells+'/'+p.required_cells+'개 항목 · 금액 미연결':'실제 연구 상태 미확인';
  if(report)report.textContent=p?'분석 기록 '+(p.report_at?new Date(p.report_at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'없음')+' KST · 누적 참고 업무 시도 '+p.attempt_count+'건 · 정식 인수 0건':'실제 원장 미연결 또는 기록 지연';
  const labels={PARTIAL_REFERENCE:'참고 분석',BLOCKED:'차단',UNAVAILABLE:'미확인'};
  for(const r of ['HQ','CLI','STR','DATA','MACRO','FUND','TECH','CTR','PORT','RISK','IC','DEC','EXEC','PERF','AUD']){
  const el=document.getElementById('qt-role-'+r);if(el)el.textContent=p?(labels[p.roles[r]]||'미확인'):'미확인';
  }
- }catch{document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 마지막 표시 참고'}
+ }catch{showRoles(null);document.getElementById('qt-sop-status').textContent='일과 갱신 실패 · 마지막 표시 참고'}
  finally{sopBusy=false}
 }
 refreshSopClock();
