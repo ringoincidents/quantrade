@@ -93,6 +93,16 @@ def collect(at):
             code=str(exc) if isinstance(exc,ValueError) and str(exc) in {"EMPTY","WRONG_SESSION","DUPLICATE","COVERAGE"} else type(exc).__name__
             print("QT_KRX_VALIDATION",label,kr_day,code,flush=True)
             out[label]={"state":"VALIDATION_BLOCKED"}
+            if symbol=="005930" and code=="EMPTY":
+                from price_packet import prior_krx
+                prev=prior_krx(kr_day)
+                try:
+                    status,data=request_json("https://data-dbg.krx.co.kr/svc/apis/sto/stk_bydd_trd?basDd="+prev.replace("-",""),"AUTH_KEY",kr)
+                    q=krx_report(data,symbol,day=prev)["target_quote"]
+                    if q["close"].is_integer():
+                        out[label]=dict(state="PRIOR_KRX_CLOSE",day=prev,asset_id=q["asset_id"],currency=q["currency"],close=int(q["close"]))
+                except Exception as ex:
+                    print("QT_KRX_PRIOR_UNAVAILABLE",prev,type(ex).__name__,flush=True)
     for symbol in ("AAPL","IBM","SPY"):
         label="MASSIVE_"+symbol
         try:
