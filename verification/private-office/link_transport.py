@@ -24,8 +24,10 @@ def key_bytes(value):
 def mac(key, message):
     return hmac.new(key,message,hashlib.sha256).hexdigest()
 
-def request_message(stamp,nonce):
-    return ("qt-link-v1\nGET\n"+PATH+"\n"+stamp+"\n"+nonce).encode("ascii")
+QUOTES="/internal/v1/market-prices"
+
+def request_message(stamp,nonce,path=PATH):
+    return ("qt-link-v1\nGET\n"+path+"\n"+stamp+"\n"+nonce).encode("ascii")
 
 def response_message(stamp,nonce,body):
     return ("qt-response-v1\n"+stamp+"\n"+nonce+"\n"+hashlib.sha256(body).hexdigest()).encode("ascii")
@@ -39,7 +41,7 @@ class Verifier:
         self.used={}
         self.lock=threading.Lock()
 
-    def verify(self,stamp,nonce,signature):
+    def verify(self,stamp,nonce,signature,path=PATH):
         if self.key is None:
             return "LINK_KEY_NOT_CONFIGURED"
         if not isinstance(stamp,str) or re.fullmatch(r"[0-9]{1,12}",stamp) is None or not NONCE.fullmatch(nonce or "") or not HEX.fullmatch(signature or ""):
@@ -47,7 +49,7 @@ class Verifier:
         now=int(self.clock())
         if abs(now-int(stamp))>SKEW:
             return "EXPIRED_REQUEST"
-        if not hmac.compare_digest(mac(self.key,request_message(stamp,nonce)),signature):
+        if not hmac.compare_digest(mac(self.key,request_message(stamp,nonce,path)),signature):
             return "INVALID_AUTH"
         with self.lock:
             self.used={k:v for k,v in self.used.items() if v>=now}
@@ -88,3 +90,19 @@ def check_link(key,*,connection_factory=http.client.HTTPConnection,clock=time.ti
     finally:
         if conn is not None:
             conn.close()
+
+def market_prices(key):
+    key=key_bytes(key)
+    if not key:return {"status":"NO_LINK"}
+    n=secrets.token_hex(16)
+    t=str(int(time.time()))
+    conn=http.client.HTTPConnection(HOST,PORT,timeout=5)
+    try:
+        conn.request("GET",QUOTES,headers={"X-QT-Time":t,"X-QT-Nonce":n,"X-QT-Signature":mac(key,request_message(t,n,QUOTES))})
+        res=conn.getresponse()
+        raw=res.read(LIMIT+1)
+        if res.status!=200 or len(raw)>LIMIT or not hmac.compare_digest(res.getheader("X-QT-Response-Signature",""),mac(key,response_message(t,n,raw))):
+            return {"status":"LINK_ERROR"}
+        return json.loads(raw)
+    except Exception:return {"status":"UNAVAILABLE"}
+    finally:conn.close()
