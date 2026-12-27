@@ -64,6 +64,26 @@ def render_duty(v,space):
 
 ORG_MAP=[["HQ","총괄본부","업무 배정과 누락 대조","기관별 결과 → 인수 대장","sop_schedule.py · reconcile_schedule","배정·인수 분리","수신 확인과 독립 검토"],["CLI","고객정보","계좌 스냅샷과 목표 현금 대조","잔고·약정 → 운용 여력","broker_archive.py · pc_founder.plan","원장 대조 · 현금흐름 추정","PC 목표와 서버 계좌의 연결"],["DATA","정보수집","한국·미국 거래일과 가격 검증","KRX · Massive → 일봉","price_reference.collect · price_packet.validate","휴장일 계산 · 이전 거래일 구분","두 시장 요청 거래일 일치"],["MACRO","거시경제","금리차·환율 변화 추적","FRED · 국채 → 거시 지표","macro_reference.collect","시계열 대조 · 결측 검출","현재 시점 자료·업종 자금 흐름"],["FUND","기업가치","공시와 가치 가정 검토","DART → 재무 지표","case_pilot.analyze · reference_assessment.py","결산기 검증 · 회계식 대조","최근 공시와 평가 가정 승인"],["TECH","기술분석","가격과 거래량 변화 계산","조정 일봉 → 추세·변동성","price_reference.us_report · indicators.py","SMA · RSI · MACD · ATR","가격 이력 길이와 기준일"],["STR","투자전략","추세·반등·현금 대안 비교","종목군 → 후보 순위","sector_rotation.analyze · pc_founder.research","업종 확산 · 시점별 순위","모집단·대안 전략 검증"],["CTR","반증연구","투자 가설의 무효 조건 검토","가설 → 반대 근거","local_department_review.py · pc_gate.review","독립 재계산 · 거부 조건","사건별 독립 반론"],["PORT","포트폴리오","보유 비중과 재원 확인","보유 원장 → 집중도·배분안","broker_local_assessment.py · pc_founder.portfolio","HHI · 비용 · 상관 한도","현금 포함 순자산·계좌 화면 연결"],["RISK","위험관리","충격 손실과 한도 위반 검토","노출 → 한도 판정","local_department_review.py · pc_gate.py","복합 충격 · 잔여 현금","전체 노출과 미체결 주문 검토"],["IC","투자위원회","위험과 반론을 한 사건에 대조","사건·반론 → 심의안","pc_investment_cycle.committee","모의 심의 · 거부권 검사","독립 위험 의견과 반론"],["DEC","결정관리","결정 버전과 유효기간 추적","심의 → 결정 이력","pc_receipts.basis · effective","이력 검증 · 취소·재심","선행 심의와 사전 기록"],["EXEC","집행관리","체결·보류를 구분해 재현","결정·한도 → 모의 수량","pc_research_input.outcome","가격 한도 · 미체결 분리","실주문 차단 유지"],["PERF","성과회계","평가손익과 실제 성과 구분","보유·현금흐름 → 기간 성과","broker_daily_work.py · pc_learning.posterior","입출금 보정 · 20/60일 평가","배당·세금·체결·비교지수"],["AUD","독립감사","누락과 인수 증거 추적","업무 대장 → 예외 목록","operations_audit.audit · pc_watch.py","연속성 검증 · 복구 시험","기존 예외 검토와 독립 인수"]]
 
+def queue_view(now):
+    from quantrade.institutional import sop_schedule as s
+    from datetime import timedelta
+    from collections import Counter
+    from html import escape
+    day=now.astimezone(s.KST).date()
+    labels={"PRECHECK":"시장 사전 점검","FINAL_PRECHECK":"위험 최종 점검","OPEN":"개장 관측","FIRST_REVIEW":"편입 검토","INTRADAY":"장중 점검","SECOND_REVIEW":"결정 재검토","RECONCILE":"체결 대조","NO_NEW_ORDER":"신규 주문 차단 점검","CLOSE":"마감 관측","CLOSE_DATA":"종가 확인","CLOSE_PERF":"성과 대조","CLOSE_PORT":"배분 검토","CLOSE_RISK":"위험 재심","MORNING_KR":"한국 아침 보고","EVENING":"저녁 보고","RELEASE":"공시 확인","MONTHLY":"월간 검토","WEEKLY":"주간 검토","QUARTERLY":"분기 검토","ANNUAL_TOPIC":"연간 주제"}
+    try:items=s.due_inventory(day-timedelta(days=1),day,now)
+    except (KeyError,ValueError,OverflowError):return "일정 검증 보류",{}
+    counts=Counter(x["schedule_state"] for x in items)
+    tags={"DUE":"검토 시간","FUTURE":"예정","AWAIT_EVENT_OR_CALENDAR":"사건 대기","WINDOW_ELAPSED":"기간 종료"}
+    by_role={}
+    for row in sorted(items,key=lambda x:(list(tags).index(x["schedule_state"]),x["window_start"] or "")):
+        role=row["owner"]
+        name=labels.get(row["sop"],labels.get(row["scope"],row["sop"]))
+        window=" → ".join(datetime.fromisoformat(x).astimezone(s.KST).strftime("%m/%d %H:%M") for x in (row["window_start"],row["window_end"]) if x)
+        by_role.setdefault(role,[]).append('<p style="border-top:1px solid #dce4e9;padding-top:7px"><b>'+tags[row["schedule_state"]]+' · '+escape(name)+'</b><br>'+escape(window or "시각 미정")+' · 인계 '+escape(row["receiver"])+'</p>')
+    return " · ".join(v+" "+str(counts[k]) for k,v in tags.items()),by_role
+
+
 def anatomy():
     from html import escape
     h="""<section class="block" id="qt-anatomy" style="overflow-wrap:anywhere;text-align:left">
@@ -102,15 +122,20 @@ def anatomy():
 <p id="an-quote">시세 연결 확인 중</p>
 <p>기관을 펼쳐 입력·산출물, 실행 코드와 남은 조건을 확인하세요. pc_ 모듈은 4060 PC에 설치된 기능입니다.</p>
 <div class="filters"><button type="button" data-filter="ALL" aria-pressed="true">전체</button><button type="button" data-filter="PARTIAL_REFERENCE">참고 분석</button><button type="button" data-filter="BLOCKED">차단</button><button type="button" data-filter="UNAVAILABLE">미확인</button></div>"""
+    now=datetime.now(timezone.utc)
+    from zoneinfo import ZoneInfo
+    summary,queue=queue_view(now)
+    h+='<p><b>어제와 오늘의 일정</b> · '+now.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m/%d %H:%M KST")+'<br>'+summary+'<br>열람 시 계산한 예정표입니다. 실행 기록은 위에서 별도로 확인합니다.</p>'
     for start,end,group in [(0,2,"01　총괄 · 고객"),(2,8,"02　수집 → 분석 → 반증"),(8,12,"03　배분 → 위험 → 심의 → 결정"),(12,15,"04　집행 → 성과 → 감사")]:
         h+='<div class="anGroup"><h3>'+group+'</h3><div class="anGrid">'
         for code,name,task,flow,tool,skill,gate in ORG_MAP[start:end]:
-            h+=f'<details data-role="{code}" data-level="UNAVAILABLE"><summary><em>{code}</em>{name}<br><small id="an-{code}">미확인</small></summary><p>{task}</p><p>{flow}</p><code>{escape(tool)}</code><p><b>기술</b>　{skill}</p><p><b>확인 조건</b>　{gate}</p><p id="trace-{code}">실행 중인 작업을 확인할 기록 없음</p></details>'
+            work="".join(queue.get(code,["<p>해당 기간에 배정된 정기 일정 없음</p>"]))
+            h+=f'<details data-role="{code}" data-level="UNAVAILABLE"><summary><em>{code}</em>{name}<br><small id="an-{code}">미확인</small></summary><p>{task}</p><p>{flow}</p><code>{escape(tool)}</code><p><b>기술</b>　{skill}</p><p><b>확인 조건</b>　{gate}</p><p id="trace-{code}">실행 중인 작업을 확인할 기록 없음</p>{work}</details>'
         h+='</div></div>'
     return h+"""<p id="an-empty" hidden>이 상태의 기관이 없습니다.</p>
 <details style="margin-top:12px"><summary>상시 서버 점검 기록 · 2026.12.28 KST</summary>
 <p>12월 27일 19:35 계좌 보관 → 19:45 시세·공시 → 19:50 포트폴리오 보관. 계좌와 포트폴리오 무결성 검사 통과. 대시보드에는 요약만 전달됩니다.</p>
-<p>02:55 기관 작업 35건 중 28건 미등록, 7건 등록 후 차단. 새 시도 0건 · 저녁 분석 대기. 이 수치는 기관 수와 다릅니다.</p>
+<p>02:55 기관 작업 35건 중 예정 19건과 사건 대기 9건은 미등록. 기한 도래 5건과 기간 종료 2건은 참고 등록 후 차단. 새 시도 0건 · 저녁 분석 대기. 이 수치는 기관 수와 다릅니다.</p>
 <p>02:49 감사 예외 22건 · 국채 원천 5 · 후속 단계 15 · 본부 수신 미확인 1 · 검토 대기 1. 과거 예외를 현재 장애와 구분해 검토해야 합니다.</p></details></section>"""
 
 def quoted_pair():
