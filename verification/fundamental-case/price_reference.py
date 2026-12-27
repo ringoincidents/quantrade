@@ -116,12 +116,15 @@ def collect(at):
                     bars=(one or {}).get("results",[])
                     print("QT_AAPL_SINGLE_DAY",us_day,st,"bars",len(bars),flush=True)
                     if bars and len(bars)==1 and one.get("ticker")==symbol and one.get("adjusted") is True and one.get("status") in ("OK","DELAYED") and not one.get("next_url"):
-                        merged=dict(data,results=data["results"]+bars)
-                        candidate=us_report(merged,symbol,day=us_day,start=start,allow_lag=False)
-                        out[label]={"state":"OBSERVED_FEATURES",**candidate}
+                        d=datetime.fromtimestamp(bars[0]["t"]/1000,ET).date().isoformat()
+                        print("QT_SINGLE_SESSION",d,"expected",us_day,flush=True)
+                        if d==us_day:
+                            merged=dict(data,results=data["results"]+bars)
+                            candidate=us_report(merged,symbol,day=us_day,start=start,allow_lag=False)
+                            out[label]={"state":"OBSERVED_FEATURES",**candidate}
                     st,tick=request_json("https://api.massive.com/v2/last/trade/AAPL","Authorization",auth)
                     print("QT_AAPL_LAST_TRADE_ACCESS",st,"row",isinstance((tick or {}).get("results"),dict),flush=True)
-                except Exception as exc:print("QT_AAPL_SINGLE_DAY_BLOCKED",type(exc).__name__,flush=True)
+                except Exception as exc:print("QT_AAPL_SINGLE_DAY_BLOCKED",str(exc) if str(exc) in {"BAD_SESSION_ORDER","LAST_BAR_MISSING","BAD_OHLCV"} else type(exc).__name__,flush=True)
             print("QT_PRICE_PROVIDER_QUALIFICATION",label,data["status"],"HISTORICAL_REFERENCE_ONLY","target",us_day,"observed",out[label]["last"],flush=True)
         except Exception as exc:
             allowed={"AGGREGATE_STATUS","AGGREGATE_SYMBOL","AGGREGATE_ADJUSTMENT","AGGREGATE_PAGE_INCOMPLETE","HISTORY_COVERAGE","BAD_TIMESTAMP","BAD_SESSION_ORDER","BAD_OHLCV","LAST_BAR_MISSING","FEATURE_INCOMPLETE","BAD_NUMBER"}
