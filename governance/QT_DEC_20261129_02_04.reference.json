@@ -1,0 +1,159 @@
+{
+  "status": "FOUNDER_APPROVED_IMPLEMENTATION_PENDING",
+  "reference_only": true,
+  "runtime_activation_authorized": false,
+  "effective_at": null,
+  "precedence": [
+    "QUANTRADE_CANONICAL_VISION.md",
+    "governance/ips/QT_IPS_V0_2.md",
+    "existing Holdings authority and F08 gates"
+  ],
+  "decisions": [
+    {
+      "id": "QT-DEC-20261129-02",
+      "policy": "QT-REG/SOP",
+      "version": "0.4",
+      "approved": "all 7 items and final notes",
+      "path": "governance/operations/QT_REG_SOP_V0_4.md"
+    },
+    {
+      "id": "QT-DEC-20261129-03",
+      "policy": "QT-IC",
+      "version": "0.2",
+      "approved": "all 8 items and final notes",
+      "path": "governance/committee/QT_IC_V0_2.md"
+    },
+    {
+      "id": "QT-DEC-20261129-04",
+      "policy": "QT-RD",
+      "version": "0.1",
+      "approved": "all 11 items",
+      "path": "governance/research/QT_RD_V0_1.md"
+    }
+  ],
+  "decision_date_kst": "2026-11-29",
+  "authority": "Founder explicit chat resolution, recorded by assistant; not cryptographic signature",
+  "operations": {
+    "calendar": "official exchange-local session",
+    "normal_windows_minutes": {
+      "pre_open": -120,
+      "final_pre_open": -30,
+      "KR_first": [
+        20,
+        90
+      ],
+      "US_first": [
+        30,
+        90
+      ],
+      "KR_intraday": 180,
+      "US_intraday": 150,
+      "second_relative_close": [
+        -120,
+        -60
+      ],
+      "reconcile_relative_close": -60,
+      "block_new_relative_close": -30
+    },
+    "availability_default_minutes": 60,
+    "unknown_blocks_execution": true,
+    "availability_covers_order_lifetime": true,
+    "live_order_enabled": false,
+    "auto_cancel_enabled": false,
+    "holdings_mapping_required": true,
+    "sla": {
+      "P0": "immediate protective block on detection",
+      "P1_initial_triage_minutes": 30,
+      "P2": "due cycle",
+      "P3": "predeclared deadline"
+    }
+  },
+  "committee": {
+    "P2_daily_new_case_limit": 10,
+    "P2_queue_review_sessions": 5,
+    "P0_P1_not_subject_to_P2_cap": true,
+    "case_stress_budget_warning_bps": 8000,
+    "case_stress_budget_review_bps": 10000,
+    "risk_statuses": [
+      "PASS",
+      "PASS_WITH_LIMITS",
+      "REQUIRE_MORE_INFORMATION",
+      "VETO",
+      "STALE",
+      "UNKNOWN"
+    ],
+    "decision_codes": [
+      "INITIATE",
+      "INCREASE",
+      "HOLD",
+      "REDUCE",
+      "EXIT",
+      "REPLACE",
+      "DEFER",
+      "RESEARCH",
+      "REJECT",
+      "BLOCKED"
+    ],
+    "max_total_hearings": 3,
+    "max_rehearings": 2,
+    "normal_rehearing_wait_hours": 24,
+    "urgent_reduction_wait_exception_only": true,
+    "entry_decision_max_sessions": 5,
+    "ordinary_plan_sessions": 1,
+    "thesis_review_days": 90,
+    "valuation_review_days": 30,
+    "replacement_research_hurdle_bps": 500,
+    "replacement_comparison_horizon_years": 1
+  },
+  "research": {
+    "grades": {
+      "R0": {
+        "review_days": 1,
+        "derivative_cap": 1
+      },
+      "R1": {
+        "review_days": 3,
+        "derivative_cap": 3
+      },
+      "R2": {
+        "review_days": 14,
+        "derivative_cap": 5
+      },
+      "R3": {
+        "review_days": 30,
+        "derivative_cap": 10
+      }
+    },
+    "active_slots": {
+      "core": 1,
+      "general": 2,
+      "small": 3
+    },
+    "deferred_review_days": 30,
+    "conclusions": [
+      "ADOPTED",
+      "REJECTED",
+      "DEFERRED",
+      "BLOCKED"
+    ],
+    "final_holdout_confirmatory_use_once": true,
+    "all_trials_recorded": true,
+    "independent_review_required": true,
+    "automatic_promotion": false,
+    "external_safeguards_status": "PROPOSED_IMPLEMENTATION_NOT_ACTIVATED"
+  },
+  "ai": {
+    "external_enabled": false,
+    "authorized_monthly_usd_cents": 0,
+    "candidate_monthly_usd_cents": 500
+  },
+  "pending": [
+    "Holdings state mapping",
+    "official calendar and session tests",
+    "broker capabilities",
+    "independent reviews",
+    "research sandbox/holdout implementation acceptance",
+    "F08 gates",
+    "separate runtime approval"
+  ]
+}

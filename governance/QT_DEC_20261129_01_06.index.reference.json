@@ -1,0 +1,161 @@
+{
+  "reference_only": true,
+  "runtime_activation_authorized": false,
+  "effective_at": null,
+  "decision_date_kst": "2026-11-29",
+  "authority": "Founder explicit chat resolution; recorded by assistant; not cryptographic signature",
+  "decisions": [
+    {
+      "id": "QT-DEC-20261129-01",
+      "policy": "QT-IPS",
+      "version": "0.2",
+      "status": "FOUNDER_APPROVED_IMPLEMENTATION_PENDING",
+      "path": "governance/ips/QT_IPS_V0_2.md",
+      "blob_sha": "d47db75ad77cfd829d35c06beca976b150496ef2"
+    },
+    {
+      "id": "QT-DEC-20261129-02",
+      "policy": "QT-REG/SOP",
+      "version": "0.4",
+      "status": "FOUNDER_APPROVED_IMPLEMENTATION_PENDING",
+      "path": "governance/operations/QT_REG_SOP_V0_4.md",
+      "blob_sha": "f22dd0536f65899bd66ff7935fdbd41528b6a6f8"
+    },
+    {
+      "id": "QT-DEC-20261129-03",
+      "policy": "QT-IC",
+      "version": "0.2",
+      "status": "FOUNDER_APPROVED_IMPLEMENTATION_PENDING",
+      "path": "governance/committee/QT_IC_V0_2.md",
+      "blob_sha": "1d276b408a7af699849d95a538aeca5a5524c483"
+    },
+    {
+      "id": "QT-DEC-20261129-04",
+      "policy": "QT-RD",
+      "version": "0.1",
+      "status": "FOUNDER_APPROVED_IMPLEMENTATION_PENDING",
+      "path": "governance/research/QT_RD_V0_1.md",
+      "blob_sha": "2b5bece8a087bd4e9d0d9d53eb7effec8145b33b"
+    },
+    {
+      "id": "QT-DEC-20261129-05",
+      "policy": "QT-HR/RESOURCE",
+      "version": "0.2",
+      "status": "FOUNDER_APPROVED_IMPLEMENTATION_PENDING",
+      "path": "governance/resources/QT_HR_RESOURCE_V0_2.md",
+      "blob_sha": "3700dec48dda5626ef2bf8b0b6d85ae4f8d9a972"
+    },
+    {
+      "id": "QT-DEC-20261129-06",
+      "policy": "QT-ACC/AUDIT",
+      "version": "0.1",
+      "status": "FOUNDER_APPROVED_IMPLEMENTATION_PENDING",
+      "path": "governance/accounting/QT_ACC_AUDIT_V0_1.md",
+      "blob_sha": "48b0199e70b0c0818ee11c23d59c6836ed1200a3"
+    }
+  ],
+  "prior_reference_files": [
+    "governance/ips/QT_IPS_V0_2.reference.json",
+    "governance/QT_DEC_20261129_02_04.reference.json"
+  ],
+  "resource": {
+    "tiers": [
+      "L0",
+      "L1",
+      "L2",
+      "L3"
+    ],
+    "external_api_enabled": false,
+    "authorized_monthly_usd_cents": 0,
+    "candidate_monthly_usd_cents": 500,
+    "ordinary_candidate_usd_cents": 450,
+    "reserve_candidate_usd_cents": 50,
+    "department_candidate_usd_cents": {
+      "fundamental": 150,
+      "counter_risk": 150,
+      "macro_technical": 100,
+      "committee": 50
+    },
+    "ordinary_accrual": "450 cents / actual calendar days; same month carry; no future borrowing",
+    "routine_max_daily_calls": 5,
+    "case_initial_calls": 1,
+    "case_additional_reviews": 2,
+    "cooldown_hours": 6,
+    "review_shortage": {
+      "decision_code": "BLOCKED",
+      "reason": "REVIEW_UNAVAILABLE"
+    },
+    "review_counts": {
+      "D2": 1,
+      "D3": 2
+    },
+    "unattended_research_enabled": false,
+    "heartbeat_candidate": {
+      "cadence_minutes": 5,
+      "normal_max_age_minutes": 10,
+      "suspect_from_minutes": 15,
+      "critical_from_minutes": 30,
+      "implemented": false
+    },
+    "model_evaluation_candidate": {
+      "weights": [
+        30,
+        20,
+        20,
+        15,
+        10,
+        5
+      ],
+      "overall_min": 80,
+      "accuracy_min": 21,
+      "evidence_min": 16,
+      "compliance_min": 18,
+      "requires_preregistered_sample_and_repeats": true
+    }
+  },
+  "accounting": {
+    "base_currency": "KRW",
+    "environments": [
+      "LIVE",
+      "MANUAL",
+      "PAPER",
+      "BACKTEST",
+      "SCENARIO"
+    ],
+    "cross_environment_aggregation": false,
+    "manual_live_same_account_dedupe": true,
+    "benchmark_approved": false,
+    "last_reconciliation_required": true,
+    "operating_rd_cost_separate": true,
+    "consistency_statuses": [
+      "NOT_DEPLOYED",
+      "MATCH",
+      "MISMATCH",
+      "UNKNOWN"
+    ],
+    "audit_severity": [
+      "A0",
+      "A1",
+      "A2",
+      "A3",
+      "A4"
+    ],
+    "closure_requires_independent_verification": [
+      "A3",
+      "A4"
+    ]
+  },
+  "execution": {
+    "live_order_enabled": false,
+    "auto_cancel_enabled": false
+  },
+  "audit": {
+    "path": "governance/QT_GOVERNANCE_INTEGRATED_AUDIT_REQUIREMENTS_20261129.md",
+    "blob_sha": "7afc9ed7d839fb033790b3a7b96e9b46f44f2e35",
+    "scope": "document and selected-source review, not independent acceptance",
+    "integration_head_inspected": "2aac0f59ddbf2293e1008a13e7d04832e14147b0",
+    "runtime_status": "UNKNOWN",
+    "implementation_tests_run": false
+  },
+  "additional_notes_status": "implementation clarification/candidates; no runtime authority"
+}
