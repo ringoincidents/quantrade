@@ -1,0 +1,22 @@
+name: Technical Lab WSTS workbook feasibility
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'technical-lab-wsts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install openpyxl==3.1.5
+      - name: Run synthetic reconciliation tests
+        run: python research/technical-lab/test_wsts_history.py
+      - name: Analyze pinned official workbook
+        run: python research/technical-lab/wsts_history.py

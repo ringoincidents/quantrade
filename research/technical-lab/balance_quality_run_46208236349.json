@@ -1,0 +1,92 @@
+{
+  "runId": 46208236349,
+  "status": "MANUAL_FILING_RESEARCH_ONLY",
+  "as_of": "2026-03-01",
+  "tax_scenario_pct": 21,
+  "companies": [
+    {
+      "cik": "0001045810",
+      "period_end": "2026-01-25",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "available_date_bound": "2026-02-27",
+      "metrics": {
+        "roe_total_pct": 101.48508156537909,
+        "roa_total_pct": 75.41802238665343,
+        "reported_effective_tax_pct": 15.117002474372569,
+        "roic_scenario_proxy_pct": 139.3994383733126,
+        "current_ratio": 3.905263812455306,
+        "quick_ratio": 3.14093834530361,
+        "liabilities_equity_pct": 31.47628947251308,
+        "debt_equity_pct": 5.383583503398117,
+        "inventory_turns": 3.96880856335165,
+        "inventory_days": 91.71518207282914,
+        "receivable_days": 51.86045068491882,
+        "payable_days_proxy": 46.96605042016807,
+        "cash_conversion_days_proxy": 96.60958233757987,
+        "inventory_yoy_pct": 112.3313492063492,
+        "receivables_yoy_pct": 66.7721656189031,
+        "rd_revenue_pct": 8.56588465207606,
+        "goodwill_intangibles_assets_pct": 11.67197767924063
+      },
+      "amounts_usd": {
+        "cash_and_short_investments": "62556000000",
+        "reported_debt_ex_operating_leases": "8468000000",
+        "net_liquid_financial_assets_proxy": "54088000000",
+        "invested_capital_proxy_open": "44580000000",
+        "invested_capital_proxy_close": "103205000000"
+      },
+      "operating_balance_scope_matched": true,
+      "notes": "Consolidated balance sheets and statements of income. Marketable securities classified current. Debt carrying amounts exclude separately reported operating lease obligations. Other nonmarketable investments remain in proxy invested capital.",
+      "blocked_reason": null
+    },
+    {
+      "cik": "0000002488",
+      "period_end": "2025-12-27",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "available_date_bound": "2026-02-06",
+      "metrics": {
+        "roe_total_pct": 7.191022419069895,
+        "roa_total_pct": 5.93218019596037,
+        "reported_effective_tax_pct": -2.4879227053140096,
+        "roic_scenario_proxy_pct": null,
+        "current_ratio": 2.850026441036489,
+        "quick_ratio": 1.7839238498149128,
+        "liabilities_equity_pct": 22.106700106350896,
+        "debt_equity_pct": 5.114366894712615,
+        "inventory_turns": null,
+        "inventory_days": null,
+        "receivable_days": null,
+        "payable_days_proxy": null,
+        "cash_conversion_days_proxy": null,
+        "inventory_yoy_pct": 38.12347401464946,
+        "receivables_yoy_pct": 1.9864341085271318,
+        "rd_revenue_pct": 23.358064609255464,
+        "goodwill_intangibles_assets_pct": 54.37823362712217
+      },
+      "amounts_usd": {
+        "cash_and_short_investments": "10552000000",
+        "reported_debt_ex_operating_leases": "3222000000",
+        "net_liquid_financial_assets_proxy": "7330000000",
+        "invested_capital_proxy_open": "54157000000",
+        "invested_capital_proxy_close": "55669000000"
+      },
+      "operating_balance_scope_matched": false,
+      "notes": "Total liabilities calculated as sum of reported current and noncurrent liability lines (2025: 9455+2348+625+313+1186; 2024:7281+1721+491+349+1816). Net income includes discontinued business; continuing EBIT and cost of sales not matched to total balance sheet through ZT acquisition/disposal. Intangibles are acquisition-related as separately reported; pretax excludes equity income.",
+      "blocked_reason": "CONTINUING_FLOW_VS_TOTAL_BALANCE_SCOPE"
+    }
+  ],
+  "blocked": [],
+  "limitations": [
+    "Total net income includes discontinued operations; ROE/ROA use average opening and closing reported balances, not time-weighted capital.",
+    "ROIC proxy: EBIT*(1-21%)/average(equity+reported debt-cash-short investments); not canonical ROIC; excludes operating lease debt, retains goodwill and other investments; all cash treated as nonoperating, tax rate scenario not normalized estimate.",
+    "Inventory and cash cycle use reported cost of sales, not actual purchases; receivables use total revenue, not credit sales. Acquisitions and impairments can distort averages.",
+    "Manually transcribed historical filings, not automated source verification or live data. No ranking, valuation or trade."
+  ],
+  "input_hashes": [
+    "06d69f54f09694a185d982dd2193fb6f50f6c11e28ab3d4d6debea4c387ebab8",
+    "defddb6957f409263637009ccc094382e222fa08cb0b6abfb92f1664561a47c9"
+  ],
+  "code_sha256": "3d5b5bde9a5078a1e287979ab468dc83c1e489fcf25d717bcd4e79e7b3a0ddfc"
+}

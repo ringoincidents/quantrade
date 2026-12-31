@@ -1,0 +1,167 @@
+{
+  "schema": "qt-annual-filing-comparison-v1",
+  "as_of": "2026-03-01",
+  "rows": [
+    {
+      "cik": "0001045810",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "form": "10-K",
+      "filed": "2026-02-25",
+      "start": "2024-01-29",
+      "end": "2025-01-26",
+      "currency": "USD",
+      "scale": "1000000",
+      "accounting": "US_GAAP",
+      "scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "cfo_scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "capex_scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "capex_basis": "PPE_AND_INTANGIBLES",
+      "basis": "MANUAL_ORIGINAL_FILING_TRANSCRIPTION",
+      "notes": "Cash purchases related to property/equipment and intangible assets; separate financing principal and other investments not deducted. Same 2026 10-K comparative columns.",
+      "facts": {
+        "revenue": {
+          "value": "130497",
+          "locator": "Consolidated income/operations statement: revenue; period ending 2025-01-26"
+        },
+        "gross_profit": {
+          "value": "97858",
+          "locator": "Consolidated income/operations statement: gross profit; period ending 2025-01-26"
+        },
+        "operating_income": {
+          "value": "81453",
+          "locator": "Consolidated income/operations statement: operating income; period ending 2025-01-26"
+        },
+        "cfo": {
+          "value": "64089",
+          "locator": "Consolidated cash flow statement: operating cash flow; period ending 2025-01-26"
+        },
+        "capex": {
+          "value": "3236",
+          "locator": "Consolidated cash flow statement: cash purchases related to PPE and intangible assets (outflow magnitude); period ending 2025-01-26"
+        }
+      }
+    },
+    {
+      "cik": "0001045810",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "form": "10-K",
+      "filed": "2026-02-25",
+      "start": "2025-01-27",
+      "end": "2026-01-25",
+      "currency": "USD",
+      "scale": "1000000",
+      "accounting": "US_GAAP",
+      "scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "cfo_scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "capex_scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "capex_basis": "PPE_AND_INTANGIBLES",
+      "basis": "MANUAL_ORIGINAL_FILING_TRANSCRIPTION",
+      "notes": "Cash purchases related to property/equipment and intangible assets; separate financing principal and other investments not deducted. Same 2026 10-K comparative columns.",
+      "facts": {
+        "revenue": {
+          "value": "215938",
+          "locator": "Consolidated income/operations statement: revenue; period ending 2026-01-25"
+        },
+        "gross_profit": {
+          "value": "153463",
+          "locator": "Consolidated income/operations statement: gross profit; period ending 2026-01-25"
+        },
+        "operating_income": {
+          "value": "130387",
+          "locator": "Consolidated income/operations statement: operating income; period ending 2026-01-25"
+        },
+        "cfo": {
+          "value": "102718",
+          "locator": "Consolidated cash flow statement: operating cash flow; period ending 2026-01-25"
+        },
+        "capex": {
+          "value": "6042",
+          "locator": "Consolidated cash flow statement: cash purchases related to PPE and intangible assets (outflow magnitude); period ending 2026-01-25"
+        }
+      }
+    },
+    {
+      "cik": "0000002488",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "form": "10-K",
+      "filed": "2026-02-04",
+      "start": "2023-12-31",
+      "end": "2024-12-28",
+      "currency": "USD",
+      "scale": "1000000",
+      "accounting": "US_GAAP",
+      "scope": "CONSOLIDATED_CONTINUING",
+      "cfo_scope": "CONSOLIDATED_CONTINUING",
+      "capex_scope": "CONSOLIDATED_CONTINUING",
+      "capex_basis": "PPE_ONLY",
+      "basis": "MANUAL_ORIGINAL_FILING_TRANSCRIPTION",
+      "notes": "Continuing operations CFO excludes ZT discontinued manufacturing CFO of 1216 million in 2025. PPE purchases continuing only. 10-K/A accession 0000002488-26-000021 corrects MD&A client ASP/unit shipment, not these financial statement lines.",
+      "facts": {
+        "revenue": {
+          "value": "25785",
+          "locator": "Consolidated income/operations statement: revenue; period ending 2024-12-28"
+        },
+        "gross_profit": {
+          "value": "12725",
+          "locator": "Consolidated income/operations statement: gross profit; period ending 2024-12-28"
+        },
+        "operating_income": {
+          "value": "1900",
+          "locator": "Consolidated income/operations statement: operating income; period ending 2024-12-28"
+        },
+        "cfo": {
+          "value": "3041",
+          "locator": "Consolidated cash flow statement: continuing operations CFO; period ending 2024-12-28"
+        },
+        "capex": {
+          "value": "636",
+          "locator": "Consolidated cash flow statement: continuing PPE cash purchases (outflow magnitude); period ending 2024-12-28"
+        }
+      }
+    },
+    {
+      "cik": "0000002488",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "form": "10-K",
+      "filed": "2026-02-04",
+      "start": "2024-12-29",
+      "end": "2025-12-27",
+      "currency": "USD",
+      "scale": "1000000",
+      "accounting": "US_GAAP",
+      "scope": "CONSOLIDATED_CONTINUING",
+      "cfo_scope": "CONSOLIDATED_CONTINUING",
+      "capex_scope": "CONSOLIDATED_CONTINUING",
+      "capex_basis": "PPE_ONLY",
+      "basis": "MANUAL_ORIGINAL_FILING_TRANSCRIPTION",
+      "notes": "Continuing operations CFO excludes ZT discontinued manufacturing CFO of 1216 million in 2025. PPE purchases continuing only. 10-K/A accession 0000002488-26-000021 corrects MD&A client ASP/unit shipment, not these financial statement lines.",
+      "facts": {
+        "revenue": {
+          "value": "34639",
+          "locator": "Consolidated income/operations statement: revenue; period ending 2025-12-27"
+        },
+        "gross_profit": {
+          "value": "17152",
+          "locator": "Consolidated income/operations statement: gross profit; period ending 2025-12-27"
+        },
+        "operating_income": {
+          "value": "3694",
+          "locator": "Consolidated income/operations statement: operating income; period ending 2025-12-27"
+        },
+        "cfo": {
+          "value": "6493",
+          "locator": "Consolidated cash flow statement: continuing operations CFO; period ending 2025-12-27"
+        },
+        "capex": {
+          "value": "974",
+          "locator": "Consolidated cash flow statement: continuing PPE cash purchases (outflow magnitude); period ending 2025-12-27"
+        }
+      }
+    }
+  ],
+  "source_review": "Manual official filing transcription, no raw hash or independent review; not current as of Nov 2026."
+}

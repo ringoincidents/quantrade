@@ -1,0 +1,26 @@
+name: Technical Lab annual filing comparison
+on:
+  pull_request:
+    paths:
+      - 'research/technical-lab/annual_filing_compare.py'
+      - 'research/technical-lab/test_annual_filing_compare.py'
+      - 'research/technical-lab/annual_filing_pilot_nvda_amd.json'
+      - '.github/workflows/technical-lab-annual-filing.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run filing comparison tests
+        run: python research/technical-lab/test_annual_filing_compare.py
+      - name: Run original filing pilot
+        run: |
+          p=research/technical-lab/annual_filing_pilot_nvda_amd.json
+          python research/technical-lab/annual_filing_compare.py "$p" "$(sha256sum "$p" | cut -d' ' -f1)" "$RUNNER_TEMP/annual-pilot.json"

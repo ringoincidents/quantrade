@@ -1,0 +1,317 @@
+{
+  "schema": "qt-balance-quality-v1",
+  "as_of": "2026-03-01",
+  "tax_scenario": "0.21",
+  "rows": [
+    {
+      "cik": "0001045810",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "period_start": "2025-01-27",
+      "period_end": "2026-01-25",
+      "opening_date": "2025-01-26",
+      "operating_scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "notes": "Consolidated balance sheets and statements of income. Marketable securities classified current. Debt carrying amounts exclude separately reported operating lease obligations. Other nonmarketable investments remain in proxy invested capital.",
+      "accounting": "US_GAAP",
+      "currency": "USD",
+      "scale": "1000000",
+      "balance_scope": "TOTAL_CONSOLIDATED",
+      "income_scope": "TOTAL_CONSOLIDATED",
+      "equity_basis": "PARENT_COMMON_NO_NCI_OR_PREFERRED",
+      "debt_basis": "REPORTED_DEBT_CARRYING_EXCLUDES_OPERATING_LEASES",
+      "opening": {
+        "assets": {
+          "value": "111601",
+          "locator": "Consolidated balance sheet 2025-01-26: assets"
+        },
+        "liabilities": {
+          "value": "32274",
+          "locator": "Consolidated balance sheet 2025-01-26: liabilities"
+        },
+        "equity": {
+          "value": "79327",
+          "locator": "Consolidated balance sheet 2025-01-26: equity"
+        },
+        "current_assets": {
+          "value": "80126",
+          "locator": "Consolidated balance sheet 2025-01-26: current_assets"
+        },
+        "current_liabilities": {
+          "value": "18047",
+          "locator": "Consolidated balance sheet 2025-01-26: current_liabilities"
+        },
+        "cash": {
+          "value": "8589",
+          "locator": "Consolidated balance sheet 2025-01-26: cash"
+        },
+        "short_investments": {
+          "value": "34621",
+          "locator": "Consolidated balance sheet 2025-01-26: short_investments"
+        },
+        "receivables": {
+          "value": "23065",
+          "locator": "Consolidated balance sheet 2025-01-26: receivables"
+        },
+        "inventory": {
+          "value": "10080",
+          "locator": "Consolidated balance sheet 2025-01-26: inventory"
+        },
+        "payables": {
+          "value": "6310",
+          "locator": "Consolidated balance sheet 2025-01-26: payables"
+        },
+        "short_debt": {
+          "value": "0",
+          "locator": "Consolidated balance sheet 2025-01-26: short_debt"
+        },
+        "long_debt": {
+          "value": "8463",
+          "locator": "Consolidated balance sheet 2025-01-26: long_debt"
+        },
+        "goodwill": {
+          "value": "5188",
+          "locator": "Consolidated balance sheet 2025-01-26: goodwill"
+        },
+        "intangibles": {
+          "value": "807",
+          "locator": "Consolidated balance sheet 2025-01-26: intangibles"
+        }
+      },
+      "closing": {
+        "assets": {
+          "value": "206803",
+          "locator": "Consolidated balance sheet 2026-01-25: assets"
+        },
+        "liabilities": {
+          "value": "49510",
+          "locator": "Consolidated balance sheet 2026-01-25: liabilities"
+        },
+        "equity": {
+          "value": "157293",
+          "locator": "Consolidated balance sheet 2026-01-25: equity"
+        },
+        "current_assets": {
+          "value": "125605",
+          "locator": "Consolidated balance sheet 2026-01-25: current_assets"
+        },
+        "current_liabilities": {
+          "value": "32163",
+          "locator": "Consolidated balance sheet 2026-01-25: current_liabilities"
+        },
+        "cash": {
+          "value": "10605",
+          "locator": "Consolidated balance sheet 2026-01-25: cash"
+        },
+        "short_investments": {
+          "value": "51951",
+          "locator": "Consolidated balance sheet 2026-01-25: short_investments"
+        },
+        "receivables": {
+          "value": "38466",
+          "locator": "Consolidated balance sheet 2026-01-25: receivables"
+        },
+        "inventory": {
+          "value": "21403",
+          "locator": "Consolidated balance sheet 2026-01-25: inventory"
+        },
+        "payables": {
+          "value": "9812",
+          "locator": "Consolidated balance sheet 2026-01-25: payables"
+        },
+        "short_debt": {
+          "value": "999",
+          "locator": "Consolidated balance sheet 2026-01-25: short_debt"
+        },
+        "long_debt": {
+          "value": "7469",
+          "locator": "Consolidated balance sheet 2026-01-25: long_debt"
+        },
+        "goodwill": {
+          "value": "20832",
+          "locator": "Consolidated balance sheet 2026-01-25: goodwill"
+        },
+        "intangibles": {
+          "value": "3306",
+          "locator": "Consolidated balance sheet 2026-01-25: intangibles"
+        }
+      },
+      "flow": {
+        "net_income_total": {
+          "value": "120067",
+          "locator": "Consolidated income statement 2026-01-25: net_income_total"
+        },
+        "cost_of_sales": {
+          "value": "62475",
+          "locator": "Consolidated income statement 2026-01-25: cost_of_sales"
+        },
+        "rd": {
+          "value": "18497",
+          "locator": "Consolidated income statement 2026-01-25: rd"
+        },
+        "pretax_income": {
+          "value": "141450",
+          "locator": "Consolidated income statement 2026-01-25: pretax_income"
+        },
+        "tax_expense": {
+          "value": "21383",
+          "locator": "Consolidated income statement 2026-01-25: tax_expense"
+        }
+      }
+    },
+    {
+      "cik": "0000002488",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "period_start": "2024-12-29",
+      "period_end": "2025-12-27",
+      "opening_date": "2024-12-28",
+      "operating_scope": "CONSOLIDATED_CONTINUING",
+      "notes": "Total liabilities calculated as sum of reported current and noncurrent liability lines (2025: 9455+2348+625+313+1186; 2024:7281+1721+491+349+1816). Net income includes discontinued business; continuing EBIT and cost of sales not matched to total balance sheet through ZT acquisition/disposal. Intangibles are acquisition-related as separately reported; pretax excludes equity income.",
+      "accounting": "US_GAAP",
+      "currency": "USD",
+      "scale": "1000000",
+      "balance_scope": "TOTAL_CONSOLIDATED",
+      "income_scope": "TOTAL_CONSOLIDATED",
+      "equity_basis": "PARENT_COMMON_NO_NCI_OR_PREFERRED",
+      "debt_basis": "REPORTED_DEBT_CARRYING_EXCLUDES_OPERATING_LEASES",
+      "opening": {
+        "assets": {
+          "value": "69226",
+          "locator": "Consolidated balance sheet 2024-12-28: assets"
+        },
+        "liabilities": {
+          "value": "11658",
+          "locator": "Consolidated balance sheet 2024-12-28: liabilities (sum of listed liability subtotals)"
+        },
+        "equity": {
+          "value": "57568",
+          "locator": "Consolidated balance sheet 2024-12-28: equity"
+        },
+        "current_assets": {
+          "value": "19049",
+          "locator": "Consolidated balance sheet 2024-12-28: current_assets"
+        },
+        "current_liabilities": {
+          "value": "7281",
+          "locator": "Consolidated balance sheet 2024-12-28: current_liabilities"
+        },
+        "cash": {
+          "value": "3787",
+          "locator": "Consolidated balance sheet 2024-12-28: cash"
+        },
+        "short_investments": {
+          "value": "1345",
+          "locator": "Consolidated balance sheet 2024-12-28: short_investments"
+        },
+        "receivables": {
+          "value": "6192",
+          "locator": "Consolidated balance sheet 2024-12-28: receivables"
+        },
+        "inventory": {
+          "value": "5734",
+          "locator": "Consolidated balance sheet 2024-12-28: inventory"
+        },
+        "payables": {
+          "value": "2466",
+          "locator": "Consolidated balance sheet 2024-12-28: payables"
+        },
+        "short_debt": {
+          "value": "0",
+          "locator": "Consolidated balance sheet 2024-12-28: short_debt"
+        },
+        "long_debt": {
+          "value": "1721",
+          "locator": "Consolidated balance sheet 2024-12-28: long_debt"
+        },
+        "goodwill": {
+          "value": "24839",
+          "locator": "Consolidated balance sheet 2024-12-28: goodwill"
+        },
+        "intangibles": {
+          "value": "18930",
+          "locator": "Consolidated balance sheet 2024-12-28: intangibles"
+        }
+      },
+      "closing": {
+        "assets": {
+          "value": "76926",
+          "locator": "Consolidated balance sheet 2025-12-27: assets"
+        },
+        "liabilities": {
+          "value": "13927",
+          "locator": "Consolidated balance sheet 2025-12-27: liabilities (sum of listed liability subtotals)"
+        },
+        "equity": {
+          "value": "62999",
+          "locator": "Consolidated balance sheet 2025-12-27: equity"
+        },
+        "current_assets": {
+          "value": "26947",
+          "locator": "Consolidated balance sheet 2025-12-27: current_assets"
+        },
+        "current_liabilities": {
+          "value": "9455",
+          "locator": "Consolidated balance sheet 2025-12-27: current_liabilities"
+        },
+        "cash": {
+          "value": "5539",
+          "locator": "Consolidated balance sheet 2025-12-27: cash"
+        },
+        "short_investments": {
+          "value": "5013",
+          "locator": "Consolidated balance sheet 2025-12-27: short_investments"
+        },
+        "receivables": {
+          "value": "6315",
+          "locator": "Consolidated balance sheet 2025-12-27: receivables"
+        },
+        "inventory": {
+          "value": "7920",
+          "locator": "Consolidated balance sheet 2025-12-27: inventory"
+        },
+        "payables": {
+          "value": "2929",
+          "locator": "Consolidated balance sheet 2025-12-27: payables"
+        },
+        "short_debt": {
+          "value": "874",
+          "locator": "Consolidated balance sheet 2025-12-27: short_debt"
+        },
+        "long_debt": {
+          "value": "2348",
+          "locator": "Consolidated balance sheet 2025-12-27: long_debt"
+        },
+        "goodwill": {
+          "value": "25126",
+          "locator": "Consolidated balance sheet 2025-12-27: goodwill"
+        },
+        "intangibles": {
+          "value": "16705",
+          "locator": "Consolidated balance sheet 2025-12-27: intangibles"
+        }
+      },
+      "flow": {
+        "net_income_total": {
+          "value": "4335",
+          "locator": "Consolidated income statement 2025-12-27: net_income_total"
+        },
+        "cost_of_sales": {
+          "value": "17487",
+          "locator": "Consolidated income statement 2025-12-27: cost_of_sales"
+        },
+        "rd": {
+          "value": "8091",
+          "locator": "Consolidated income statement 2025-12-27: rd"
+        },
+        "pretax_income": {
+          "value": "4140",
+          "locator": "Consolidated income statement 2025-12-27: pretax_income"
+        },
+        "tax_expense": {
+          "value": "-103",
+          "locator": "Consolidated income statement 2025-12-27: tax_expense"
+        }
+      }
+    }
+  ]
+}

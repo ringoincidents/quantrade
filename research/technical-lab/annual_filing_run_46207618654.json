@@ -1,0 +1,105 @@
+{
+  "runId": 46207618654,
+  "status": "MANUAL_FILING_RESEARCH_ONLY",
+  "as_of": "2026-03-01",
+  "companies": [
+    {
+      "cik": "0000002488",
+      "period_end": "2025-12-27",
+      "period_start": "2024-12-29",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "available_date_bound": "2026-02-06",
+      "scope": "CONSOLIDATED_CONTINUING",
+      "capex_basis": "PPE_ONLY",
+      "values_usd": {
+        "revenue": "34639000000",
+        "gross_profit": "17152000000",
+        "operating_income": "3694000000",
+        "cfo": "6493000000",
+        "capex": "974000000"
+      },
+      "locators": {
+        "revenue": "Consolidated income/operations statement: revenue; period ending 2025-12-27",
+        "gross_profit": "Consolidated income/operations statement: gross profit; period ending 2025-12-27",
+        "operating_income": "Consolidated income/operations statement: operating income; period ending 2025-12-27",
+        "cfo": "Consolidated cash flow statement: continuing operations CFO; period ending 2025-12-27",
+        "capex": "Consolidated cash flow statement: continuing PPE cash purchases (outflow magnitude); period ending 2025-12-27"
+      },
+      "metrics": {
+        "gross_margin_pct": 49.516441005802704,
+        "operating_margin_pct": 10.664280146655504,
+        "cfo_margin_pct": 18.74476745864488,
+        "capex_margin_pct": 2.811859464765149,
+        "simple_fcf_usd": "5519000000",
+        "simple_fcf_margin_pct": 15.93290799387973,
+        "revenue_yoy_pct": 34.33779329067287,
+        "operating_income_yoy_pct": 94.42105263157895,
+        "cfo_yoy_pct": 113.51529102268991,
+        "simple_fcf_yoy_pct": 129.48024948024948
+      },
+      "prior_same_filing_comparable": true,
+      "prior_period_end": "2024-12-28",
+      "notes": "Continuing operations CFO excludes ZT discontinued manufacturing CFO of 1216 million in 2025. PPE purchases continuing only. 10-K/A accession 0000002488-26-000021 corrects MD&A client ASP/unit shipment, not these financial statement lines."
+    },
+    {
+      "cik": "0001045810",
+      "period_end": "2026-01-25",
+      "period_start": "2025-01-27",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "available_date_bound": "2026-02-27",
+      "scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "capex_basis": "PPE_AND_INTANGIBLES",
+      "values_usd": {
+        "revenue": "215938000000",
+        "gross_profit": "153463000000",
+        "operating_income": "130387000000",
+        "cfo": "102718000000",
+        "capex": "6042000000"
+      },
+      "locators": {
+        "revenue": "Consolidated income/operations statement: revenue; period ending 2026-01-25",
+        "gross_profit": "Consolidated income/operations statement: gross profit; period ending 2026-01-25",
+        "operating_income": "Consolidated income/operations statement: operating income; period ending 2026-01-25",
+        "cfo": "Consolidated cash flow statement: operating cash flow; period ending 2026-01-25",
+        "capex": "Consolidated cash flow statement: cash purchases related to PPE and intangible assets (outflow magnitude); period ending 2026-01-25"
+      },
+      "metrics": {
+        "gross_margin_pct": 71.06808435754708,
+        "operating_margin_pct": 60.38168363141272,
+        "cfo_margin_pct": 47.56828348877919,
+        "capex_margin_pct": 2.7980253591308615,
+        "simple_fcf_usd": "96676000000",
+        "simple_fcf_margin_pct": 44.770258129648326,
+        "revenue_yoy_pct": 65.47353579009479,
+        "operating_income_yoy_pct": 60.07636305599548,
+        "cfo_yoy_pct": 60.273993977125556,
+        "simple_fcf_yoy_pct": 58.86809195931178
+      },
+      "prior_same_filing_comparable": true,
+      "prior_period_end": "2025-01-26",
+      "notes": "Cash purchases related to property/equipment and intangible assets; separate financing principal and other investments not deducted. Same 2026 10-K comparative columns."
+    }
+  ],
+  "blocked": [],
+  "pairwise": [
+    {
+      "issuers": [
+        "0000002488",
+        "0001045810"
+      ],
+      "periods_near": true,
+      "operating_comparison": "DESCRIPTIVE_ONLY",
+      "fcf_comparison": "BLOCKED_CAPEX_OR_PERIOD_MISMATCH"
+    }
+  ],
+  "limitations": [
+    "Manual original-filing transcription, not verified XBRL parser or complete amendment search.",
+    "Conservative filed date +2 calendar days, not verified intraday publication or full point-in-time coverage.",
+    "FCF is CFO minus reported cash capex only; not normalized FCFF or FCFE; excludes financing principal, acquisitions and other cash obligations.",
+    "US GAAP annual non-financial operating companies only; no valuation, forecast, ranking or order authority."
+  ],
+  "input_sha256": "06d69f54f09694a185d982dd2193fb6f50f6c11e28ab3d4d6debea4c387ebab8",
+  "code_sha256": "1d5299cb3b423562711486fbd269fd1fc62ce032da89b56d0a685f5ea831d8f6"
+}

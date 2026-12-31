@@ -1,0 +1,577 @@
+{
+  "runId": 46213089179,
+  "status": "HISTORICAL_SEGMENT_BRIDGE_ONLY",
+  "as_of": "2026-03-01",
+  "unit": "USD_MILLIONS",
+  "companies": [
+    {
+      "cik": "0000002488",
+      "rows": [
+        {
+          "period_end": "2023-12-30",
+          "accession": "0000002488-26-000018",
+          "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+          "available_date_bound": "2026-02-06",
+          "layout": "AMD_FY2025_RECAST",
+          "consolidated_revenue": 22680,
+          "consolidated_ebit": 401,
+          "segment_ebit_total": 4820,
+          "unallocated_cost_total": 4419,
+          "unallocated_costs": {
+            "Acquisition intangible amortization": 2811,
+            "SBC": 1384,
+            "Acquisition-related and other costs": 258,
+            "Restructuring": 0,
+            "Contract manufacturer inventory loss (recovery)": 0,
+            "Licensing gain": -34,
+            "Other expense": 0
+          },
+          "unallocated_cost_revenue_pct": 19.484126984126984,
+          "consolidated_margin_pct": 1.7680776014109347,
+          "segment_margin_before_unallocated_pct": 21.252204585537918,
+          "segments": [
+            {
+              "id": "Data Center",
+              "revenue": 6496,
+              "ebit": 1267,
+              "revenue_share_pct": 28.641975308641975,
+              "margin_pct": 19.504310344827587
+            },
+            {
+              "id": "Client and Gaming",
+              "revenue": 10863,
+              "ebit": 925,
+              "revenue_share_pct": 47.8968253968254,
+              "margin_pct": 8.515143146460462
+            },
+            {
+              "id": "Embedded",
+              "revenue": 5321,
+              "ebit": 2628,
+              "revenue_share_pct": 23.461199294532626,
+              "margin_pct": 49.3892125540312
+            }
+          ],
+          "end_markets": null,
+          "submarket": {
+            "dimension": "SEGMENT",
+            "parent": "Client and Gaming",
+            "children": [
+              {
+                "id": "Client",
+                "revenue": 4651,
+                "parent_share_pct": 42.815060296419034,
+                "ebit": null
+              },
+              {
+                "id": "Gaming",
+                "revenue": 6212,
+                "parent_share_pct": 57.184939703580966,
+                "ebit": null
+              }
+            ]
+          },
+          "notes": "Note 4. 2025 reporting structure; comparative years as presented in 2025 filing, not contemporaneous historical segment facts. Continuing operations. Client and Gaming revenue split only; separate EBIT unavailable."
+        },
+        {
+          "period_end": "2024-12-28",
+          "accession": "0000002488-26-000018",
+          "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+          "available_date_bound": "2026-02-06",
+          "layout": "AMD_FY2025_RECAST",
+          "consolidated_revenue": 25785,
+          "consolidated_ebit": 1900,
+          "segment_ebit_total": 6090,
+          "unallocated_cost_total": 4190,
+          "unallocated_costs": {
+            "Acquisition intangible amortization": 2394,
+            "SBC": 1407,
+            "Acquisition-related and other costs": 186,
+            "Restructuring": 186,
+            "Contract manufacturer inventory loss (recovery)": 65,
+            "Licensing gain": -48,
+            "Other expense": 0
+          },
+          "unallocated_cost_revenue_pct": 16.249757611014157,
+          "consolidated_margin_pct": 7.36862516967229,
+          "segment_margin_before_unallocated_pct": 23.618382780686446,
+          "segments": [
+            {
+              "id": "Data Center",
+              "revenue": 12579,
+              "ebit": 3482,
+              "revenue_share_pct": 48.78417684700407,
+              "margin_pct": 27.681055727800302,
+              "revenue_yoy_pct": 93.64224137931035,
+              "ebit_yoy_pct": 174.82241515390686,
+              "revenue_change": 6083,
+              "revenue_change_contribution_pct": 195.9098228663446,
+              "margin_change_pp": 8.176745382972715
+            },
+            {
+              "id": "Client and Gaming",
+              "revenue": 9649,
+              "ebit": 1187,
+              "revenue_share_pct": 37.4209811906147,
+              "margin_pct": 12.301792931910043,
+              "revenue_yoy_pct": -11.17555003221946,
+              "ebit_yoy_pct": 28.324324324324323,
+              "revenue_change": -1214,
+              "revenue_change_contribution_pct": -39.09822866344606,
+              "margin_change_pp": 3.7866497854495815
+            },
+            {
+              "id": "Embedded",
+              "revenue": 3557,
+              "ebit": 1421,
+              "revenue_share_pct": 13.794841962381229,
+              "margin_pct": 39.94939555805454,
+              "revenue_yoy_pct": -33.15166322119902,
+              "ebit_yoy_pct": -45.928462709284624,
+              "revenue_change": -1764,
+              "revenue_change_contribution_pct": -56.81159420289855,
+              "margin_change_pp": -9.439816995976656
+            }
+          ],
+          "end_markets": null,
+          "submarket": {
+            "dimension": "SEGMENT",
+            "parent": "Client and Gaming",
+            "children": [
+              {
+                "id": "Client",
+                "revenue": 7054,
+                "parent_share_pct": 73.10602134936263,
+                "ebit": null,
+                "revenue_yoy_pct": 51.66630832079123
+              },
+              {
+                "id": "Gaming",
+                "revenue": 2595,
+                "parent_share_pct": 26.893978650637372,
+                "ebit": null,
+                "revenue_yoy_pct": -58.22601416613007
+              }
+            ]
+          },
+          "notes": "Note 4. 2025 reporting structure; comparative years as presented in 2025 filing, not contemporaneous historical segment facts. Continuing operations. Client and Gaming revenue split only; separate EBIT unavailable.",
+          "ebit_change_reconciliation": {
+            "segment_ebit_change": 1270,
+            "unallocated_cost_change": -229,
+            "consolidated_ebit_change": 1499
+          }
+        },
+        {
+          "period_end": "2025-12-27",
+          "accession": "0000002488-26-000018",
+          "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+          "available_date_bound": "2026-02-06",
+          "layout": "AMD_FY2025_RECAST",
+          "consolidated_revenue": 34639,
+          "consolidated_ebit": 3694,
+          "segment_ebit_total": 7701,
+          "unallocated_cost_total": 4007,
+          "unallocated_costs": {
+            "Acquisition intangible amortization": 2254,
+            "SBC": 1638,
+            "Acquisition-related and other costs": 228,
+            "Restructuring": 0,
+            "Contract manufacturer inventory loss (recovery)": -67,
+            "Licensing gain": -67,
+            "Other expense": 21
+          },
+          "unallocated_cost_revenue_pct": 11.567885908946563,
+          "consolidated_margin_pct": 10.664280146655504,
+          "segment_margin_before_unallocated_pct": 22.232166055602068,
+          "segments": [
+            {
+              "id": "Data Center",
+              "revenue": 16635,
+              "ebit": 3603,
+              "revenue_share_pct": 48.02390369236987,
+              "margin_pct": 21.659152389540125,
+              "revenue_yoy_pct": 32.24421655139518,
+              "ebit_yoy_pct": 3.4750143595634695,
+              "revenue_change": 4056,
+              "revenue_change_contribution_pct": 45.80980347865371,
+              "margin_change_pp": -6.021903338260177
+            },
+            {
+              "id": "Client and Gaming",
+              "revenue": 14550,
+              "ebit": 2855,
+              "revenue_share_pct": 42.00467680937671,
+              "margin_pct": 19.621993127147768,
+              "revenue_yoy_pct": 50.79282827235983,
+              "ebit_yoy_pct": 140.5223251895535,
+              "revenue_change": 4901,
+              "revenue_change_contribution_pct": 55.353512536706575,
+              "margin_change_pp": 7.3202001952377245
+            },
+            {
+              "id": "Embedded",
+              "revenue": 3454,
+              "ebit": 1243,
+              "revenue_share_pct": 9.971419498253415,
+              "margin_pct": 35.98726114649681,
+              "revenue_yoy_pct": -2.8956986224346357,
+              "ebit_yoy_pct": -12.526389866291344,
+              "revenue_change": -103,
+              "revenue_change_contribution_pct": -1.163316015360289,
+              "margin_change_pp": -3.9621344115577273
+            }
+          ],
+          "end_markets": null,
+          "submarket": {
+            "dimension": "SEGMENT",
+            "parent": "Client and Gaming",
+            "children": [
+              {
+                "id": "Client",
+                "revenue": 10640,
+                "parent_share_pct": 73.12714776632302,
+                "ebit": null,
+                "revenue_yoy_pct": 50.836404876665725
+              },
+              {
+                "id": "Gaming",
+                "revenue": 3910,
+                "parent_share_pct": 26.872852233676976,
+                "ebit": null,
+                "revenue_yoy_pct": 50.67437379576108
+              }
+            ]
+          },
+          "notes": "Note 4. 2025 reporting structure; comparative years as presented in 2025 filing, not contemporaneous historical segment facts. Continuing operations. Client and Gaming revenue split only; separate EBIT unavailable.",
+          "ebit_change_reconciliation": {
+            "segment_ebit_change": 1611,
+            "unallocated_cost_change": -183,
+            "consolidated_ebit_change": 1794
+          }
+        }
+      ],
+      "valuation_status": "BLOCKED_NO_SEGMENT_CASH_FLOW_OR_VALUATION_ASSUMPTIONS",
+      "sotp_value": null
+    },
+    {
+      "cik": "0001045810",
+      "rows": [
+        {
+          "period_end": "2024-01-28",
+          "accession": "0001045810-26-000021",
+          "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+          "available_date_bound": "2026-02-27",
+          "layout": "NVDA_FY2026_REPORT",
+          "consolidated_revenue": 60922,
+          "consolidated_ebit": 32972,
+          "segment_ebit_total": 37862,
+          "unallocated_cost_total": 4890,
+          "unallocated_costs": {
+            "SBC": 3549,
+            "Unallocated operating expenses": 728,
+            "Acquisition-related and other costs": 613
+          },
+          "unallocated_cost_revenue_pct": 8.026657036866814,
+          "consolidated_margin_pct": 54.121663766783755,
+          "segment_margin_before_unallocated_pct": 62.14832080365057,
+          "segments": [
+            {
+              "id": "Compute & Networking",
+              "revenue": 47405,
+              "ebit": 32016,
+              "revenue_share_pct": 77.81261284921703,
+              "margin_pct": 67.5371796224027
+            },
+            {
+              "id": "Graphics",
+              "revenue": 13517,
+              "ebit": 5846,
+              "revenue_share_pct": 22.187387150782968,
+              "margin_pct": 43.249241695642525
+            }
+          ],
+          "end_markets": [
+            {
+              "id": "Data Center",
+              "revenue": 47525,
+              "revenue_share_pct": 78.00958602803586,
+              "ebit": null
+            },
+            {
+              "id": "Gaming",
+              "revenue": 10447,
+              "revenue_share_pct": 17.148156659334887,
+              "ebit": null
+            },
+            {
+              "id": "Professional Visualization",
+              "revenue": 1553,
+              "revenue_share_pct": 2.5491612225468634,
+              "ebit": null
+            },
+            {
+              "id": "Automotive",
+              "revenue": 1091,
+              "revenue_share_pct": 1.7908144840944158,
+              "ebit": null
+            },
+            {
+              "id": "OEM and Other",
+              "revenue": 306,
+              "revenue_share_pct": 0.5022816059879847,
+              "ebit": null
+            }
+          ],
+          "submarket": {
+            "dimension": "END_MARKET",
+            "parent": "Data Center",
+            "children": [
+              {
+                "id": "Compute",
+                "revenue": 38950,
+                "parent_share_pct": 81.95686480799579,
+                "ebit": null
+              },
+              {
+                "id": "Networking",
+                "revenue": 8575,
+                "parent_share_pct": 18.043135192004208,
+                "ebit": null
+              }
+            ]
+          },
+          "notes": "Note 16 segment reconciliation and end market revenue. Segment EBIT excludes unallocated costs. End market is separate dimension, not a segment-to-market crosswalk."
+        },
+        {
+          "period_end": "2025-01-26",
+          "accession": "0001045810-26-000021",
+          "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+          "available_date_bound": "2026-02-27",
+          "layout": "NVDA_FY2026_REPORT",
+          "consolidated_revenue": 130497,
+          "consolidated_ebit": 81453,
+          "segment_ebit_total": 87960,
+          "unallocated_cost_total": 6507,
+          "unallocated_costs": {
+            "SBC": 4737,
+            "Unallocated operating expenses": 1171,
+            "Acquisition-related and other costs": 599
+          },
+          "unallocated_cost_revenue_pct": 4.98632152463275,
+          "consolidated_margin_pct": 62.417526839697466,
+          "segment_margin_before_unallocated_pct": 67.40384836433022,
+          "segments": [
+            {
+              "id": "Compute & Networking",
+              "revenue": 116193,
+              "ebit": 82875,
+              "revenue_share_pct": 89.0388284788156,
+              "margin_pct": 71.32529498334668,
+              "revenue_yoy_pct": 145.10705621769856,
+              "ebit_yoy_pct": 158.85494752623688,
+              "revenue_change": 68788,
+              "revenue_change_contribution_pct": 98.86884656845132,
+              "margin_change_pp": 3.7881153609439764
+            },
+            {
+              "id": "Graphics",
+              "revenue": 14304,
+              "ebit": 5085,
+              "revenue_share_pct": 10.961171521184395,
+              "margin_pct": 35.5494966442953,
+              "revenue_yoy_pct": 5.822297847155434,
+              "ebit_yoy_pct": -13.01744782757441,
+              "revenue_change": 787,
+              "revenue_change_contribution_pct": 1.1311534315486884,
+              "margin_change_pp": -7.699745051347222
+            }
+          ],
+          "end_markets": [
+            {
+              "id": "Data Center",
+              "revenue": 115186,
+              "revenue_share_pct": 88.26716322980604,
+              "ebit": null,
+              "revenue_yoy_pct": 142.36927932667018
+            },
+            {
+              "id": "Gaming",
+              "revenue": 11350,
+              "revenue_share_pct": 8.697517950604228,
+              "ebit": null,
+              "revenue_yoy_pct": 8.643629750167513
+            },
+            {
+              "id": "Professional Visualization",
+              "revenue": 1878,
+              "revenue_share_pct": 1.4391135428400652,
+              "ebit": null,
+              "revenue_yoy_pct": 20.927237604636186
+            },
+            {
+              "id": "Automotive",
+              "revenue": 1694,
+              "revenue_share_pct": 1.2981141328919439,
+              "ebit": null,
+              "revenue_yoy_pct": 55.27039413382218
+            },
+            {
+              "id": "OEM and Other",
+              "revenue": 389,
+              "revenue_share_pct": 0.2980911438577132,
+              "ebit": null,
+              "revenue_yoy_pct": 27.124183006535947
+            }
+          ],
+          "submarket": {
+            "dimension": "END_MARKET",
+            "parent": "Data Center",
+            "children": [
+              {
+                "id": "Compute",
+                "revenue": 102196,
+                "parent_share_pct": 88.72258781449135,
+                "ebit": null,
+                "revenue_yoy_pct": 162.37740693196406
+              },
+              {
+                "id": "Networking",
+                "revenue": 12990,
+                "parent_share_pct": 11.277412185508656,
+                "ebit": null,
+                "revenue_yoy_pct": 51.4868804664723
+              }
+            ]
+          },
+          "notes": "Note 16 segment reconciliation and end market revenue. Segment EBIT excludes unallocated costs. End market is separate dimension, not a segment-to-market crosswalk.",
+          "ebit_change_reconciliation": {
+            "segment_ebit_change": 50098,
+            "unallocated_cost_change": 1617,
+            "consolidated_ebit_change": 48481
+          }
+        },
+        {
+          "period_end": "2026-01-25",
+          "accession": "0001045810-26-000021",
+          "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+          "available_date_bound": "2026-02-27",
+          "layout": "NVDA_FY2026_REPORT",
+          "consolidated_revenue": 215938,
+          "consolidated_ebit": 130387,
+          "segment_ebit_total": 139297,
+          "unallocated_cost_total": 8910,
+          "unallocated_costs": {
+            "SBC": 6386,
+            "Unallocated operating expenses": 1997,
+            "Acquisition-related and other costs": 527
+          },
+          "unallocated_cost_revenue_pct": 4.126184367735183,
+          "consolidated_margin_pct": 60.38168363141272,
+          "segment_margin_before_unallocated_pct": 64.5078679991479,
+          "segments": [
+            {
+              "id": "Compute & Networking",
+              "revenue": 193479,
+              "ebit": 130141,
+              "revenue_share_pct": 89.59932943715326,
+              "margin_pct": 67.26363067826482,
+              "revenue_yoy_pct": 66.51519454700369,
+              "ebit_yoy_pct": 57.032880844645554,
+              "revenue_change": 77286,
+              "revenue_change_contribution_pct": 90.45540197329152,
+              "margin_change_pp": -4.061664305081862
+            },
+            {
+              "id": "Graphics",
+              "revenue": 22459,
+              "ebit": 9156,
+              "revenue_share_pct": 10.400670562846743,
+              "margin_pct": 40.7676209982635,
+              "revenue_yoy_pct": 57.01202460850112,
+              "ebit_yoy_pct": 80.0589970501475,
+              "revenue_change": 8155,
+              "revenue_change_contribution_pct": 9.544598026708488,
+              "margin_change_pp": 5.2181243539682
+            }
+          ],
+          "end_markets": [
+            {
+              "id": "Data Center",
+              "revenue": 193737,
+              "revenue_share_pct": 89.718808176421,
+              "ebit": null,
+              "revenue_yoy_pct": 68.19491952146963
+            },
+            {
+              "id": "Gaming",
+              "revenue": 16042,
+              "revenue_share_pct": 7.428984245477869,
+              "ebit": null,
+              "revenue_yoy_pct": 41.33920704845815
+            },
+            {
+              "id": "Professional Visualization",
+              "revenue": 3191,
+              "revenue_share_pct": 1.4777389806333299,
+              "ebit": null,
+              "revenue_yoy_pct": 69.91480298189563
+            },
+            {
+              "id": "Automotive",
+              "revenue": 2349,
+              "revenue_share_pct": 1.087812242402912,
+              "ebit": null,
+              "revenue_yoy_pct": 38.66587957497048
+            },
+            {
+              "id": "OEM and Other",
+              "revenue": 619,
+              "revenue_share_pct": 0.28665635506487974,
+              "ebit": null,
+              "revenue_yoy_pct": 59.12596401028278
+            }
+          ],
+          "submarket": {
+            "dimension": "END_MARKET",
+            "parent": "Data Center",
+            "children": [
+              {
+                "id": "Compute",
+                "revenue": 162361,
+                "parent_share_pct": 83.80484884147066,
+                "ebit": null,
+                "revenue_yoy_pct": 58.87216720810991
+              },
+              {
+                "id": "Networking",
+                "revenue": 31376,
+                "parent_share_pct": 16.195151158529345,
+                "ebit": null,
+                "revenue_yoy_pct": 141.53964588144726
+              }
+            ]
+          },
+          "notes": "Note 16 segment reconciliation and end market revenue. Segment EBIT excludes unallocated costs. End market is separate dimension, not a segment-to-market crosswalk.",
+          "ebit_change_reconciliation": {
+            "segment_ebit_change": 51337,
+            "unallocated_cost_change": 2403,
+            "consolidated_ebit_change": 48934
+          }
+        }
+      ],
+      "valuation_status": "BLOCKED_NO_SEGMENT_CASH_FLOW_OR_VALUATION_ASSUMPTIONS",
+      "sotp_value": null
+    }
+  ],
+  "blocked": [],
+  "limitations": [
+    "All comparative columns available only from selected latest historical filing; not original historical segment availability.",
+    "Market categories and operating segments are distinct; child categories have revenue only, no allocated EBIT.",
+    "Shared costs include real recurring expenses and net credits; retained in consolidated reconciliation. No segment FCF, assets, normalized margins, SOTP or peer ranking. Manual source transcription, no raw payload hash or independent source audit."
+  ],
+  "input_hashes": [
+    "726ea2fa9534e1cc61af96f7ea94911929e224592392b757536a32b7f3f2214c",
+    "7e4e088659ee5ef072f32b95a9b30c20218496297e807db8477e9bb9cade0737"
+  ],
+  "code_sha256": "9c17c478d2c1cf2e41495df2a8754623afed15c4bbd4ea9ab86562d8be4beac5"
+}

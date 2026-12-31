@@ -1,0 +1,141 @@
+{
+  "schema": "qt-earnings-bridge-v1",
+  "as_of": "2026-03-01",
+  "rows": [
+    {
+      "cik": "0001045810",
+      "cash_flow_scope": "CONSOLIDATED_NO_DISCONTINUED",
+      "facts": {
+        "sbc_cfo_addback": {
+          "value": "6386",
+          "locator": "Consolidated Statements of Cash Flows, Stock-based compensation expense"
+        },
+        "basic_shares": {
+          "value": "24359",
+          "locator": "Note 4 Net Income Per Share, FY2026 basic weighted average shares"
+        },
+        "diluted_shares": {
+          "value": "24514",
+          "locator": "Note 4 Net Income Per Share, FY2026 diluted weighted average shares"
+        },
+        "prior_basic_shares": {
+          "value": "24555",
+          "locator": "Note 4 FY2025 basic weighted average shares"
+        },
+        "prior_diluted_shares": {
+          "value": "24804",
+          "locator": "Note 4 FY2025 diluted weighted average shares"
+        },
+        "depreciation_amortization": {
+          "value": "2843",
+          "locator": "Consolidated Statements of Cash Flows, Depreciation and amortization"
+        },
+        "acquisition_intangible_amortization": null
+      },
+      "events": [
+        {
+          "id": "H20_FY26_Q1",
+          "kind": "EXPORT_CONTROL",
+          "basis": "GROSS_EVENT_CHARGE_NOT_ANNUAL_NET",
+          "treatment": "RETAIN_REPORTED_BASE",
+          "fact": {
+            "value": "4500",
+            "locator": "MD&A / export controls: Q1 FY2026 H20 excess inventory and purchase obligation charge, approximate"
+          }
+        },
+        {
+          "id": "ACQUISITION_OTHER_FY26",
+          "kind": "ACQUISITION_OTHER",
+          "basis": "RECURRING_ACCOUNTING_EXPENSE",
+          "treatment": "RETAIN_REPORTED_BASE",
+          "fact": {
+            "value": "527",
+            "locator": "Note segment reconciliation: Acquisition-related and other costs"
+          }
+        }
+      ],
+      "notes": "SBC cash flow addback is expense not realized dilution cost. H20 initial charge is not a verified full-year net standalone adjustment. D&A includes amortization; maintenance capex not disclosed separately.",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "period_start": "2025-01-27",
+      "period_end": "2026-01-25",
+      "currency": "USD",
+      "scale": "1000000",
+      "share_basis": "SAME_FILING_WEIGHTED_AVERAGE_SPLIT_ADJUSTED"
+    },
+    {
+      "cik": "0000002488",
+      "cash_flow_scope": "CONSOLIDATED_CONTINUING",
+      "facts": {
+        "sbc_cfo_addback": {
+          "value": "1638",
+          "locator": "Consolidated Statements of Cash Flows, continuing operations, Stock-based compensation"
+        },
+        "basic_shares": {
+          "value": "1624",
+          "locator": "Note 13 Earnings Per Share, 2025 basic weighted average shares"
+        },
+        "diluted_shares": {
+          "value": "1636",
+          "locator": "Note 13 2025 diluted weighted average shares"
+        },
+        "prior_basic_shares": {
+          "value": "1620",
+          "locator": "Note 13 2024 basic weighted average shares"
+        },
+        "prior_diluted_shares": {
+          "value": "1637",
+          "locator": "Note 13 2024 diluted weighted average shares"
+        },
+        "depreciation_amortization": {
+          "value": "750",
+          "locator": "Consolidated Statements of Cash Flows, Depreciation and amortization, separate from acquisition amortization"
+        },
+        "acquisition_intangible_amortization": {
+          "value": "2254",
+          "locator": "Consolidated Statements of Cash Flows, Amortization of acquisition-related intangibles"
+        }
+      },
+      "events": [
+        {
+          "id": "MI308_FY25_NET",
+          "kind": "EXPORT_CONTROL",
+          "basis": "ANNUAL_NET_CHARGE",
+          "treatment": "RETAIN_REPORTED_BASE",
+          "fact": {
+            "value": "440",
+            "locator": "Note 3 / MD&A: approximate net MI308 inventory and related charges, 800 initial less 360 reversal"
+          }
+        },
+        {
+          "id": "ACQUISITION_AMORT_FY25",
+          "kind": "ACQUISITION_AMORTIZATION",
+          "basis": "RECURRING_ACCOUNTING_EXPENSE",
+          "treatment": "RETAIN_REPORTED_BASE",
+          "fact": {
+            "value": "2254",
+            "locator": "Note 4 Segment Reporting, acquisition-related intangible amortization"
+          }
+        },
+        {
+          "id": "ACQUISITION_OTHER_FY25",
+          "kind": "ACQUISITION_OTHER",
+          "basis": "RECURRING_ACCOUNTING_EXPENSE",
+          "treatment": "RETAIN_REPORTED_BASE",
+          "fact": {
+            "value": "228",
+            "locator": "Note 4 Segment Reporting, acquisition-related and other costs"
+          }
+        }
+      ],
+      "notes": "AMD continuing CFO only. Acquisition intangible amortization is separate from D&A in cash flow reconciliation; not automatically excluded from EBIT. Weighted average shares refer to whole issuer; not current outstanding shares. MI308 annual net charge is approximate.",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "period_start": "2024-12-29",
+      "period_end": "2025-12-27",
+      "currency": "USD",
+      "scale": "1000000",
+      "share_basis": "SAME_FILING_WEIGHTED_AVERAGE_SPLIT_ADJUSTED"
+    }
+  ]
+}

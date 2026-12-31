@@ -1,0 +1,24 @@
+name: Technical Lab segment bridge
+on:
+  pull_request:
+    paths:
+      - 'research/technical-lab/*segment_bridge*'
+      - '.github/workflows/technical-lab-segment-bridge.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python research/technical-lab/test_segment_bridge.py
+      - name: Run historical segment bridge
+        run: |
+          a=research/technical-lab/multicycle_filing_facts.json
+          b=research/technical-lab/segment_bridge_pilot.json
+          python research/technical-lab/segment_bridge.py "$a" "$(sha256sum "$a" | cut -d' ' -f1)" "$b" "$(sha256sum "$b" | cut -d' ' -f1)" "$RUNNER_TEMP/segment.json"

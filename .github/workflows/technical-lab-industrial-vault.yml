@@ -1,0 +1,26 @@
+name: Technical Lab industrial Vault export offline verification
+on:
+  pull_request:
+    paths:
+      - 'research/technical-lab/industrial_vault_export.py'
+      - 'research/technical-lab/test_industrial_vault_export.py'
+      - 'research/technical-lab/industrial_vault_pack.py'
+      - 'research/technical-lab/test_industrial_vault_pack.py'
+      - '.github/workflows/technical-lab-industrial-vault.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install openpyxl==3.1.5
+      - name: Verify private export and network-free research
+        run: |
+          python research/technical-lab/test_industrial_vault_export.py
+          python research/technical-lab/test_industrial_vault_pack.py

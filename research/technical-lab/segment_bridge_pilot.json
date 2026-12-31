@@ -1,0 +1,468 @@
+{
+  "schema": "qt-segment-bridge-v1",
+  "as_of": "2026-03-01",
+  "rows": [
+    {
+      "cik": "0001045810",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "filed": "2026-02-25",
+      "period_end": "2026-01-25",
+      "layout": "NVDA_FY2026_REPORT",
+      "currency": "USD",
+      "scale": "1000000",
+      "consolidated_revenue": 215938,
+      "consolidated_ebit": 130387,
+      "segments": [
+        {
+          "id": "Compute & Networking",
+          "revenue": 193479,
+          "ebit": 130141
+        },
+        {
+          "id": "Graphics",
+          "revenue": 22459,
+          "ebit": 9156
+        }
+      ],
+      "end_markets": [
+        {
+          "id": "Data Center",
+          "revenue": 193737
+        },
+        {
+          "id": "Gaming",
+          "revenue": 16042
+        },
+        {
+          "id": "Professional Visualization",
+          "revenue": 3191
+        },
+        {
+          "id": "Automotive",
+          "revenue": 2349
+        },
+        {
+          "id": "OEM and Other",
+          "revenue": 619
+        }
+      ],
+      "submarkets": [
+        {
+          "parent": "Data Center",
+          "dimension": "END_MARKET",
+          "children": [
+            {
+              "id": "Compute",
+              "revenue": 162361
+            },
+            {
+              "id": "Networking",
+              "revenue": 31376
+            }
+          ]
+        }
+      ],
+      "unallocated_costs": [
+        {
+          "id": "SBC",
+          "amount": 6386
+        },
+        {
+          "id": "Unallocated operating expenses",
+          "amount": 1997
+        },
+        {
+          "id": "Acquisition-related and other costs",
+          "amount": 527
+        }
+      ],
+      "notes": "Note 16 segment reconciliation and end market revenue. Segment EBIT excludes unallocated costs. End market is separate dimension, not a segment-to-market crosswalk."
+    },
+    {
+      "cik": "0001045810",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "filed": "2026-02-25",
+      "period_end": "2025-01-26",
+      "layout": "NVDA_FY2026_REPORT",
+      "currency": "USD",
+      "scale": "1000000",
+      "consolidated_revenue": 130497,
+      "consolidated_ebit": 81453,
+      "segments": [
+        {
+          "id": "Compute & Networking",
+          "revenue": 116193,
+          "ebit": 82875
+        },
+        {
+          "id": "Graphics",
+          "revenue": 14304,
+          "ebit": 5085
+        }
+      ],
+      "end_markets": [
+        {
+          "id": "Data Center",
+          "revenue": 115186
+        },
+        {
+          "id": "Gaming",
+          "revenue": 11350
+        },
+        {
+          "id": "Professional Visualization",
+          "revenue": 1878
+        },
+        {
+          "id": "Automotive",
+          "revenue": 1694
+        },
+        {
+          "id": "OEM and Other",
+          "revenue": 389
+        }
+      ],
+      "submarkets": [
+        {
+          "parent": "Data Center",
+          "dimension": "END_MARKET",
+          "children": [
+            {
+              "id": "Compute",
+              "revenue": 102196
+            },
+            {
+              "id": "Networking",
+              "revenue": 12990
+            }
+          ]
+        }
+      ],
+      "unallocated_costs": [
+        {
+          "id": "SBC",
+          "amount": 4737
+        },
+        {
+          "id": "Unallocated operating expenses",
+          "amount": 1171
+        },
+        {
+          "id": "Acquisition-related and other costs",
+          "amount": 599
+        }
+      ],
+      "notes": "Note 16 segment reconciliation and end market revenue. Segment EBIT excludes unallocated costs. End market is separate dimension, not a segment-to-market crosswalk."
+    },
+    {
+      "cik": "0001045810",
+      "accession": "0001045810-26-000021",
+      "source": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "filed": "2026-02-25",
+      "period_end": "2024-01-28",
+      "layout": "NVDA_FY2026_REPORT",
+      "currency": "USD",
+      "scale": "1000000",
+      "consolidated_revenue": 60922,
+      "consolidated_ebit": 32972,
+      "segments": [
+        {
+          "id": "Compute & Networking",
+          "revenue": 47405,
+          "ebit": 32016
+        },
+        {
+          "id": "Graphics",
+          "revenue": 13517,
+          "ebit": 5846
+        }
+      ],
+      "end_markets": [
+        {
+          "id": "Data Center",
+          "revenue": 47525
+        },
+        {
+          "id": "Gaming",
+          "revenue": 10447
+        },
+        {
+          "id": "Professional Visualization",
+          "revenue": 1553
+        },
+        {
+          "id": "Automotive",
+          "revenue": 1091
+        },
+        {
+          "id": "OEM and Other",
+          "revenue": 306
+        }
+      ],
+      "submarkets": [
+        {
+          "parent": "Data Center",
+          "dimension": "END_MARKET",
+          "children": [
+            {
+              "id": "Compute",
+              "revenue": 38950
+            },
+            {
+              "id": "Networking",
+              "revenue": 8575
+            }
+          ]
+        }
+      ],
+      "unallocated_costs": [
+        {
+          "id": "SBC",
+          "amount": 3549
+        },
+        {
+          "id": "Unallocated operating expenses",
+          "amount": 728
+        },
+        {
+          "id": "Acquisition-related and other costs",
+          "amount": 613
+        }
+      ],
+      "notes": "Note 16 segment reconciliation and end market revenue. Segment EBIT excludes unallocated costs. End market is separate dimension, not a segment-to-market crosswalk."
+    },
+    {
+      "cik": "0000002488",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "filed": "2026-02-04",
+      "period_end": "2025-12-27",
+      "layout": "AMD_FY2025_RECAST",
+      "currency": "USD",
+      "scale": "1000000",
+      "consolidated_revenue": 34639,
+      "consolidated_ebit": 3694,
+      "segments": [
+        {
+          "id": "Data Center",
+          "revenue": 16635,
+          "ebit": 3603
+        },
+        {
+          "id": "Client and Gaming",
+          "revenue": 14550,
+          "ebit": 2855
+        },
+        {
+          "id": "Embedded",
+          "revenue": 3454,
+          "ebit": 1243
+        }
+      ],
+      "end_markets": null,
+      "submarkets": [
+        {
+          "parent": "Client and Gaming",
+          "dimension": "SEGMENT",
+          "children": [
+            {
+              "id": "Client",
+              "revenue": 10640
+            },
+            {
+              "id": "Gaming",
+              "revenue": 3910
+            }
+          ]
+        }
+      ],
+      "unallocated_costs": [
+        {
+          "id": "Acquisition intangible amortization",
+          "amount": 2254
+        },
+        {
+          "id": "SBC",
+          "amount": 1638
+        },
+        {
+          "id": "Acquisition-related and other costs",
+          "amount": 228
+        },
+        {
+          "id": "Restructuring",
+          "amount": 0
+        },
+        {
+          "id": "Contract manufacturer inventory loss (recovery)",
+          "amount": -67
+        },
+        {
+          "id": "Licensing gain",
+          "amount": -67
+        },
+        {
+          "id": "Other expense",
+          "amount": 21
+        }
+      ],
+      "notes": "Note 4. 2025 reporting structure; comparative years as presented in 2025 filing, not contemporaneous historical segment facts. Continuing operations. Client and Gaming revenue split only; separate EBIT unavailable."
+    },
+    {
+      "cik": "0000002488",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "filed": "2026-02-04",
+      "period_end": "2024-12-28",
+      "layout": "AMD_FY2025_RECAST",
+      "currency": "USD",
+      "scale": "1000000",
+      "consolidated_revenue": 25785,
+      "consolidated_ebit": 1900,
+      "segments": [
+        {
+          "id": "Data Center",
+          "revenue": 12579,
+          "ebit": 3482
+        },
+        {
+          "id": "Client and Gaming",
+          "revenue": 9649,
+          "ebit": 1187
+        },
+        {
+          "id": "Embedded",
+          "revenue": 3557,
+          "ebit": 1421
+        }
+      ],
+      "end_markets": null,
+      "submarkets": [
+        {
+          "parent": "Client and Gaming",
+          "dimension": "SEGMENT",
+          "children": [
+            {
+              "id": "Client",
+              "revenue": 7054
+            },
+            {
+              "id": "Gaming",
+              "revenue": 2595
+            }
+          ]
+        }
+      ],
+      "unallocated_costs": [
+        {
+          "id": "Acquisition intangible amortization",
+          "amount": 2394
+        },
+        {
+          "id": "SBC",
+          "amount": 1407
+        },
+        {
+          "id": "Acquisition-related and other costs",
+          "amount": 186
+        },
+        {
+          "id": "Restructuring",
+          "amount": 186
+        },
+        {
+          "id": "Contract manufacturer inventory loss (recovery)",
+          "amount": 65
+        },
+        {
+          "id": "Licensing gain",
+          "amount": -48
+        },
+        {
+          "id": "Other expense",
+          "amount": 0
+        }
+      ],
+      "notes": "Note 4. 2025 reporting structure; comparative years as presented in 2025 filing, not contemporaneous historical segment facts. Continuing operations. Client and Gaming revenue split only; separate EBIT unavailable."
+    },
+    {
+      "cik": "0000002488",
+      "accession": "0000002488-26-000018",
+      "source": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+      "filed": "2026-02-04",
+      "period_end": "2023-12-30",
+      "layout": "AMD_FY2025_RECAST",
+      "currency": "USD",
+      "scale": "1000000",
+      "consolidated_revenue": 22680,
+      "consolidated_ebit": 401,
+      "segments": [
+        {
+          "id": "Data Center",
+          "revenue": 6496,
+          "ebit": 1267
+        },
+        {
+          "id": "Client and Gaming",
+          "revenue": 10863,
+          "ebit": 925
+        },
+        {
+          "id": "Embedded",
+          "revenue": 5321,
+          "ebit": 2628
+        }
+      ],
+      "end_markets": null,
+      "submarkets": [
+        {
+          "parent": "Client and Gaming",
+          "dimension": "SEGMENT",
+          "children": [
+            {
+              "id": "Client",
+              "revenue": 4651
+            },
+            {
+              "id": "Gaming",
+              "revenue": 6212
+            }
+          ]
+        }
+      ],
+      "unallocated_costs": [
+        {
+          "id": "Acquisition intangible amortization",
+          "amount": 2811
+        },
+        {
+          "id": "SBC",
+          "amount": 1384
+        },
+        {
+          "id": "Acquisition-related and other costs",
+          "amount": 258
+        },
+        {
+          "id": "Restructuring",
+          "amount": 0
+        },
+        {
+          "id": "Contract manufacturer inventory loss (recovery)",
+          "amount": 0
+        },
+        {
+          "id": "Licensing gain",
+          "amount": -34
+        },
+        {
+          "id": "Other expense",
+          "amount": 0
+        }
+      ],
+      "notes": "Note 4. 2025 reporting structure; comparative years as presented in 2025 filing, not contemporaneous historical segment facts. Continuing operations. Client and Gaming revenue split only; separate EBIT unavailable."
+    }
+  ]
+}

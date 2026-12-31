@@ -1,0 +1,224 @@
+{
+  "runId": 46204478336,
+  "head": "29b7c29d0c90dcd5a40bd5e035d1458e48b9c2e0",
+  "sourceSha256": "369cde4bf7a96cebfebed7a061990603aa5d172d2abede08d0f17e8f54258a42",
+  "status": "REVISED_HISTORY_DESCRIPTIVE_ONLY",
+  "coverage": {
+    "first": "1986-01",
+    "last": "2026-09",
+    "months": 489,
+    "regionsIncludingWorld": 5
+  },
+  "reconciliation": {
+    "regionalSumExceptions": 0,
+    "movingAverageExceptions": 0,
+    "regionalExamples": [],
+    "movingAverageExamples": []
+  },
+  "phaseCounts": {
+    "SLOWDOWN": 158,
+    "EXPANSION": 199,
+    "CONTRACTION": 73,
+    "RECOVERY": 44
+  },
+  "latest": {
+    "phase": "EXPANSION",
+    "growth": 146.78762310008003,
+    "acceleration": 15.381770462399317,
+    "regions": [
+      {
+        "region": "Americas",
+        "monthlyUsdBn": 75.805659,
+        "threeMonthAverageUsdBn": 65.57965266666666,
+        "threeMonthYoY": 191.73863982344574
+      },
+      {
+        "region": "Europe",
+        "monthlyUsdBn": 10.455938,
+        "threeMonthAverageUsdBn": 9.534931666666665,
+        "threeMonthYoY": 102.54021448670328
+      },
+      {
+        "region": "Japan",
+        "monthlyUsdBn": 7.369798,
+        "threeMonthAverageUsdBn": 6.599173,
+        "threeMonthYoY": 73.40753828713895
+      },
+      {
+        "region": "Asia Pacific",
+        "monthlyUsdBn": 102.698342,
+        "threeMonthAverageUsdBn": 90.86906566666667,
+        "threeMonthYoY": 133.35929522491176
+      },
+      {
+        "region": "Worldwide",
+        "monthlyUsdBn": 196.329737,
+        "threeMonthAverageUsdBn": 172.582823,
+        "threeMonthYoY": 146.78762310008003
+      }
+    ]
+  },
+  "annualSelected": [
+    {
+      "year": 1986,
+      "billingsUsdBn": 26.355359
+    },
+    {
+      "year": 1990,
+      "billingsUsdBn": 50.518932
+    },
+    {
+      "year": 1995,
+      "billingsUsdBn": 144.403681
+    },
+    {
+      "year": 2000,
+      "billingsUsdBn": 204.393623
+    },
+    {
+      "year": 2001,
+      "billingsUsdBn": 138.96261
+    },
+    {
+      "year": 2005,
+      "billingsUsdBn": 227.484137
+    },
+    {
+      "year": 2009,
+      "billingsUsdBn": 226.313366
+    },
+    {
+      "year": 2010,
+      "billingsUsdBn": 298.315115
+    },
+    {
+      "year": 2015,
+      "billingsUsdBn": 335.167861
+    },
+    {
+      "year": 2018,
+      "billingsUsdBn": 468.778285
+    },
+    {
+      "year": 2019,
+      "billingsUsdBn": 412.306976
+    },
+    {
+      "year": 2020,
+      "billingsUsdBn": 440.389358
+    },
+    {
+      "year": 2021,
+      "billingsUsdBn": 555.892514
+    },
+    {
+      "year": 2022,
+      "billingsUsdBn": 574.084194
+    },
+    {
+      "year": 2023,
+      "billingsUsdBn": 526.885425
+    },
+    {
+      "year": 2024,
+      "billingsUsdBn": 630.548606
+    },
+    {
+      "year": 2025,
+      "billingsUsdBn": 795.640305
+    }
+  ],
+  "recentPhases": [
+    {
+      "phase": "EXPANSION",
+      "start": "2021-12",
+      "end": "2022-02",
+      "months": 3
+    },
+    {
+      "phase": "SLOWDOWN",
+      "start": "2022-03",
+      "end": "2022-07",
+      "months": 5
+    },
+    {
+      "phase": "CONTRACTION",
+      "start": "2022-08",
+      "end": "2023-04",
+      "months": 9
+    },
+    {
+      "phase": "RECOVERY",
+      "start": "2023-05",
+      "end": "2023-10",
+      "months": 6
+    },
+    {
+      "phase": "EXPANSION",
+      "start": "2023-11",
+      "end": "2024-10",
+      "months": 12
+    },
+    {
+      "phase": "SLOWDOWN",
+      "start": "2024-11",
+      "end": "2025-03",
+      "months": 5
+    },
+    {
+      "phase": "EXPANSION",
+      "start": "2025-04",
+      "end": "2026-09",
+      "months": 18
+    }
+  ],
+  "lowestGrowthMonths": [
+    {
+      "month": "2001-09",
+      "yoy": -44.737460149259235
+    },
+    {
+      "month": "2001-10",
+      "yoy": -44.02436394338852
+    },
+    {
+      "month": "2001-12",
+      "yoy": -43.085264096648544
+    },
+    {
+      "month": "2001-08",
+      "yoy": -42.23569263650501
+    },
+    {
+      "month": "2001-11",
+      "yoy": -41.972735348158544
+    }
+  ],
+  "highestGrowthMonths": [
+    {
+      "month": "2026-09",
+      "yoy": 146.78762310008003
+    },
+    {
+      "month": "2026-08",
+      "yoy": 144.72374526480047
+    },
+    {
+      "month": "2026-07",
+      "yoy": 137.4239124086237
+    },
+    {
+      "month": "2026-06",
+      "yoy": 131.4058526376807
+    },
+    {
+      "month": "2026-05",
+      "yoy": 113.04670041966362
+    }
+  ],
+  "limitations": [
+    "Current revised nominal sales, not historical release vintages; no predictive claims.",
+    "Phase is single-series descriptive growth and three-month acceleration, not prior two-indicator US production model.",
+    "Geographic sales regions do not identify producer nationality; prices and product mix confound volumes."
+  ]
+}

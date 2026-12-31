@@ -1,0 +1,280 @@
+{
+  "status": "POST_HOC_DESCRIPTIVE_ONLY",
+  "sources": {
+    "wstsBlob": "7690505963ce90a4cb4f4f7543b2d0b4f2110790",
+    "usBlob": "252846a7c5d4a76c321332def19b388a60b15f1c"
+  },
+  "n": 49,
+  "counts": {
+    "SLOWDOWN": {
+      "MIXED_OR_FLAT": 5,
+      "EXPANSION": 1
+    },
+    "CONTRACTION": {
+      "MIXED_OR_FLAT": 4,
+      "CONTRACTION": 5
+    },
+    "RECOVERY": {
+      "MIXED_OR_FLAT": 5,
+      "EXPANSION": 1
+    },
+    "EXPANSION": {
+      "EXPANSION": 8,
+      "MIXED_OR_FLAT": 20
+    }
+  },
+  "matched": 13,
+  "classified": 15,
+  "rows": [
+    {
+      "period": "2022-07",
+      "us": "MIXED_OR_FLAT",
+      "world": "SLOWDOWN"
+    },
+    {
+      "period": "2022-08",
+      "us": "MIXED_OR_FLAT",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2022-09",
+      "us": "MIXED_OR_FLAT",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2022-10",
+      "us": "CONTRACTION",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2022-11",
+      "us": "CONTRACTION",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2022-12",
+      "us": "CONTRACTION",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2023-01",
+      "us": "CONTRACTION",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2023-02",
+      "us": "CONTRACTION",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2023-03",
+      "us": "MIXED_OR_FLAT",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2023-04",
+      "us": "MIXED_OR_FLAT",
+      "world": "CONTRACTION"
+    },
+    {
+      "period": "2023-05",
+      "us": "MIXED_OR_FLAT",
+      "world": "RECOVERY"
+    },
+    {
+      "period": "2023-06",
+      "us": "MIXED_OR_FLAT",
+      "world": "RECOVERY"
+    },
+    {
+      "period": "2023-07",
+      "us": "MIXED_OR_FLAT",
+      "world": "RECOVERY"
+    },
+    {
+      "period": "2023-08",
+      "us": "MIXED_OR_FLAT",
+      "world": "RECOVERY"
+    },
+    {
+      "period": "2023-09",
+      "us": "MIXED_OR_FLAT",
+      "world": "RECOVERY"
+    },
+    {
+      "period": "2023-10",
+      "us": "EXPANSION",
+      "world": "RECOVERY"
+    },
+    {
+      "period": "2023-11",
+      "us": "EXPANSION",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2023-12",
+      "us": "EXPANSION",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-01",
+      "us": "EXPANSION",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-02",
+      "us": "EXPANSION",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-03",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-04",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-05",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-06",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-07",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-08",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-09",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-10",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2024-11",
+      "us": "MIXED_OR_FLAT",
+      "world": "SLOWDOWN"
+    },
+    {
+      "period": "2024-12",
+      "us": "MIXED_OR_FLAT",
+      "world": "SLOWDOWN"
+    },
+    {
+      "period": "2025-01",
+      "us": "MIXED_OR_FLAT",
+      "world": "SLOWDOWN"
+    },
+    {
+      "period": "2025-02",
+      "us": "EXPANSION",
+      "world": "SLOWDOWN"
+    },
+    {
+      "period": "2025-03",
+      "us": "MIXED_OR_FLAT",
+      "world": "SLOWDOWN"
+    },
+    {
+      "period": "2025-04",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2025-05",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2025-06",
+      "us": "EXPANSION",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2025-07",
+      "us": "EXPANSION",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2025-08",
+      "us": "EXPANSION",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2025-11",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2025-12",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-01",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-02",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-03",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-04",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-05",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-06",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-07",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-08",
+      "us": "MIXED_OR_FLAT",
+      "world": "EXPANSION"
+    },
+    {
+      "period": "2026-09",
+      "us": "EXPANSION",
+      "world": "EXPANSION"
+    }
+  ],
+  "limitations": [
+    "Same reference month comparison, not lead/lag correlation or predictive accuracy.",
+    "WSTS revised data and US historical vintage previews use different scopes and phase definitions.",
+    "Earliest decision per reference month; exclude unavailable months; no new data retrieved."
+  ]
+}
