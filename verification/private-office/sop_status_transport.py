@@ -1,8 +1,8 @@
 """Read-only operational telemetry, isolated from synthetic Chart Lab commands.
-Only fixed role states, counts and timestamps may leave the local host.
+Default profile carries fixed summaries only. Work trace is separately gated.
 Existing mTLS client identity is reused, HMAC keys domain-separated.
 """
-import hashlib,hmac,json,re,secrets,time,ssl,threading
+import os,hashlib,hmac,json,re,secrets,time,ssl,threading
 from datetime import datetime,timezone
 from http.client import HTTPException
 from urllib.parse import urlsplit
@@ -177,12 +177,28 @@ def validate_report(report,base):
 # This is NOT a lease expiry, terminal event, or liveness assertion.
 UNRESOLVED_AFTER=900
 EXECUTION_STATES={"START_ONLY","END_UNCONFIRMED_STALE","FAILED","PARTIAL_REFERENCE","BLOCKED"}
+TRACE_PROFILE="WORK_TRACE_V1"
+REQUIRES=frozenset("""calendar event_calendar market_reference current_holdings cash open_orders risk_policy current_quotes intraday research_case committee_decision risk_opinion broker_orders fills close_finality department_receipts coverage blockers period_evidence actual_last_sessions reconciliation quarter_evidence mandate reconciled_nav policy alternatives independent_risk annual_evidence""".split())
+def validate_trace(t,state):
+    require(isinstance(t,dict) and set(t)=={"work","receiver","requires","cause","missing"})
+    require(isinstance(t["work"],str) and re.fullmatch("[0-9a-f]{16}",t["work"]))
+    require(t["receiver"] in ROLES+("FOUNDER",))
+    for key,allowed in (("requires",REQUIRES),("missing",REQUIRES|REPORT_CODES)):
+        items=t[key]
+        require(isinstance(items,list) and len(items)<=8 and all(isinstance(x,str) and x in allowed for x in items))
+        require(len(set(items))==len(items))
+    if state=="FAILED":require(t["cause"] in ("INPUT","PROCESS","UNKNOWN"))
+    elif state in ("PARTIAL_REFERENCE","BLOCKED"):require(t["cause"] in ("GAPS","UNKNOWN"))
+    else:require(t["cause"]=="UNCONFIRMED")
+    require(bool(t["missing"])==(t["cause"]=="GAPS"))
+
 def validate_execution(rows,base):
     require(isinstance(rows,list) and len(rows)<=10)
     previous=base["generated_at"]
     for x in rows:
-        require(isinstance(x,dict) and set(x)=={"role","state","started_at","ended_at"} and x["role"] in ROLES and isinstance(x["state"],str) and x["state"] in EXECUTION_STATES)
+        require(isinstance(x,dict) and set(x)-{"trace"}=={"role","state","started_at","ended_at"} and x["role"] in ROLES and isinstance(x["state"],str) and x["state"] in EXECUTION_STATES)
         require(counter(x["started_at"],2**40) and x["started_at"]<=previous)
+        if "trace" in x:validate_trace(x["trace"],x["state"])
         previous=x["started_at"]
         if x["state"] in ("START_ONLY","END_UNCONFIRMED_STALE"):
             require(x["ended_at"] is None)
@@ -214,7 +230,7 @@ def key_v2(k,direction):return hmac.new(k,b"qt-sop-status-v2:"+direction,hashlib
 def request_v2(now,k,*,profile=None):
     obj={"schema":SCHEMA_V2,"nonce":secrets.token_hex(16),"issued_at":now}
     if profile is not None:
-        require(profile==V2_PROFILE)
+        require(profile in (V2_PROFILE,TRACE_PROFILE))
         obj["profile"]=profile
     return sign(obj,key_v2(k,b"request"))
 
@@ -222,7 +238,9 @@ def wire_v2(body,now,request):
     """The original request identifies only the shared attempts contract."""
     validate_v2(body,now)
     if "profile" in request:
-        require(request["profile"]==V2_PROFILE and "quality" in body)
+        require(request["profile"] in (V2_PROFILE,TRACE_PROFILE) and "quality" in body)
+        if request["profile"]==V2_PROFILE and "execution" in body:
+            return {**body,"execution":[{k:v for k,v in row.items() if k!="trace"} for row in body["execution"]]}
         return body
     # Never erase a gap, downgrade stale to START_ONLY, or silently discard
     # an enabled extension. Incompatible peers must use the explicit v1 path.
@@ -268,7 +286,7 @@ def respond_v2(obj,now,rk,sk,loader,*,replay_guard):
     v=check(obj,key_v2(rk,b"request"))
     keys={"schema","nonce","issued_at"}
     require(set(v) in (keys,keys|{"profile"}) and v["schema"]==SCHEMA_V2 and isinstance(v["nonce"],str) and re.fullmatch(r"[a-f0-9]{32}",v["nonce"]))
-    require("profile" not in v or v["profile"]==V2_PROFILE)
+    require("profile" not in v or v["profile"] in (V2_PROFILE,TRACE_PROFILE))
     require(isinstance(replay_guard,ReplayGuard))
     now=replay_guard.reserve(v["nonce"],v["issued_at"],now)
     b=wire_v2(loader(),now,v)
@@ -284,7 +302,7 @@ def fetch_v2(lab):
     u=urlsplit(lab.url)
     require(u.scheme=="https" and u.hostname and u.port and not(u.username or u.password or u.query or u.fragment) and u.path=="/internal/v1/qt-chart-lab")
     require(lab.ctx.check_hostname and lab.ctx.verify_mode==ssl.CERT_REQUIRED)
-    obj=request_v2(int(time.time()),lab.rk,profile=V2_PROFILE)
+    obj=request_v2(int(time.time()),lab.rk,profile=TRACE_PROFILE if os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1" and os.getenv("QT_SOP_EXECUTION_ENABLED")=="1" else V2_PROFILE)
     url=u._replace(path=PATH_V2).geturl()
     with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=lab.ctx)).open(Request(url,data=canon(obj),headers={"Content-Type":"application/json"},method="POST"),timeout=5) as r:
         require(r.status==200 and r.geturl()==url)

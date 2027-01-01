@@ -99,14 +99,14 @@ def attempts(conn,now,*,rejected=None):
             if rejected is None:raise
             rejected.append(1)
     return sorted(out,key=lambda x:x["checked_at"],reverse=True)
-def execution_rows(conn,now,*,rejected=None):
+def execution_rows(conn,now,*,rejected=None,trace=False):
     """Project local ledger-recorded starts and terminals, never liveness."""
     starts=conn.execute("""SELECT aggregate_id,payload,occurred_at,ledger_id FROM ledger_events
         WHERE aggregate_type='SOPExecution' AND event_type='SOP_EXECUTION_STARTED'
         ORDER BY ledger_id DESC LIMIT 10""").fetchall()
-    return _project_executions(conn, now, starts, rejected)
+    return _project_executions(conn, now, starts, rejected, trace=trace)
 
-def _project_executions(conn, now, starts, rejected):
+def _project_executions(conn, now, starts, rejected, trace=False):
     from sop_execution import check_start, check_result, recovery_record
     out=[]
     def stamp(value):
@@ -124,6 +124,8 @@ def _project_executions(conn, now, starts, rejected):
             start = stamp(at)
             row = {"role": p["role"], "state": "END_UNCONFIRMED_STALE" if now-start>s.UNRESOLVED_AFTER else "START_ONLY",
                    "started_at": start, "ended_at": None}
+            cause="UNCONFIRMED"
+            missing=[]
             if len(events) == 2:
                 event, terminal_raw, terminal_at, terminal_id = events[1]
                 q = json.loads(terminal_raw)
@@ -135,15 +137,26 @@ def _project_executions(conn, now, starts, rejected):
                         raise ValueError("EXECUTION_RECOVERY_TIME")
                     if q != recovery_record(conn, p, occurrence, start_id, at):
                         raise ValueError("EXECUTION_RECOVERY_SCOPE")
-                elif event == "SOP_EXECUTION_FAILED" and q == p:
+                elif event == "SOP_EXECUTION_FAILED" and q in (p,dict(p,failure_code="INPUT"),dict(p,failure_code="PROCESS")):
+                    cause=q.get("failure_code","UNKNOWN")
                     row.update(state="FAILED", ended_at=stamp(terminal_at))
                 elif event == "SOP_EXECUTION_RECORDED" and set(q) == set(p) | {"artifact_id", "state"}:
                     receipt_id = check_result(conn, p, occurrence, start_id, at, q["artifact_id"], q["state"])
                     if receipt_id >= terminal_id:
                         raise ValueError("EXECUTION_SEQUENCE")
                     row.update(state=q["state"], ended_at=stamp(terminal_at))
+                    if trace:
+                        raw_result,=conn.execute("SELECT metadata_json FROM artifacts WHERE artifact_id=?",(q["artifact_id"],)).fetchone()
+                        gaps=json.loads(raw_result)["missing"]
+                        if not isinstance(gaps,list):raise ValueError("TRACE_GAPS")
+                        missing=sorted({x for x in gaps if isinstance(x,str) and x in s.REQUIRES|s.REPORT_CODES})[:8]
+                        cause="GAPS" if missing else "UNKNOWN"
                 else:
                     raise ValueError("EXECUTION_TERMINAL")
+            if trace:
+                alias=hashlib.sha256(("qt-work-v1:"+p["work_order_id"]).encode()).hexdigest()[:16]
+                row["trace"]=dict(work=alias,receiver=occurrence["receiver"],requires=occurrence["requires"],
+                                  cause=cause,missing=missing)
             s.validate_execution([row],{"generated_at":now})
             out.append(row)
         except ROW_ERRORS:
@@ -219,7 +232,7 @@ def build_v2(base,now,*,report=None,include_report=False,include_execution=False
         bad_attempts=[];bad_execution=[]
         rows=attempts(conn,now,rejected=bad_attempts)
         if len(rows)+len(bad_attempts)!=min(count,20):raise ValueError("ATTEMPT_COVERAGE")
-        executions=execution_rows(conn,now,rejected=bad_execution) if include_execution else None
+        executions=execution_rows(conn,now,rejected=bad_execution,trace=os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1") if include_execution else None
         selected_execution=min(10,conn.execute("SELECT count(*) FROM ledger_events WHERE aggregate_type='SOPExecution' AND event_type='SOP_EXECUTION_STARTED'").fetchone()[0]) if include_execution else 0
         if include_execution and len(executions)+len(bad_execution)!=selected_execution:raise ValueError("EXECUTION_COVERAGE")
     quality={"attempts_rejected":len(bad_attempts),"execution_rejected":len(bad_execution),"report_rejected":False}
@@ -227,7 +240,11 @@ def build_v2(base,now,*,report=None,include_report=False,include_execution=False
     if include_report:
         try:body["report"]=report_summary(report,base)
         except ROW_ERRORS:body["report"]=None;quality["report_rejected"]=True
-    if include_execution:body["execution"]=executions
+    if include_execution:
+        body["execution"]=executions
+        # Preserve the base status when the optional labels exceed the signed wire budget.
+        if len(s.canon(body))>s.MAX-512:
+            for row in executions:row.pop("trace",None)
     return s.validate_v2(body,now)
 def publish(body,target=FILE):
     if target not in (FILE,ROOT/"status-v2.json"):raise ValueError("STATUS_TARGET")

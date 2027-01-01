@@ -241,7 +241,8 @@ def _run_due(org, now, input_loader, track_execution, pending, entry_reference_l
                     # Do not consume the attempt slot; eligible duties may retry
                     # next cycle. Missed windows still get their actual record.
                     input_failed=True;deferred+=1
-                    if run_id:org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",start)
+                    if run_id:org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",
+                        dict(start, failure_code="INPUT") if os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1" else start)
                     continue
             result=evaluate(row,now,projection)
             if entry_reference_loader is not None and row["sop"]=="EVENING" and eligible:
@@ -252,7 +253,8 @@ def _run_due(org, now, input_loader, track_execution, pending, entry_reference_l
                 # A writer may already have committed before a caller failed.
                 if org.conn.execute("""SELECT count(*) FROM ledger_events
                         WHERE aggregate_type='SOPExecution' AND aggregate_id=?""", (run_id,)).fetchone()[0] == 1:
-                    org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",start)
+                    org.kernel.record_activity("SOPExecution",run_id,"SOP_EXECUTION_FAILED",
+                        dict(start, failure_code="PROCESS") if os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1" else start)
             raise
         selected.append(result["state"])
     return {"new_attempts":len(selected),"partial_reference":selected.count("PARTIAL_REFERENCE"),

@@ -30,6 +30,20 @@ class StatusTransportTests(unittest.TestCase):
     def respond(self, obj, now=NOW, loader=packet):
         return s.respond_v2(obj, now, RK, SK, loader, replay_guard=self.guard)
 
+    def test_trace_profile_is_bound_and_old_profile_gets_no_ids(self):
+        data=packet()
+        row=data["execution"][0]
+        row["trace"]=dict(work="abcdef1234567890",receiver="TECH",requires=["current_quotes"],
+                          missing=[],cause="UNCONFIRMED")
+        for profile in (s.V2_PROFILE,s.TRACE_PROFILE):
+            obj=s.request_v2(NOW,RK,profile=profile)
+            reply=self.respond(obj,loader=lambda:data)
+            checked=s.verify_v2(obj,reply,NOW,SK)
+            self.assertEqual("trace" in checked["execution"][0],profile==s.TRACE_PROFILE)
+        for bad in ({"cause":"INPUT"},{"work":"private-id"},{"missing":["private"]},{"accepted":True}):
+            with self.assertRaises(ValueError):
+                s.validate_execution([dict(row,trace={**row["trace"],**bad})],data["base"])
+
     def test_host_file_diagnostic_never_starts_transport_or_claims_delivery(self):
         base = packet()["base"]
         for age, expected in ((0,"VALID_LOCAL_ONLY"),(900,"VALID_LOCAL_ONLY"),(901,"STALE"),(-1,"FUTURE")):

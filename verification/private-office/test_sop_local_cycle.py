@@ -355,6 +355,35 @@ class LocalCycleTest(unittest.TestCase):
         with self.assertRaises(ValueError):report_summary(report,base)
 
 
+    def test_owner_trace_uses_verified_work_and_redacted_failure(self):
+        import time,os
+        from unittest.mock import patch
+        from sop_due_runner import run
+        import sop_status_publish as pub
+        import sop_status_transport as s
+        at=datetime.fromisoformat("2026-12-08T21:31:00+09:00")
+        for fail in (False,True):
+            k=InstitutionalKernel()
+            try:
+                loader=Mock(side_effect=ValueError("private input")) if fail else Mock(return_value=(None,None))
+                with patch.dict(os.environ,QT_SOP_WORK_TRACE_ENABLED="1"):
+                    run(OrganizationRuntime(k),at,input_loader=loader,track_execution=True)
+                now=int(time.time())
+                rows=pub.execution_rows(k.conn,now,trace=True)
+                self.assertTrue(rows)
+                for row in rows:
+                    proof=row["trace"]
+                    self.assertTrue(proof["requires"])
+                    self.assertRegex(proof["work"],"^[0-9a-f]{16}$")
+                    self.assertEqual(proof["cause"],"INPUT" if fail else "GAPS")
+                    self.assertNotIn("private input",str(proof))
+                    self.assertNotIn("work_order_id",str(proof))
+                self.assertTrue(all("trace" not in x for x in pub.execution_rows(k.conn,now)))
+                invalid=dict(rows[0],trace=dict(rows[0]["trace"],receiver="raw account"))
+                with self.assertRaises(ValueError):s.validate_execution([invalid],{"generated_at":now})
+                self.assertTrue(k.verify_ledger_chain())
+            finally:k.close()
+
     def test_execution_records_real_ledger_boundaries_and_failures(self):
         from sop_due_runner import run
         from sop_status_publish import execution_rows

@@ -445,6 +445,15 @@ class ExecutionContractTests(unittest.TestCase):
 
 
 class OrgActivity(unittest.TestCase):
+    def test_office_hierarchy_has_one_node_per_role(self):
+        for tree in (u.organization(),u.fragment("/operations")[1]):
+            self.assertLess(tree.index("qt-chief"),tree.index("qt-leads"))
+            self.assertLess(tree.index("qt-leads"),tree.index("qt-branches"))
+            for role in u.sop_status.ROLES:
+                self.assertEqual(tree.count('data-office="'+role+'"'),1)
+            self.assertIn("독립 거부권",tree)
+            self.assertIn("독립 직보",tree)
+
     def test_live_slots_and_scenario_isolation(self):
         page=u.home("office")
         if isinstance(page,bytes):page=page.decode()
@@ -478,6 +487,12 @@ class OrgActivity(unittest.TestCase):
             host.login()
             self.assertIsNone(clock()["execution"])
             u.os.environ["QT_SOP_EXECUTION_ENABLED"]="1"
+            self.assertEqual(clock()["execution"],activity["execution"])
+            u.os.environ["QT_SOP_WORK_TRACE_ENABLED"]="0"
+            activity["execution"][0]["trace"]=dict(work="0123456789abcdef",receiver="TECH",
+                requires=["current_quotes"],missing=[],cause="INPUT")
+            self.assertNotIn("trace",clock()["execution"][0])
+            u.os.environ["QT_SOP_WORK_TRACE_ENABLED"]="1"
             self.assertEqual(clock()["execution"],activity["execution"])
             activity["execution"][0]["private"]="hidden"
             self.assertIsNone(clock()["execution"])

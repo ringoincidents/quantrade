@@ -107,6 +107,42 @@ body{color:var(--ink);background:#d7d7d5;word-break:keep-all;overflow-wrap:anywh
  dialog{padding:14px}.sheethead{top:-14px}.sheethead h2{font-size:18px}.sheetbody{word-break:normal}}
 @media(max-width:360px){.qt-work>a{padding:10px 8px;font-size:13px}.qt-work>a:after{display:none}
  .qt-totals>div{padding-left:6px}.qt-head{flex-wrap:wrap}.qt-work small{letter-spacing:-.045em}}
+.qt-tree{--line:#a8bbb9;--deep:#143f40;container-type:inline-size;color:#193435;padding:12px 0}
+.qt-tree *{box-sizing:border-box;min-width:0}
+.qt-chief{margin:auto;width:47%;max-width:220px;background:var(--deep);color:white;text-align:center;padding:10px;border-radius:6px;font-size:17px;font-weight:650}
+.qt-tree small,.qt-tree span{display:block;font-size:11px;line-height:1.45;font-weight:400}
+.qt-tree span{color:#406562}.qt-chief small{color:#c1e7df}
+.qt-leads,.qt-branches{display:grid;position:relative;grid-template-columns:repeat(3,minmax(0,1fr));padding-top:30px}
+.qt-branches{grid-template-columns:repeat(4,minmax(0,1fr))}
+.qt-leads:before,.qt-branches:before{content:"";position:absolute;top:0;left:50%;height:15px;border-left:1px solid var(--line)}
+.qt-leads:after,.qt-branches:after{content:"";position:absolute;top:15px;left:16.6667%;right:16.6667%;border-top:1px solid var(--line)}
+.qt-branches:after{left:12.5%;right:12.5%}
+.qt-leads>.qt-unit:before,.qt-branches>section:before{content:"";position:absolute;height:15px;top:-15px;left:50%;border-left:1px solid var(--line)}
+.qt-unit,.qt-branches>section{position:relative;margin:0 4px}
+.qt-tree .qt-unit{display:block;text-decoration:none;background:#fff;color:#183736;border:1px solid #c2ceca;border-radius:5px;padding:9px;overflow-wrap:anywhere}
+.qt-tree .qt-unit:hover,.qt-tree .qt-unit:focus-visible{border-color:#00796c;background:#f2fbf8}
+.qt-unit b{font-size:13px}.qt-unit em{font:10px monospace;color:#527372;margin-left:5px}
+.qt-unit small[data-qt-live-role]{margin-top:5px;font-weight:600}
+.qt-leads .qt-unit{text-align:center;padding:9px 3px}
+.qt-leads [data-office=HQ]{background:#e0f4ed;border-color:#538c80}
+.qt-branches>section{padding:0;border:0}
+.qt-branches h3{margin:0;background:#234f50;padding:8px 2px;text-align:center;border-radius:4px;color:white;font-size:13px}
+.qt-branches .qt-unit{margin:7px 0 0 10px}
+.qt-branches .qt-unit:before{content:"";position:absolute;left:-8px;top:50%;width:8px;border-top:1px solid var(--line)}
+.qt-branches>section:after{content:"";position:absolute;left:3px;top:35px;bottom:0;border-left:1px solid var(--line)}
+[data-qt-history] ol{padding:0;list-style:none}
+[data-qt-history] li{padding:10px 0;border-top:1px solid #d7e1df;font-size:13px}
+[data-qt-history] dl{margin:10px 0 0;padding:10px;background:#f1f6f5;border-radius:6px;display:grid;grid-template-columns:62px 1fr;gap:6px;font-size:12px}
+[data-qt-history] dt{color:#486561}[data-qt-history] dd{margin:0}
+@container(max-width:620px){
+ .qt-branches{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:22px}
+ .qt-branches:after{left:25%;right:25%}
+ .qt-branches>section:nth-child(n+3):before{top:-12px;height:12px;width:54%;border-top:1px solid var(--line)}
+ .qt-branches>section:nth-child(4):before{left:auto;right:50%;border-left:0;border-right:1px solid var(--line)}
+ .qt-branches{background:linear-gradient(var(--line),var(--line)) center 15px/1px calc(100% - 40px) no-repeat}
+ .qt-leads em{display:block;margin:2px 0}.qt-tree .qt-unit{margin-left:3px;margin-right:3px}
+ .qt-branches .qt-unit{margin-left:10px;padding:7px 5px}.qt-unit b{font-size:12px}
+}
 """
 
 
@@ -131,16 +167,7 @@ def overview():
 
 
 def organization():
-    groups = {"총괄·심의·감사":("HQ","IC","AUD"), **ops.GROUPS}
-    parts = []
-    for label, roles in groups.items():
-        items = ['<h3>'+ui.E(label)+'</h3>']
-        for role in roles:
-            href = "/workspace/detail?path="+quote(ops.PATH+"/live/"+role,safe="")
-            items.append('<a class="row" href="'+href+'"><span>'+ui.E(ops.ROLES[role])+
-                         '<small>'+role+'</small>'+ops.activity_slot(role)+'</span><strong id="qt-role-'+role+'">미확인</strong></a>')
-        parts.append('<div>'+"".join(items)+'</div>')
-    return '<div class="qt-org">'+"".join(parts)+'</div>'
+    return ops.hierarchy(primary=True)
 
 
 def asset_summary(manual_db, private_locked):
@@ -359,6 +386,30 @@ function executionText(x){
  return kst(x.started_at)+' · '+x.role+' · '+execNames[x.state]+(x.ended_at===null?' · 실행 중 여부 미확인':' · 종료 '+kst(x.ended_at)+' · '+(x.ended_at-x.started_at)+'초(초 단위)');
 }
 function attemptText(x){return kst(x.checked_at)+' · '+x.role+' · '+tryNames[x.state]}
+const evidenceLabels={calendar:'거래 달력',event_calendar:'경제 일정',market_reference:'시장 참고가',current_holdings:'보유 자산',cash:'현금',open_orders:'미체결 주문',risk_policy:'위험 정책',current_quotes:'현재가',intraday:'장중 시세',research_case:'연구 안건',committee_decision:'위원회 결정',risk_opinion:'위험 의견',broker_orders:'주문 내역',fills:'체결 내역',close_finality:'종가 확정',department_receipts:'부서 수신증',coverage:'자료 범위',blockers:'차단 내역',period_evidence:'기간별 자료',actual_last_sessions:'최종 거래일',reconciliation:'대사 결과',quarter_evidence:'분기 자료',mandate:'운용 지침',reconciled_nav:'대사된 순자산',policy:'투자 정책',alternatives:'대안',independent_risk:'독립 위험 검토',annual_evidence:'연간 자료'};
+function describeTrace(li,x){
+ const t=x.trace;
+ if(!t){li.append(document.createTextNode(' · 업무별 근거 미수신'));return}
+ const dl=document.createElement('dl');
+ function pair(key,value){
+  const k=document.createElement('dt'),v=document.createElement('dd');
+  k.textContent=key;
+  if(key==='보고 대상'&&value!=='FOUNDER'){
+   const a=document.createElement('a');a.href=link('/operations/live/'+value);
+   a.textContent=value+' · 부서 보기 ›';v.append(a);
+  }else v.textContent=value;
+  dl.append(k);dl.append(v);
+ }
+ const names=items=>items.map(code=>evidenceLabels[code]||code).join(' · ');
+ const recorded=['PARTIAL_REFERENCE','BLOCKED'].includes(x.state);
+ pair('업무 ID','W-'+t.work);
+ pair('선행 자료',names(t.requires)||'미확인');
+ pair('사유',({INPUT:'입력 자료 불러오기 실패',PROCESS:'업무 처리 중 오류',UNKNOWN:'세부 사유 미확인',UNCONFIRMED:'종료 기록 미확인',GAPS:'미충족 · '+names(t.missing)})[t.cause]);
+ pair('보고 대상',t.receiver);
+ pair('결과 기록',recorded?'로컬 결과 기록 확인':'미확인');
+ pair('전달 · 인수',recorded?'전달 미확인 · 기록 당시 미인수':'미확인');
+ li.append(dl);
+}
 function paintDepartment(){
  const runs=snapshot?.execution??null, attempts=snapshot?.attempts??null;
  const quality=snapshot?.quality;
@@ -381,9 +432,21 @@ function paintDepartment(){
    const selected=rows.filter(x=>x.role===role);
    if(!selected.length){add('p','최근 '+rows.length+'건 중 이 부서 기록 없음');return}
    const list=add('ol','');
-   for(const x of selected){const li=document.createElement('li');li.textContent=format(x);list.append(li)}
+   for(const x of selected){const li=document.createElement('li');li.textContent=format(x);if(format===executionText)describeTrace(li,x);list.append(li)}
   }
   section('실행 기록 · 전체 최근 10건 기준',runs,executionText,snapshot.execution_projection==='DISABLED'?'실행 기록 표시 비활성':'실행 구간 미연결');
+  const incoming=(runs||[]).filter(x=>x.trace?.receiver===role);
+  if(incoming.length){
+   add('h3','이 부서로 보고 예정인 업무');
+   add('small','보고 대상 기준 · 실제 수신 여부 미확인');
+   const list=add('ol','');
+   for(const x of incoming){
+    const li=document.createElement('li'),a=document.createElement('a');
+    a.href=link('/operations/live/'+x.role);
+    a.textContent=x.role+' → '+role+' · W-'+x.trace.work+' · '+execNames[x.state]+' ›';
+    li.append(a);list.append(li);
+   }
+  }
   section('분석 시도 · 전체 최근 20건 기준',attempts,attemptText,'분석 시도 미연결');
  }
 }
@@ -569,6 +632,8 @@ class Handler(legacy.Handler):
                 if v2_enabled:
                     body["attempts"]=activity["attempts"] if activity is not None else None
                     body["execution"]=activity.get("execution") if activity is not None and os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1" else None
+                    if body["execution"] is not None and os.getenv("QT_SOP_WORK_TRACE_ENABLED")!="1":
+                        body["execution"]=[{k:v for k,v in x.items() if k!="trace"} for x in body["execution"]]
                     body["quality"]=activity.get("quality") if activity is not None else None
                     body["activity_transport"]="V2_AVAILABLE" if activity is not None else "V2_UNAVAILABLE_V1_FALLBACK" if p is not None else "V2_UNAVAILABLE"
                     body["execution_projection"]="DISABLED" if os.environ.get("QT_SOP_EXECUTION_ENABLED")!="1" else "AVAILABLE" if body["execution"] is not None else "UNAVAILABLE"
