@@ -484,3 +484,7 @@ Source-owned durable SQLite/receipt, 5-minute sequential runtime 96MiB/20%/16 ta
 ### QT-AUDIT-001 PM / 2027-01-01 (proposed, isolated)
 * #202 a17af79e144a468e3d1498f7f2f62a78be129615 plus prior candidate and F08 + OP07 follow-ups. Two rotation failures and two missing source-only review errors reproduced. 638 pass, 2 root-archive skips, 0 failures, repeated on 294 pinned postimages. Not upstream CI.
 * Recovery 20e8dbe3d10b7ee0ce248eec8f5ec7dc6c77e9e3 separate UI rendering fix (five isolated tests). No gateway port. Startup quote access requires scope review. OP01–07 and E2 release remain on hold. No runtime changes. PM/BOTTLENECK_TODAY.json has 18 diagnostic records, 12 open, 5 local, 1 simulated.
+
+### QT-AUDIT-001 B07 / 2027-01-01 · read-only review
+
+Parent 2d7952e11e941a52125d244bcb7fd186a47a1789. Review checkpoint time and projection fingerprint separately from an exact outbox row. Legacy fingerprints match only legacy source shape. Missing, older and later checkpoints cannot establish preparation of this run. A validated local outbox digest is separate from the full audit digest and never proves remote delivery. Four regression cases added. No change to prepare, exchange, runtime configuration or activation. Operator evidence and independent review remain pending.

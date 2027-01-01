@@ -151,6 +151,29 @@ def _breakdown(payload, findings):
     return result
 
 
+def _checkpoint_relation(db, payload, view, now):
+    """Only an exact time and fingerprint match binds this local projection."""
+    if db is None:
+        return "NOT_READ"
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_hq_checkpoint'").fetchone():
+        return "NO_TABLE"
+    rows = db.execute("SELECT id,at,fingerprint FROM audit_hq_checkpoint LIMIT 2").fetchall()
+    if not rows:
+        return "ABSENT"
+    if len(rows) != 1 or rows[0][0] != 1:
+        raise ValueError("CHECKPOINT_SHAPE")
+    _, stamp, fingerprint = rows[0]
+    hq.bounded(stamp, 0, now)
+    if stamp != view["checked_at"]:
+        return "EARLIER" if stamp < view["checked_at"] else "LATER"
+    fields = {k:view[k] for k in ("state","findings")}
+    if fingerprint == core.digest(dict(fields, hq_delivery_unconfirmed=view["hq_delivery_unconfirmed"])):
+        return "MATCH_CURRENT"
+    if "hq_delivery_unconfirmed" not in payload and fingerprint == core.digest(fields):
+        return "MATCH_LEGACY"
+    raise ValueError("CHECKPOINT_MISMATCH")
+
+
 def review_receipt(db, source, start, end, now):
     """One local audit, never the latest substitute or an inferred HQ acknowledgement."""
     hq.bounded(start, 0, now)
@@ -171,18 +194,22 @@ def review_receipt(db, source, start, end, now):
     if len(matches) > 1:
         raise ValueError("AMBIGUOUS_OUTBOX")
     state = "NOT_READ" if db is None else "NO_EXACT_ROW"
+    outbox_digest = None
     if matches:
         row = matches[0]
         state = row["state"]
         if state == "READY":
-            state = review_ready(db, source, at, now)["state"]
+            review = review_ready(db, source, at, now)
+            state, outbox_digest = review["state"], review["digest"]
         else:
-            validate_historical(row, source, now)
+            outbox_digest = validate_historical(row, source, now)
             if state == "SENT":
                 hq.bounded(row["comment_id"], 1)
             elif state != "DELIVERY_UNKNOWN" or row["comment_id"] is not None:
                 raise ValueError("OUTBOX_STATE")
     return {"state": "LOCAL_REVIEW_ONLY", "checked_at": at, "digest": digest,
+            "checkpoint": _checkpoint_relation(db, payload, view, now),
+            "outbox_digest": outbox_digest,
             "audit_state": view["state"], "expected_exit": 2 if view["findings"] else 0,
             "findings": view["findings"], "breakdown": breakdown, "outbox": state,
             "delivery_verified": False, "trade_authorized": False, "execution_authorized": False}

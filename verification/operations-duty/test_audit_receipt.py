@@ -128,3 +128,39 @@ class RunReview(unittest.TestCase):
                 with patch("sys.argv",args+["review-audit"]),contextlib.redirect_stdout(io.StringIO()) as out:
                     b.main()
                 self.assertEqual(json.loads(out.getvalue())["outbox"],"NOT_READ")
+
+    def test_unchanged_exception_checkpoint_is_not_a_delivery(self):
+        for at in (99,100):
+            b.prepare(self.db,self.f.audit(at,{"SOURCE_MISSED":1}),at)
+        before=self.db.total_changes
+        r=self.review()
+        self.assertEqual((r["checkpoint"],r["outbox"]),("MATCH_CURRENT","NO_EXACT_ROW"))
+        self.assertEqual(self.review(99,99)["checkpoint"],"LATER")
+        self.assertFalse(r["delivery_verified"])
+        self.assertIsNone(r["outbox_digest"])
+        self.assertEqual(self.db.total_changes,before)
+
+    def test_legacy_checkpoint_scoped_to_legacy_payload(self):
+        p=self.f.audit(100,{"SOURCE_MISSED":1})
+        fp=b.core.digest({k:p[k] for k in ("state","findings")})
+        self.db.execute("INSERT INTO audit_hq_checkpoint VALUES(1,100,?)",(fp,))
+        self.assertEqual(self.review()["checkpoint"],"MATCH_LEGACY")
+        self.write(dict(p,hq_delivery_unconfirmed=[]))
+        with self.assertRaisesRegex(ValueError,"CHECKPOINT_MISMATCH"):self.review()
+
+    def test_missing_older_and_corrupted_checkpoint(self):
+        self.f.audit(100,{})
+        self.assertEqual(self.review()["checkpoint"],"ABSENT")
+        self.db.execute("INSERT INTO audit_hq_checkpoint VALUES(1,99,'bad')")
+        self.assertEqual(self.review()["checkpoint"],"EARLIER")
+        self.db.execute("UPDATE audit_hq_checkpoint SET at=100")
+        with self.assertRaisesRegex(ValueError,"CHECKPOINT_MISMATCH"):self.review()
+        r=b.review_receipt(None,self.source,100,100,3000)
+        self.assertEqual(r["checkpoint"],"NOT_READ")
+
+    def test_outbox_digest_is_projected_not_source_or_remote(self):
+        row=b.prepare(self.db,self.f.audit(100,{"SOURCE_MISSED":1}),100)
+        r=self.review()
+        self.assertEqual(r["outbox_digest"],json.loads(row["body"][len(b.PREFIX):])["digest"])
+        self.assertNotEqual(r["outbox_digest"],r["digest"])
+        self.assertFalse(r["delivery_verified"])
