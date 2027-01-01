@@ -443,4 +443,45 @@ class ExecutionContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):fresh.reserve("a",101,102)
         fresh.reserve("new",102,102)
 
+
+class OrgActivity(unittest.TestCase):
+    def test_live_slots_and_scenario_isolation(self):
+        page=u.home("office")
+        if isinstance(page,bytes):page=page.decode()
+        for role in u.sop_status.ROLES:
+            slot='data-qt-last="'+role+'"'
+            self.assertEqual(page.count(slot),1)
+            self.assertEqual(u.fragment("/operations")[1].count(slot),1)
+            self.assertIn('data-qt-history="'+role+'"',u.fragment("/operations/live/"+role)[1])
+            self.assertNotIn("data-qt-history",u.fragment("/operations/scenario/"+role)[1])
+        self.assertNotIn("data-qt-last",u.fragment("/operations/scenario")[1])
+
+    def test_clock_privacy_and_feature_gates(self):
+        import time
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        host=AuthUI()
+        host.setUp()
+        self.addCleanup(host.tearDown)
+        host.server.chart_lab=SimpleNamespace()
+        now=int(time.time())
+        base=dict(schema=u.sop_status.SCHEMA,generated_at=now,report_at=now-10,
+                  issuer_count=1,reference_cells=1,required_cells=2,
+                  roles={r:"BLOCKED" for r in u.sop_status.ROLES},attempt_count=1,accepted=0,order_authorized=False)
+        activity=dict(schema=u.sop_status.SCHEMA_V2,base=base,
+                      attempts=[dict(role="DATA",state="BLOCKED",checked_at=now-3)],
+                      execution=[dict(role="DATA",state="FAILED",started_at=now-6,ended_at=now-2)])
+        def clock():return json.loads(host.request("/workspace/sop-clock")[2])
+        with patch.dict(u.os.environ,QT_SOP_STATUS_V2_ENABLED="1",QT_SOP_EXECUTION_ENABLED="0"),patch.object(u.sop_status,"fetch_v2",return_value=activity) as fetch,patch.object(u.sop_status,"fetch",return_value=base):
+            self.assertEqual(host.request("/workspace/sop-clock")[0],401)
+            fetch.assert_not_called()
+            host.login()
+            self.assertIsNone(clock()["execution"])
+            u.os.environ["QT_SOP_EXECUTION_ENABLED"]="1"
+            self.assertEqual(clock()["execution"],activity["execution"])
+            activity["execution"][0]["private"]="hidden"
+            self.assertIsNone(clock()["execution"])
+            u.os.environ["QT_SOP_STATUS_V2_ENABLED"]="0"
+            self.assertNotIn("attempts",clock())
+
 if __name__=="__main__":unittest.main()

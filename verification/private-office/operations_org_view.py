@@ -39,6 +39,9 @@ def receipt_fragment(body,now):
             '<p data-qt-receipt="1">'+E(report_label(p,now))+'</p>'
             '<p data-qt-counts="1">'+E("참고 "+str(p["reference_cells"])+"/"+str(p["required_cells"])+" · 누적 시도 "+str(p["attempt_count"])+" · 정식 인수 0건" if p else "검증된 결과 수치 없음")+'</p>'
             '<p>로컬 참고분석 기록이며 현재 실행 중인 업무, 보고서 본문 전달, Founder 수신 확인 또는 투자 승인 증거가 아닙니다.</p></section>')
+def activity_slot(role):
+    return '<small data-qt-last="'+E(role)+'" style="display:block;color:#536168">활동 미연결</small>'
+
 def render(mode='live',role=None,local_status=None,now=None):
     now=int(datetime.now(timezone.utc).timestamp()) if now is None else now
     p=receipt(local_status,now) if mode=="live" else None
@@ -50,13 +53,15 @@ def render(mode='live',role=None,local_status=None,now=None):
         return '수행 예시','#3c7657'
     def node(r):
         s,c=status(r)
-        return '<a href="/workspace/detail?path='+quote(PATH+'/'+mode+'/'+r,safe='')+'" style="display:block;text-decoration:none;border:1px solid #c9c9c9;padding:7px 5px;margin:3px 0;min-width:0;overflow-wrap:anywhere;font-size:12px"><span '+('data-qt-dot="'+E(r)+'" ' if mode=='live' else '')+'style="color:'+c+'">●</span> '+E(ROLES[r])+'<small '+('data-qt-live-role="'+E(r)+'" ' if mode=='live' else '')+'style="color:'+c+'">'+E(s)+'</small></a>'
+        return '<a href="/workspace/detail?path='+quote(PATH+'/'+mode+'/'+r,safe='')+'" style="display:block;text-decoration:none;border:1px solid #c9c9c9;padding:7px 5px;margin:3px 0;min-width:0;overflow-wrap:anywhere;font-size:12px"><span '+('data-qt-dot="'+E(r)+'" ' if mode=='live' else '')+'style="color:'+c+'">●</span> '+E(ROLES[r])+'<small '+('data-qt-live-role="'+E(r)+'" ' if mode=='live' else '')+'style="color:'+c+'">'+E(s)+'</small>'+(activity_slot(r) if mode=='live' else '')+'</a>'
     header='<p class="notice">'+('실제 운영 · 최근 참고분석 기록 · 현재 실행 여부는 미확인' if mode=='live' else '훈련 예시 · SCENARIO · 실제 사건/실제 업무 아님')+'</p><p>'+link(PATH,'실제 운영')+'　'+link(PATH+'/scenario','장애 훈련 예시')+'</p>'
     if mode=='live':header+=receipt_fragment(p,now)
     if role:
         s,c=status(role); row=rows[role]
         body=header+'<h2>'+E(ROLES[role])+'</h2><p '+('data-qt-live-role="'+E(role)+'" ' if mode=='live' else '')+'style="color:'+c+'">'+E(s)+'</p>'
-        if mode=='live':return body+'<p>업무 ID·수신 시각·처리시간·인수·비용·의존 관계: 미확인</p>'
+        if mode=='live':
+            return (body+'<section data-qt-history="'+E(role)+'" style="overflow-wrap:anywhere">검증된 활동 기록 미수신</section>'
+                    '<p class="muted">시도와 실행은 별도 기록입니다. 업무 ID·인수·비용·의존 관계는 미확인입니다.</p>')
         for w in row['works']:body+='<p>'+E(w['id'])+' · '+E(w['title'])+'<small>인수 '+E(w['acceptance'])+'</small></p>'
         imp=v['impacts'].get('EX-'+role,{})
         if imp:body+='<p>최초 장애 업무: '+E(', '.join(imp['blocked_by']))+'</p><p>선행 인수 대기: '+E(', '.join(imp['waiting_for']))+'</p>'

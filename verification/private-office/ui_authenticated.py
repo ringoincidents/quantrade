@@ -138,7 +138,7 @@ def organization():
         for role in roles:
             href = "/workspace/detail?path="+quote(ops.PATH+"/live/"+role,safe="")
             items.append('<a class="row" href="'+href+'"><span>'+ui.E(ops.ROLES[role])+
-                         '<small>'+role+'</small></span><strong id="qt-role-'+role+'">미확인</strong></a>')
+                         '<small>'+role+'</small>'+ops.activity_slot(role)+'</span><strong id="qt-role-'+role+'">미확인</strong></a>')
         parts.append('<div>'+"".join(items)+'</div>')
     return '<div class="qt-org">'+"".join(parts)+'</div>'
 
@@ -294,7 +294,7 @@ async function show(path,a){const current=++serial;if(!d.open){opener=a;scroll=w
 try{const r=await fetch(link(path),{cache:'no-store',credentials:'same-origin'});if(current!==serial||!d.open)return;if(r.status===401){window.dispatchEvent(new Event('qt-expired'));title.textContent='세션 만료';body.textContent='다시 로그인하세요.';const a=document.createElement('a');a.href='/login';a.textContent='로그인';body.append(a);return}if(!r.ok)throw Error();const v=await r.json();if(current!==serial||!d.open)return;
 title.textContent=v.title;const parsed=new DOMParser().parseFromString(v.html,'text/html');parsed.querySelectorAll('script,style,form,iframe,object,embed,link,meta,base,input,button,foreignObject').forEach(n=>n.remove());
 for(const el of parsed.body.querySelectorAll('*')){for(const at of [...el.attributes])if(/^on/i.test(at.name)||['src','srcset','action','formaction','xlink:href'].includes(at.name.toLowerCase()))el.removeAttribute(at.name);if(el.tagName==='A'){const raw=el.getAttribute('href')||'';if(raw.startsWith('/workspace/detail?path=')){}else if(raw.startsWith('/view?path='))el.href=link(new URL(raw,location.origin).searchParams.get('path'));else if(safePath(raw))el.href=link(raw);else if(raw.startsWith('/')&&!raw.startsWith('//')&&!raw.includes('\\')){}else if(!raw.startsWith('https://'))el.removeAttribute('href');el.rel='noreferrer'}}
-body.replaceChildren(...parsed.body.childNodes);d.scrollTop=0;}catch{if(current===serial&&d.open)body.textContent='상세 정보를 불러올 수 없습니다.'}}
+body.replaceChildren(...parsed.body.childNodes);repaintDepartment();d.scrollTop=0;}catch{if(current===serial&&d.open)body.textContent='상세 정보를 불러올 수 없습니다.'}}
 document.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const u=new URL(a.href,location.href);if(u.origin===location.origin&&u.pathname==='/workspace/detail'){e.preventDefault();show(u.searchParams.get('path'),a)}});
 window.addEventListener('popstate',()=>{if(d.open)d.close()});
 let closing=false;
@@ -307,11 +307,14 @@ d.querySelector('.close').onclick=dismiss;
 d.addEventListener('click',e=>{if(e.target===d)dismiss()});
 d.addEventListener('close',()=>{closing=false;serial++;document.body.classList.remove('modal');body.replaceChildren();opener?.focus({preventScroll:true});window.scrollTo(0,scroll)});
 
+let repaintDepartment=()=>{};
 const sopClock=document.getElementById('qt-sop-clock');
 if(sopClock){
-let inFlight=null,expiry=null;
+let inFlight=null,expiry=null,snapshot=null;
+repaintDepartment=paintDepartment;
 function clearReceipt(reason){
  clearTimeout(expiry);
+ snapshot=null;paintDepartment();
  paintReceipt(null);paintAttempts(null);paintExecution(null);
  document.getElementById('qt-sop-status').textContent=reason;
  const el=document.getElementById('qt-generation');
@@ -349,16 +352,49 @@ function paintReceipt(p){
  const el=document.getElementById('qt-role-'+role);if(el)el.textContent=(labels[p&&p.report_at!==null?p.roles[role]:'UNAVAILABLE']||labels.UNAVAILABLE)[0];
  }
 }
+const execNames={START_ONLY:'종료 미확인',END_UNCONFIRMED_STALE:'장기 종료 미확인 · 감사 필요',FAILED:'실행 실패',PARTIAL_REFERENCE:'참고 결과 기록',BLOCKED:'차단 결과 기록'};
+const tryNames={PARTIAL_REFERENCE:'참고 분석',BLOCKED:'차단',MISSED_WINDOW:'업무시간 경과'};
+const kst=at=>new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST';
+function executionText(x){
+ return kst(x.started_at)+' · '+x.role+' · '+execNames[x.state]+(x.ended_at===null?' · 실행 중 여부 미확인':' · 종료 '+kst(x.ended_at)+' · '+(x.ended_at-x.started_at)+'초(초 단위)');
+}
+function attemptText(x){return kst(x.checked_at)+' · '+x.role+' · '+tryNames[x.state]}
+function paintDepartment(){
+ const runs=snapshot?.execution??null, attempts=snapshot?.attempts??null;
+ const quality=snapshot?.quality;
+ for(const el of document.querySelectorAll('[data-qt-last]')){
+  const role=el.dataset.qtLast;
+  const run=runs?.find(x=>x.role===role), attempt=attempts?.find(x=>x.role===role);
+  el.textContent=run?'최근 시작 · '+execNames[run.state]:attempt?'분석 시도 · '+tryNames[attempt.state]:
+   runs===null&&attempts===null?'활동 미연결':'최근 내역 없음';
+ }
+ for(const panel of document.querySelectorAll('[data-qt-history]')){
+  panel.replaceChildren();
+  const role=panel.dataset.qtHistory;
+  function add(tag,text){const el=document.createElement(tag);el.textContent=text;panel.append(el);return el}
+  if(!snapshot){add('p','검증된 활동 기록 미수신');continue}
+  add('small','원장 생성 · '+kst(snapshot.local_status.generated_at));
+  if(quality?.execution_rejected||quality?.attempts_rejected)add('p','검증에 실패한 일부 기록은 제외했습니다.');
+  function section(title,rows,format,empty){
+   add('h3',title);
+   if(rows===null){add('p',empty);return}
+   const selected=rows.filter(x=>x.role===role);
+   if(!selected.length){add('p','최근 '+rows.length+'건 중 이 부서 기록 없음');return}
+   const list=add('ol','');
+   for(const x of selected){const li=document.createElement('li');li.textContent=format(x);list.append(li)}
+  }
+  section('실행 기록 · 전체 최근 10건 기준',runs,executionText,snapshot.execution_projection==='DISABLED'?'실행 기록 표시 비활성':'실행 구간 미연결');
+  section('분석 시도 · 전체 최근 20건 기준',attempts,attemptText,'분석 시도 미연결');
+ }
+}
 function paintExecution(rows){
  const status=document.getElementById('qt-execution-state'),list=document.getElementById('qt-execution-list');
  if(!status||!list)return;
  list.replaceChildren();
  status.textContent=rows===null?'실행 구간 미연결':rows.length?'최근 실제 실행 구간 '+rows.length+'건':'기록된 실행 구간 없음';
- const labels={START_ONLY:'종료 미확인',END_UNCONFIRMED_STALE:'장기 종료 미확인 · 감사 필요',FAILED:'실행 실패',PARTIAL_REFERENCE:'참고 결과 기록',BLOCKED:'차단 결과 기록'};
- const stamp=at=>new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST';
  for(const x of rows||[]){
  const li=document.createElement('li');
- li.textContent=stamp(x.started_at)+' · '+x.role+' · '+labels[x.state]+(x.ended_at===null?' · 실행 중 여부 미확인':' · 종료 '+stamp(x.ended_at)+' · '+(x.ended_at-x.started_at)+'초(초 단위)');
+ li.textContent=executionText(x);
  list.append(li);
  }
 }
@@ -367,10 +403,9 @@ function paintAttempts(rows){
  if(!status||!list)return;
  list.replaceChildren();
  status.textContent=rows===null?'실제 업무 활동 기록 미연결':rows.length?'최근 업무 시도 기록 '+rows.length+'건':'기록 없음';
- const labels={PARTIAL_REFERENCE:'참고 분석',BLOCKED:'차단',MISSED_WINDOW:'업무시간 경과'};
  for(const x of rows||[]){
  const li=document.createElement('li');
- li.textContent=new Date(x.checked_at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST · '+x.role+' · '+labels[x.state];
+ li.textContent=attemptText(x);
  list.append(li);
  }
 }
@@ -391,7 +426,9 @@ async function refreshSopClock(){
  document.getElementById('qt-sop-next').textContent=v.next;
  document.getElementById('qt-sop-status').textContent=v.execution_text;
  clearTimeout(expiry);
- paintReceipt(v.local_status);paintAttempts(v.attempts??null);paintExecution(v.execution??null);
+ snapshot=v.local_status?v:null;
+ paintReceipt(v.local_status);paintAttempts(snapshot?.attempts??null);paintExecution(snapshot?.execution??null);
+ paintDepartment();
  if(v.local_status){
   const left=900000-(Date.now()-v.local_status.generated_at*1000);
   if(left<=0)clearReceipt('원장 유효시간 경과 · 재확인 필요');

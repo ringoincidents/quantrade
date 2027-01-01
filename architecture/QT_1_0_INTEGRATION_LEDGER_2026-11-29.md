@@ -488,3 +488,6 @@ Source-owned durable SQLite/receipt, 5-minute sequential runtime 96MiB/20%/16 ta
 ### QT-AUDIT-001 B07 / 2027-01-01 · read-only review
 
 Parent 2d7952e11e941a52125d244bcb7fd186a47a1789. Review checkpoint time and projection fingerprint separately from an exact outbox row. Legacy fingerprints match only legacy source shape. Missing, older and later checkpoints cannot establish preparation of this run. A validated local outbox digest is separate from the full audit digest and never proves remote delivery. Four regression cases added. No change to prepare, exchange, runtime configuration or activation. Operator evidence and independent review remain pending.
+
+### QT-AUDIT-001 B12 · 2027-01-01 · office view integration
+Reuse signed, authenticated SOP clock projection in the existing owner organization and operations dialog. Role detail lists only its rows from the global latest 10 execution intervals and 20 attempts. Receipt and activity are separate. Missing, disabled or expired data cannot establish current execution or acceptance. Scenario pages remain separate. No new endpoint, flags, polling, provider or deployment. Synthetic UI routing and DOM checks performed. Real browser and deployed owner acceptance pending.
