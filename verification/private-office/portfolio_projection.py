@@ -204,3 +204,16 @@ def check_account_scope(records):
     require(len(scopes)==1,"CROSS_ENVIRONMENT")
     return {"state":"IDENTITY_INPUT_CHECKED","environment":next(iter(scopes)),"account_count":len(seen),
             "identity_independently_verified":False,"order_authorized":False}
+
+def cash_by_account(records):
+    """Separate declared KRW and USD balances. Never convert buying power into cash."""
+    require(isinstance(records, list) and all(isinstance(r, dict) for r in records), "INVALID_ACCOUNTS")
+    scope = check_account_scope(records)
+    require(scope["environment"] in ("SCENARIO", "MANUAL"), "DECLARED_CASH_ONLY")
+    accounts = []
+    for index, row in enumerate(records, 1):
+        balances = row.get("cash")
+        require(isinstance(balances, dict) and set(balances) == {"KRW", "USD"}, "CASH_COVERAGE")
+        cash = {ccy: str(money({"currency":ccy, "amount":balances[ccy]}, ccy)) for ccy in ("KRW","USD")}
+        accounts.append({"snapshot_account_index":index, "cash":cash})
+    return dict(scope, accounts=accounts, decision_authorized=False, broker_confirmed=False)

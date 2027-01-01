@@ -46,6 +46,30 @@ class DailyReferenceV2ClientTests(unittest.TestCase):
         with patch("daily_pull.build_opener",return_value=opener),patch("daily_pull.datetime") as clock:
             clock.now.return_value=AT
             return d.fetch_ready(KEY,reader=lambda key:d.fetch(key,version=version),sleep=lambda _:self.fail("unexpected retry"))
+    def test_v1_withholds_prior_krx_row_without_relabelling_or_mutation(self):
+        original = fixture()
+        core = original["price_reference"]
+        core["rows"]["KRX_KOSPI"] = dict(state="PRIOR_KRX_CLOSE", day="2026-12-03",
+                                          asset_id="KRX:005930", currency="KRW", close=100)
+        snapshot = copy.deepcopy(original)
+        with self.assertRaises(ValueError):
+            d.validate_v1_archive(d.envelope(original), AT)
+        old = d.legacy_archive_report(original)
+        self.assertEqual(original, snapshot)
+        self.assertNotIn("price_partial_reference", old)
+        self.assertEqual(old["price_reference"]["rows"]["KRX_KOSPI"],
+                         {"state": "VALIDATION_BLOCKED"})
+        packet = d.validate_v1_archive(d.envelope(old), AT)
+        self.assertEqual(packet["status"], "PARTIAL")
+        self.assertFalse(packet["price_reference"]["finality_verified"])
+        self.assertFalse(packet["decision_authorized"] or packet["order_authorized"])
+
+    def test_v1_unrelated_invalid_row_is_not_hidden_by_krx_filter(self):
+        original = fixture()
+        original["price_reference"]["rows"]["KRX_KOSDAQ"] = {"state": "PRIOR_KRX_CLOSE"}
+        with self.assertRaises(ValueError):
+            d.validate_v1_archive(d.envelope(d.legacy_archive_report(original)), AT)
+
     def test_owner_attribution_v2_and_assessment(self):
         from reference_assessment import assessment
         r={"state":"REPORT_READY","asset_id":"KRX:005930","period":"2025-12-31","metric_unit":"KRW_TRILLION",

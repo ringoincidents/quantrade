@@ -101,10 +101,13 @@ def attempts(conn,now,*,rejected=None):
     return sorted(out,key=lambda x:x["checked_at"],reverse=True)
 def execution_rows(conn,now,*,rejected=None):
     """Project local ledger-recorded starts and terminals, never liveness."""
-    from sop_execution import check_start, check_result, recovery_record
     starts=conn.execute("""SELECT aggregate_id,payload,occurred_at,ledger_id FROM ledger_events
         WHERE aggregate_type='SOPExecution' AND event_type='SOP_EXECUTION_STARTED'
         ORDER BY ledger_id DESC LIMIT 10""").fetchall()
+    return _project_executions(conn, now, starts, rejected)
+
+def _project_executions(conn, now, starts, rejected):
+    from sop_execution import check_start, check_result, recovery_record
     out=[]
     def stamp(value):
         at=datetime.fromisoformat(value)
@@ -157,6 +160,52 @@ def verify_projection_ledger(conn):
         conn.row_factory=sqlite3.Row
         if not InstitutionalKernel.verify_ledger_chain(SimpleNamespace(conn=conn)):raise ValueError("LEDGER_INTEGRITY")
     finally:conn.row_factory=previous
+
+def local_execution_receipt(conn, run_id, now):
+    """Local evidence only. Never included in transport or the owner dashboard."""
+    from quantrade.institutional import sop_schedule as sop
+    from sop_execution import check_start
+    if (not conn.in_transaction or not conn.execute("PRAGMA query_only").fetchone()[0]
+            or not isinstance(run_id, str) or not run_id):
+        raise ValueError("READ_ONLY_RUN_REQUIRED")
+    verify_projection_ledger(conn)
+    starts = conn.execute("""SELECT aggregate_id,payload,occurred_at,ledger_id FROM ledger_events
+        WHERE aggregate_type='SOPExecution' AND aggregate_id=? AND event_type='SOP_EXECUTION_STARTED'
+        LIMIT 2""", (run_id,)).fetchall()
+    if len(starts) != 1:
+        raise ValueError("UNIQUE_START_REQUIRED")
+    row, = _project_executions(conn, now, starts, None)
+    _, raw, at, start_id = starts[0]
+    start = json.loads(raw)
+    if "checked_at" not in start or "slot" not in start:
+        raise ValueError("LEGACY_SLOT_UNVERIFIED")
+    occ = check_start(conn, start, at)
+    checked = datetime.fromisoformat(start["checked_at"])
+    day = checked.astimezone(sop.KST).date()
+    due = [item for item in sop.due_inventory(day-timedelta(days=1),day,checked)
+           if item["key"] == occ["key"] and item["schedule_state"] in ("DUE","WINDOW_ELAPSED")]
+    if (len(due) != 1 or {k:v for k,v in due[0].items() if k != "schedule_state"} != occ
+            or checked > datetime.fromisoformat(occ["window_end"])+timedelta(minutes=5)):
+        raise ValueError("OCCURRENCE_MISMATCH")
+    work = conn.execute("""SELECT ledger_id,payload FROM ledger_events WHERE aggregate_type='WorkOrder'
+         AND aggregate_id=? AND event_type='WORK_ORDER_CREATED' LIMIT 2""", (start["work_order_id"],)).fetchall()
+    if len(work) != 1 or work[0][0] >= start_id:
+        raise ValueError("WORK_ORIGIN")
+    opened = json.loads(work[0][1])
+    if (opened["issuer_type"] != "SOP_REFERENCE" or opened["initial_status"] != "BLOCKED"
+            or opened["recipient_office"] != occ["owner"] or opened["objective"] != occ["objective"]):
+        raise ValueError("WORK_BINDING")
+    result = None
+    if row["state"] in ("PARTIAL_REFERENCE","BLOCKED"):
+        artifact = conn.execute("""SELECT a.metadata_json FROM artifacts a JOIN ledger_events e
+            ON a.artifact_id=json_extract(e.payload,'$.artifact_id') WHERE e.aggregate_type='SOPExecution'
+            AND e.aggregate_id=? AND e.event_type='SOP_EXECUTION_RECORDED'""",(run_id,)).fetchone()
+        result = hashlib.sha256(artifact[0].encode()).hexdigest()
+    link = json.dumps([occ, start, run_id, row, result], sort_keys=True, separators=(",",":"))
+    return {"scope":"LOCAL_REFERENCE", "state":row["state"], "terminal_recorded":row["ended_at"] is not None,
+            "started_at":row["started_at"], "ended_at":row["ended_at"], "result_sha256":result,
+            "binding_sha256":hashlib.sha256(link.encode()).hexdigest(),
+            "handoff_accepted":False, "order_authorized":False}
 
 def build_v2(base,now,*,report=None,include_report=False,include_execution=False):
     db=a.private_file(a.ROOT/"institutional-work.sqlite")

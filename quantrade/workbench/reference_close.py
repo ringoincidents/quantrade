@@ -5,6 +5,7 @@ No calls on construction, no implicit vendor fallback, no credential logging.
 This module is not an approved scheduler or data-rights attestation.
 """
 from datetime import date, datetime, timezone
+import logging
 import re
 
 from . import local_report as report
@@ -50,6 +51,7 @@ class ReferenceClose:
         route=self.routes[instrument]
         start=self.clock()
         if session.isoformat()!=price_reference_candidates(start)["KRX" if venue=="KRX" else "US"]:
+            logging.getLogger(__name__).warning("F08_REFERENCE_SESSION_MISMATCH stage=BEFORE_RESERVE")
             raise ValueError("REFERENCE_SESSION_MISMATCH")
         provider="KRX" if venue=="KRX" else "MASSIVE"
         key=self.keys[provider]
@@ -84,7 +86,10 @@ class ReferenceClose:
         if dispatched_at<reserved_at or dispatched_at.astimezone(KST).date()!=reserved_at.astimezone(KST).date():
             raise ValueError("REFERENCE_CLOCK_REGRESSION")
         if session.isoformat()!=price_reference_candidates(dispatched_at)["KRX" if venue=="KRX" else "US"]:
+            logging.getLogger(__name__).warning("F08_REFERENCE_SESSION_MISMATCH stage=BEFORE_DISPATCH")
             raise ValueError("REFERENCE_SESSION_MISMATCH")
+        # Check again after the clock and session lookups, then before acceptance.
+        self.budget.check_identity()
         status,payload=self.request(url,header,key)
         finished=self.clock()
         require_aware(finished)
@@ -92,7 +97,9 @@ class ReferenceClose:
             raise ValueError("REFERENCE_CLOCK_REGRESSION")
         if (finished.astimezone(KST).date()!=dispatched_at.astimezone(KST).date()
                 or session.isoformat()!=price_reference_candidates(finished)["KRX" if venue=="KRX" else "US"]):
+            logging.getLogger(__name__).warning("F08_REFERENCE_SESSION_MISMATCH stage=AFTER_RESPONSE")
             raise ValueError("REFERENCE_SESSION_MISMATCH")
+        self.budget.check_identity()
         if status!="HTTP_200" or payload is None:
             raise OSError("CLOSE_SOURCE_UNAVAILABLE")
         return dict(payload=payload,retrieved_at=finished,revision=1,**extra)

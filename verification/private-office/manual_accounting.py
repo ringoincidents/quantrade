@@ -192,3 +192,53 @@ def reconcile(snapshots,records):
             except ValueError:
                 result["performance_blocker"]="BOUNDARY_PRECISION_OR_NAV_INVALID"
         return result
+
+def reconcile_paper(state, *, case_id, asset_id, end, deposit_usd, usd_krw, environment):
+    """One closed USD episode, fixed FX, optional terminal deposit, no portfolio DB.
+
+    Only exact journal-compatible amounts are admitted. Do not guess rounding for
+    fractional fills, intraperiod flows, additional positions or changing FX.
+    """
+    from portfolio_projection import number
+    require(environment == "SCENARIO" and state.get("schema") == "quantrade_paper_state_v1"
+            and state.get("position") is None and len(state["closed_episodes"]) == 1, "SCENARIO_ONLY")
+    e = state["closed_episodes"][0]
+    require(e["mode"] == "PAPER" and e["side"] == "LONG" and e["strategy_id"] == case_id
+            and e["symbol"] == asset_id and all(e["provenance"].get(k) for k in ("entry_source", "exit_source")),
+            "PAPER_BINDING")
+    start = state["benchmark_seed_at"]
+    require(timestamp(start) < timestamp(e["opened_at"]) < timestamp(e["closed_at"]) < timestamp(end)
+            and timestamp(state["updated_at"]) == timestamp(e["closed_at"]), "EPISODE_TIME")
+    flow = number(deposit_usd, nonnegative=True)
+    fx = number(usd_krw, nonnegative=True)
+    require(fx > 0, "FX_REQUIRED")
+
+    def amount(x):
+        return number(str(x))
+
+    def mark(at, cash):
+        snap = normalize(dict(as_of=at, cash={"KRW":"0", "USD":fmt(cash)}, fx_usd_krw=fmt(fx), positions=[]))
+        body = json.dumps(snap, sort_keys=True, separators=(",",":"), allow_nan=False).encode()
+        return hashlib.sha256(body).hexdigest(), snap
+
+    events = []
+    for side, kind, at in (("entry", "BUY", "opened_at"), ("exit", "SELL", "closed_at")):
+        event = normalize_event(dict(id=side, kind=kind, at=e[at], currency="USD", symbol=asset_id,
+            quantity=fmt(amount(e["quantity"])), price=fmt(amount(e[side+"_fill_price"])),
+            fee=fmt(amount(e[side+"_fee_usd"])), amount=None, note=None))
+        events.append({"event":event})
+    if flow:
+        events.append({"event":normalize_event(dict(id="deposit", kind="DEPOSIT", at=end, currency="USD",
+            symbol=None, amount=fmt(flow), quantity=None, price=None, fee=None, note=None))})
+    with localcontext(Context(prec=80)):
+        initial = amount(state["starting_capital_usd"])
+        final = amount(state["cash_usd"])
+        require(initial > 0 and initial + d(events[0]["event"]["cash_delta"]) >= 0, "PAPER_CASH")
+        r = reconcile([mark(start, initial), mark(end, final + flow)], events)
+        require(r["state"] == "OWNER_LEDGER_RECONCILED" and r["performance"], "PAPER_RECONCILIATION")
+        net = d(r["realized_native"]["USD"])
+        require(net == amount(e["net_pnl_usd"]) == amount(state["realized_pnl_usd"]) == final - initial
+                and net + d(r["fees_native"]["USD"]) == amount(e["gross_pnl_usd"])
+                and d(r["performance"]["investment_pnl"]) == net * fx, "PAPER_PNL_MISMATCH")
+        return dict(r, source="SCENARIO", state="PAPER_RECONCILED", qualification="SYNTHETIC_ONLY",
+                    case_id=case_id, episode_id=e["episode_id"])

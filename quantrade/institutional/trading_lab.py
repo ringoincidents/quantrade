@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field
@@ -195,13 +196,19 @@ class BinanceSpotPublicMarketData:
         return f"{self.base_url}{path}?{urllib.parse.urlencode(params)}"
 
     def ticker_price(self, symbol: str) -> MarketObservation:
+        if not isinstance(symbol, str) or not symbol.strip():
+            raise ValueError("ticker symbol required")
         normalized = symbol.upper()
         url = self._url("/api/v3/ticker/price", {"symbol": normalized})
         payload = self.get_json(url)
-        if not isinstance(payload, dict) or "price" not in payload:
+        if (not isinstance(payload, dict) or payload.get("symbol") != normalized
+                or type(payload.get("price")) not in (str, int, float)):
             raise ValueError("unexpected Binance ticker payload")
-        price = float(payload["price"])
-        if price <= 0:
+        try:
+            price = float(payload["price"])
+        except (ValueError, OverflowError) as exc:
+            raise ValueError("invalid ticker price") from exc
+        if not math.isfinite(price) or price <= 0:
             raise ValueError("Binance ticker price must be positive")
         return MarketObservation(
             venue="BINANCE_SPOT",
@@ -367,13 +374,30 @@ def build_trading_floor_snapshot(
     }
 
 
+def _paper_number(value):
+    try:
+        return type(value) in (float, int) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _paper_time(stamp):
+    if not isinstance(stamp, str):
+        raise ValueError("paper timestamp required")
+    value = datetime.fromisoformat(stamp)
+    if value.utcoffset() is None:
+        raise ValueError("paper timestamp must include timezone")
+    return value
+
+
 def new_paper_state(
     *,
     starting_capital_usd: float,
     benchmark_seed_price: float,
     benchmark_seed_at: str,
 ) -> dict[str, Any]:
-    if starting_capital_usd <= 0 or benchmark_seed_price <= 0:
+    _paper_time(benchmark_seed_at)
+    if not all(_paper_number(v) and v > 0 for v in (starting_capital_usd, benchmark_seed_price)):
         raise ValueError("paper state requires positive capital and benchmark price")
     return {
         "schema": "quantrade_paper_state_v1",
@@ -409,12 +433,26 @@ def advance_paper_state(
         raise ValueError("unsupported paper state schema")
     if signal not in {"LONG", "CASH", "NO_TRADE"}:
         raise ValueError(f"unsupported paper signal: {signal}")
-    if not 0 <= fee_rate < 1:
-        raise ValueError("fee_rate must be in [0, 1)")
-    if slippage_bps < 0:
-        raise ValueError("slippage_bps must be non-negative")
+    if (not _paper_number(fee_rate) or not 0 <= fee_rate < 1
+            or not _paper_number(slippage_bps) or not 0 <= slippage_bps < 10000):
+        raise ValueError("invalid paper fees or slippage")
+    if not _paper_number(observation.price) or observation.price <= 0:
+        raise ValueError("invalid paper observation price")
+    if not all(isinstance(v, str) and v.strip() for v in
+               (observation.venue, observation.symbol, observation.source, strategy_id)):
+        raise ValueError("missing paper observation identity")
+    now = _paper_time(observation.observed_at)
+    if now < _paper_time(state["updated_at"]):
+        raise ValueError("out-of-order paper observation")
+    held = state.get("position")
+    if held is not None:
+        if (held.get("symbol") != observation.symbol or held.get("venue") != observation.venue
+                or held.get("strategy_id") != strategy_id or not held.get("entry_source")):
+            raise ValueError("paper position identity missing or changed")
+        if signal == "CASH" and now <= _paper_time(held["opened_at"]):
+            raise ValueError("exit must follow entry")
 
-    out = json.loads(json.dumps(state))
+    out = json.loads(json.dumps(state, allow_nan=False))
     out["last_signal"] = signal
     out["updated_at"] = observation.observed_at
     position = out.get("position")
@@ -427,9 +465,15 @@ def advance_paper_state(
             fill_price = observation.price * (1.0 + slip)
             notional = cash / (1.0 + fee_rate)
             fee = notional * fee_rate
+            if not _paper_number(fill_price) or fill_price <= 0:
+                raise ValueError("invalid paper fill")
             quantity = notional / fill_price
             out["cash_usd"] = max(0.0, cash - notional - fee)
+            if not _paper_number(quantity) or quantity <= 0:
+                raise ValueError("invalid paper quantity")
             out["position"] = {
+                "venue": observation.venue,
+                "entry_source": observation.source,
                 "symbol": observation.symbol,
                 "quantity": quantity,
                 "entry_decision_price": observation.price,
@@ -458,6 +502,8 @@ def advance_paper_state(
         quantity = float(position["quantity"])
         fill_price = observation.price * (1.0 - slip)
         gross_proceeds = quantity * fill_price
+        if not _paper_number(gross_proceeds) or gross_proceeds <= 0:
+            raise ValueError("invalid paper proceeds")
         exit_fee = gross_proceeds * fee_rate
         net_proceeds = gross_proceeds - exit_fee
         entry_total_cost = float(position["entry_total_cost_usd"])
@@ -506,9 +552,6 @@ def advance_paper_state(
             "source": observation.source,
         }
 
-    if out.get("position") is not None and "entry_source" not in out["position"]:
-        out["position"]["entry_source"] = observation.source
-
     return out, event
 
 
@@ -518,6 +561,10 @@ def paper_account_metrics(
     mark_price: float,
     fee_rate: float = 0.001,
 ) -> dict[str, Any]:
+    if not _paper_number(mark_price) or mark_price <= 0:
+        raise ValueError("invalid paper mark")
+    if not _paper_number(fee_rate) or not 0 <= fee_rate < 1:
+        raise ValueError("invalid paper fee")
     cash = float(state.get("cash_usd", 0.0))
     position = state.get("position")
     position_value = 0.0

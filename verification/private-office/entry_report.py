@@ -56,7 +56,7 @@ def file_stamp(st):
             st.st_size,st.st_mtime_ns,st.st_ctime_ns)
 
 
-def detached_report(db):
+def detached_report(db, *, display_history=False):
     """Copy a bounded rollback-mode observation to RAM; SQLite never opens
     the source path. Reject observable concurrent changes, not a writer-lock
     or a guarantee of future freshness. No temporary file on disk.
@@ -84,7 +84,7 @@ def detached_report(db):
             con.execute("PRAGMA temp_store=MEMORY")
             if con.execute("PRAGMA quick_check(1)").fetchone()!=("ok",):
                 raise ValueError("STORE_FORMAT_UNVERIFIED")
-            result=read_latest_connection(con)
+            result=(read_latest_connection(con, display_history=True) if display_history else read_latest_connection(con))
         if (file_stamp(os.fstat(f.fileno()))!=stamp
             or file_stamp(db.lstat())!=stamp or sidecars(db)):
             raise ValueError("STORE_CHANGED")
@@ -167,7 +167,7 @@ def panel(manual_db, now, *, private_gate=None):
         db = report_db(manual_db, private_gate=private_gate)
         if not db.is_file():
             return blocked("저장된 검토 보고서가 없습니다.")
-        report = detached_report(db)
+        report = detached_report(db, display_history=True)
         if report_db(manual_db,private_gate=private_gate)!=db:
             raise ValueError("REPORT_MOUNT_UNVERIFIED")
         age = now - instant(report["as_of"]).timestamp()
@@ -184,11 +184,16 @@ def panel(manual_db, now, *, private_gate=None):
             price = field("reference_price" if "reference_price" in row else "price")
             gap = "—" if row["gap"] is None else format(Decimal(row["gap"])*100, "+.2f")+"%"
             reason = escape(REASONS.get(row["reason"], row["reason"] or "검토 필요"))
+            final = "합성 확정" if row.get("close_state") == "SYNTHETIC_FINAL" else "확정 미검증"
+            prior = ("<p>이전 검증 입력 수신 "+field("prior_received_at")+" · 과거 기록</p>"
+                     if row.get("prior_received_at") else "")
             html.extend([
                 '<div class="row"><span>'+field("instrument")+'</span><strong>'+field("status")+'</strong></div>',
                 '<p>'+reason+'</p>',
                 '<p>'+field("currency")+' · 종가 '+price+' · 기준 '+field("entry_price")+' · 차이 '+gap+'</p>',
-                '<small>'+field("session_date")+' · '+field("source")+' · 평가 '+field("target_version")+
+                '<p>요청일 '+field("session_date")+' · 공급일 '+field("provider_session")+' · '+final+'</p>',
+                prior,
+                '<small>'+field("source")+' · 평가 '+field("target_version")+
                 ' · 만료 '+field("expires_at")+'</small>'])
         return "".join(html)+'</section>'
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RecursionError):

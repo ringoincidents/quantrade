@@ -56,6 +56,28 @@ def receipt(planned):
     return {"schema":"QT-RELEASE-PIN-PLAN-v1","units":{unit:{k:row[k] for k in ("before_sha256","after_sha256")} for unit,row in planned.items()},
             "actual_install":False,"actual_rollback":False,"deployment_authorized":False}
 
+def rehearse(current, old, new):
+    """Exercise the reviewed byte plan in private scratch files. Never install."""
+    from tempfile import TemporaryDirectory
+    planned = plan(current, old, new)
+    with TemporaryDirectory() as directory:
+        files = {unit:Path(directory)/unit for unit in UNITS}
+        def read_all():
+            return {u:f.read_bytes() for u,f in files.items()}
+        for unit, path in files.items():
+            path.write_bytes(current[unit])
+        require(read_all() == current, "STAGE_ORIGINAL")
+        for unit, path in files.items():
+            path.write_bytes(planned[unit]["forward_bytes"])
+        restore = verify_rollback(read_all(), planned)
+        for unit, path in files.items():
+            path.write_bytes(restore[unit])
+        restored = read_all()
+        require(restored == current, "STAGE_RESTORE")
+        return dict(receipt(planned), verified_in_temporary_files=True,
+                    restored={unit:sha256(body) for unit,body in restored.items()})
+
+
 class Tests(unittest.TestCase):
     def setUp(self):
         self.old="a"*40;self.new="b"*40

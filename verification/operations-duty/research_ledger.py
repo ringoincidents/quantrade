@@ -151,3 +151,64 @@ def projection(db,now):
         derivatives=db.execute("SELECT count(*) FROM research_reference_derivatives WHERE parent_id=?",(ident,)).fetchone()[0]
         plans.append({"id":ident,"state":state,"deadline":deadline,"trials":trials,"derivative_count":derivatives,"adopted":False})
     return plans
+
+def record_scenario_review(db, ident, trial, review):
+    """Bind one simulated case to an already completed research trial.
+
+    Single writer transaction, same event table. No adoption, holdout or execution.
+    A duplicate requires the exact original plan, result, finish event and review.
+    """
+    import re
+    from decimal import Decimal
+    hashes = {"plan_sha", "episode_sha", "accounting_sha", "benchmark_sha", "learning_sha"}
+    amounts = {"investment_pnl_krw", "net_flows_krw", "fees_usd", "net_return_fraction",
+               "benchmark_return_fraction", "excess_fraction"}
+    fields = hashes | amounts | {"environment", "case_id", "price_forecast_error_pp",
+                                  "execution_authorized", "decision_authorized"}
+    require(isinstance(review, dict) and set(review) == fields and review["environment"] == "SCENARIO"
+            and review["case_id"] == trial and review["execution_authorized"] is False
+            and review["decision_authorized"] is False, "REVIEW_SCOPE")
+    require(all(isinstance(review[k], str) and re.fullmatch("[0-9a-f]{64}", review[k]) for k in hashes),
+            "REVIEW_DIGEST")
+    require(all(isinstance(review[k], str) and re.fullmatch(r"-?[0-9]{1,24}(\.[0-9]{1,24})?", review[k])
+                for k in amounts) and type(review["price_forecast_error_pp"]) in (float,int), "REVIEW_AMOUNT")
+    from decimal import localcontext
+    with localcontext() as ctx:
+        ctx.prec = 80
+        require(Decimal(review["fees_usd"]) >= 0 and
+                Decimal(review["net_return_fraction"]) - Decimal(review["benchmark_return_fraction"])
+                == Decimal(review["excess_fraction"]), "REVIEW_ARITHMETIC")
+    digest = core.digest(review)
+    data = {"trial":trial, "evidence_sha":digest, "review":review}
+    kind = "SCENARIO_REVIEW"
+    receipt = core.digest({"event":kind, "plan_id":ident, "data":data})
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        plan = db.execute("SELECT body,sha FROM research_reference_plans WHERE id=?", (ident,)).fetchone()
+        require(plan is not None, "REVIEW_PLAN_MISSING")
+        frozen = json.loads(plan[0])
+        require(frozen.get("case_id") == trial and admission.freeze(frozen) == plan[1] == review["plan_sha"],
+                "REVIEW_PLAN_MISMATCH")
+        row = db.execute("SELECT state,elapsed,evidence_sha FROM research_reference_trials "
+                         "WHERE plan_id=? AND id=?", (ident,trial)).fetchone()
+        require(row and row[0] == "COMPLETED" and row[2] == digest, "REVIEW_EVIDENCE_MISMATCH")
+        finished = seen = False
+        for name, body, recorded in db.execute("SELECT event,body,digest FROM research_reference_events "
+                                              "WHERE plan_id=? ORDER BY seq", (ident,)):
+            obj = json.loads(body)
+            require(core.canonical(obj) == body and core.digest(obj) == recorded and obj["event"] == name
+                    and obj["plan_id"] == ident, "REVIEW_LEDGER_INTEGRITY")
+            item = obj["data"]
+            if item.get("trial") != trial:
+                continue
+            if name == "TRIAL_FINISHED":
+                require(not finished and item == dict(trial=trial, state="COMPLETED", elapsed=row[1],
+                                                       evidence_sha=digest), "REVIEW_FINISH_MISMATCH")
+                finished = True
+            if name == kind:
+                require(finished and not seen and recorded == receipt, "REVIEW_CONFLICT")
+                seen = True
+        require(finished, "REVIEW_FINISH_MISSING")
+        if not seen:
+            event(db, ident, kind, data)
+    return receipt

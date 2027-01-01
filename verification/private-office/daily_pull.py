@@ -56,9 +56,14 @@ def legacy_archive_report(report):
     price=report.get("price_reference")
     if not price:return report
     target=price["sessions"]["US"]
-    rows={k:({"state":"VALIDATION_BLOCKED"} if k.startswith("MASSIVE_") and
-        r.get("state")=="OBSERVED_FEATURES" and r.get("last")!=target else r)
-        for k,r in price["rows"].items()}
+    # Preserve the recovery sender's v1 suppression for prior KOSPI closes.
+    # Never relabel a prior observation or relax the inbound validator.
+    rows={}
+    for k,r in price["rows"].items():
+        prior_krx=k=="KRX_KOSPI" and r.get("state")=="PRIOR_KRX_CLOSE"
+        lagged_us=(k.startswith("MASSIVE_") and r.get("state")=="OBSERVED_FEATURES"
+                   and r.get("last")!=target)
+        rows[k]={"state":"VALIDATION_BLOCKED"} if prior_krx or lagged_us else r
     return {**report,"price_reference":{**price,"rows":rows}}
 
 FUNDAMENTAL_FIELDS = ("asset_id", "period", "metric_unit", "filing_ref",

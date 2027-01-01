@@ -58,6 +58,27 @@ def require(condition, reason):
     if not condition:
         raise ValueError(reason)
 
+def current_quote(instrument, observations, *, as_of, max_age):
+    """Read a supplied quote snapshot. Never use a close, local clock or zero as fallback."""
+    from .entry_monitor import bounded_decimal
+    require(isinstance(instrument, str), "UNKNOWN_INSTRUMENT")
+    currency = MARKETS[market(instrument)][1]
+    require(isinstance(observations, (list, tuple)) and all(isinstance(x, Quote) for x in observations),
+            "INVALID_QUOTE_SNAPSHOT")
+    matches = [x for x in observations if x.instrument == instrument]
+    require(len(matches) == 1, "MISSING_OR_AMBIGUOUS_QUOTE")
+    q = matches[0]
+    require(q.currency == currency, "IDENTITY_OR_CURRENCY_MISMATCH")
+    text(q.source)
+    require(bounded_decimal(q.price) and q.price > 0, "INVALID_NUMBER")
+    require(all(isinstance(t, datetime) and t.utcoffset() is not None for t in (as_of,q.observed_at)),
+            "INVALID_TIME")
+    require(isinstance(max_age, timedelta) and max_age > timedelta(0), "INVALID_FRESHNESS_POLICY")
+    elapsed = as_of.astimezone(timezone.utc) - q.observed_at.astimezone(timezone.utc)
+    require(timedelta(0) <= elapsed <= max_age, "QUOTE_NOT_CURRENT")
+    return q
+
+
 def select_quote(doc, instrument, now):
     """Validate the selected revision independently of target eligibility.
 

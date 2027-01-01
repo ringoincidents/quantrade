@@ -21,6 +21,58 @@ class ReferenceTransport(unittest.TestCase):
         self.addCleanup(td.cleanup)
         self.budget=initialize(td.name)
 
+    def test_rotate_before_dispatch(self):
+        self._rotate_store(3, 0)
+
+    def test_rotate_before_acceptance(self):
+        self._rotate_store(4, 1)
+
+    def _rotate_store(self, tick, expected):
+        ticks, calls = [], []
+        original = self.budget.path.with_suffix(".prior")
+        def clock():
+            ticks.append(1)
+            if len(ticks) == tick:
+                self.budget.path.rename(original)
+                initialize(str(original.parent))
+            return AT
+        def request(*args):
+            calls.append(1)
+            return "HTTP_200", {"close": 1}
+        reader = ReferenceClose({"XNYS:AAPL":"MASSIVE"}, massive_key="fixture",
+                                reference_confirmed=True, budget=self.budget,
+                                clock=clock, request=request)
+        with self.assertRaisesRegex(ValueError, "^ATTEMPT_STORE_CHANGED$"):
+            reader("XNYS:AAPL", DAY, dispatch_check=lambda: True)
+        self.assertEqual(len(calls), expected)
+        self.assertTrue(original.is_file())
+
+    def test_session_mismatch_stage_with_no_raw_request_data(self):
+        before = datetime(2026, 12, 15, 4, 59, 59, tzinfo=timezone.utc)
+        after = before + timedelta(seconds=2)
+        for label, day, ticks, count in (
+            ("BEFORE_RESERVE", DAY - timedelta(days=1), (AT,), 0),
+            ("BEFORE_DISPATCH", DAY, (before, before, after), 0),
+            ("AFTER_RESPONSE", DAY, (before, before, before, after), 1),
+        ):
+            with self.subTest(stage=label), tempfile.TemporaryDirectory() as td:
+                calls = []
+                def request(*args):
+                    calls.append(1)
+                    return "HTTP_200", {"close": 1}
+                reader = ReferenceClose({"XNYS:AAPL": "MASSIVE"}, massive_key="fixture-secret",
+                                        reference_confirmed=True, budget=initialize(td),
+                                        clock=iter(ticks).__next__, request=request)
+                with self.assertLogs("quantrade.workbench.reference_close", level="WARNING") as logs:
+                    with self.assertRaisesRegex(ValueError, "^REFERENCE_SESSION_MISMATCH$"):
+                        reader("XNYS:AAPL", day, dispatch_check=lambda: True)
+                self.assertEqual(calls, [1] * count)
+                self.assertEqual([r.getMessage() for r in logs.records],
+                                 ["F08_REFERENCE_SESSION_MISMATCH stage=" + label])
+                if label != "BEFORE_RESERVE":
+                    with self.assertRaisesRegex(ValueError, "REFERENCE_ATTEMPT_LIMIT"):
+                        AttemptBudget(td).reserve("XNYS:AAPL", DAY, before)
+
     def test_fixed_routes_attempts_and_exact_decimal(self):
         calls=[]
         def request(url, header, key):
@@ -103,6 +155,33 @@ class ReferenceTransport(unittest.TestCase):
 
 
 class ReferenceCapture(unittest.TestCase):
+    def test_pre_dispatch_failure_preserves_legacy_row_and_emits_stage(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            doc = local.demo()
+            target = dict(doc["targets"][0], instrument="KRX:000001", currency="KRW")
+            approval = dict(doc["approvals"][0], operator="owner-fixture", target_hash=local.digest(target))
+            doc.update(mode="MANUAL", targets=[target], approvals=[approval],
+                       enabled=["KRX:000001"], quotes=[],
+                       expected_sessions={"KRX": {"session_date": DAY.isoformat(),
+                                                  "close_at": "2026-12-11T15:30:00+09:00"}})
+            at = datetime.fromisoformat("2026-12-11T19:45:00+09:00")
+            calls = []
+            source = ReferenceClose({"KRX:000001": "stk_bydd_trd"}, krx_key="fixture-secret",
+                                    reference_confirmed=True, budget=initialize(root),
+                                    clock=lambda: at, request=lambda *a: calls.append(1))
+            with patch.object(local, "utcnow", side_effect=lambda: at.isoformat()):
+                local.record_local_approval(root, target, approval["operator"])
+                at += timedelta(seconds=1)
+                with self.assertLogs("quantrade.workbench.reference_close", level="WARNING") as logs:
+                    result = work.run(root, doc, source, reference_confirmed=True, capture_reference=True)
+            self.assertEqual(calls, [])
+            self.assertEqual([r.getMessage() for r in logs.records],
+                             ["F08_REFERENCE_SESSION_MISMATCH stage=BEFORE_RESERVE"])
+            self.assertEqual(work.read_latest(root / "runs.sqlite3"), result)
+            row = result["rows"][0]
+            self.assertEqual((row["status"], row["reason"]), ("BLOCKED", "CLOSE_RESPONSE_INVALID"))
+
     def test_approval_before_request_and_observed_as_of_after_request(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)

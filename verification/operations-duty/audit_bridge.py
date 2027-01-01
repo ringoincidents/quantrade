@@ -123,7 +123,72 @@ def review_queue(db, source, now):
             "delivery_verified":False,"execution_authorized":False}
 
 
-def review_files(source, outbox, now):
+def _breakdown(payload, findings):
+    """Old auditors have no time split. Samples are truncated, never extrapolate."""
+    from collections import Counter
+    ctx = payload.get("operational_context")
+    if ctx is None or (isinstance(ctx, dict) and ctx.get("scope") == "UNVERIFIED"):
+        return None
+    if (not isinstance(ctx, dict) or ctx.get("scope") != "LOCAL_SCHEDULED_SOURCE_AND_HANDOFF"
+            or not isinstance(ctx.get("sources"), dict) or set(ctx["sources"]) != set(audit.SCHEDULE)):
+        raise ValueError("CONTEXT")
+    total = Counter()
+
+    def take(counts):
+        if not isinstance(counts, dict) or not set(counts) <= CODES:
+            raise ValueError("CONTEXT_CODES")
+        for count in counts.values():
+            hq.bounded(count, 1, 100000)
+        total.update(counts)
+        return dict(counts)
+
+    result = {"other": take(ctx["other_findings"])}
+    for period in ("current", "historical"):
+        result[period] = {sop: take(ctx["sources"][sop][period]["findings"])
+                          for sop in sorted(audit.SCHEDULE)}
+    if dict(total) != findings:
+        raise ValueError("CONTEXT_TOTAL")
+    return result
+
+
+def review_receipt(db, source, start, end, now):
+    """One local audit, never the latest substitute or an inferred HQ acknowledgement."""
+    hq.bounded(start, 0, now)
+    hq.bounded(end, start, min(now, start + 29))
+    rows = source.execute("SELECT at,body,digest FROM audits WHERE at BETWEEN ? AND ? LIMIT 2",
+                          (start, end)).fetchall()
+    if len(rows) != 1:
+        raise ValueError("UNIQUE_AUDIT_REQUIRED")
+    at, raw, digest = rows[0]
+    hq.bounded(at, start, end)
+    payload = audit.verified(raw, digest)
+    if (payload.get("checked_at") != at or type(payload.get("finding_count")) is not int
+            or type(payload.get("llm_calls")) is not int or raw != audit.canon(payload)):
+        raise ValueError("AUDIT_BINDING")
+    view = project(payload, at)
+    breakdown = _breakdown(payload, view["findings"])
+    matches = [] if db is None else db.execute("SELECT * FROM audit_hq_outbox WHERE at=? LIMIT 2", (at,)).fetchall()
+    if len(matches) > 1:
+        raise ValueError("AMBIGUOUS_OUTBOX")
+    state = "NOT_READ" if db is None else "NO_EXACT_ROW"
+    if matches:
+        row = matches[0]
+        state = row["state"]
+        if state == "READY":
+            state = review_ready(db, source, at, now)["state"]
+        else:
+            validate_historical(row, source, now)
+            if state == "SENT":
+                hq.bounded(row["comment_id"], 1)
+            elif state != "DELIVERY_UNKNOWN" or row["comment_id"] is not None:
+                raise ValueError("OUTBOX_STATE")
+    return {"state": "LOCAL_REVIEW_ONLY", "checked_at": at, "digest": digest,
+            "audit_state": view["state"], "expected_exit": 2 if view["findings"] else 0,
+            "findings": view["findings"], "breakdown": breakdown, "outbox": state,
+            "delivery_verified": False, "trade_authorized": False, "execution_authorized": False}
+
+
+def review_files(source, outbox, now, *, window=None, audit_only=False):
     """Only stable rollback-mode files. No writer, WAL sidecars or migrations."""
     from contextlib import closing
 
@@ -143,16 +208,24 @@ def review_files(source, outbox, now):
         db.row_factory = sqlite3.Row
         return closing(db)
 
-    paths = (Path(source), Path(outbox))
+    from contextlib import ExitStack
+    if audit_only and (window is None or outbox is not None):
+        raise ValueError("AUDIT_ONLY_WINDOW_REQUIRED")
+    paths = (Path(source),) if audit_only else (Path(source), Path(outbox))
     before = tuple(map(stamp, paths))
-    if before[0][:2] == before[1][:2]:
+    if not audit_only and before[0][:2] == before[1][:2]:
         raise ValueError("SEPARATE_LEDGER_REQUIRED")
-    with open_snapshot(paths[0]) as reader, open_snapshot(paths[1]) as db:
-        for conn in (reader, db):
+    with ExitStack() as stack:
+        connections = [stack.enter_context(open_snapshot(path)) for path in paths]
+        reader, db = connections[0], None if audit_only else connections[1]
+        for conn in connections:
             conn.execute("PRAGMA query_only=ON")
             conn.execute("PRAGMA trusted_schema=OFF")
             conn.execute("PRAGMA temp_store=MEMORY")
-        result = review_queue(db,reader,now)
+            if window is not None and hasattr(conn, "setlimit"):
+                conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 2 * 1024 * 1024)
+        result = (review_queue(db,reader,now) if window is None
+                  else review_receipt(db,reader,*window,now))
     if tuple(map(stamp, paths)) != before:
         raise ValueError("UNSTABLE_STORE")
     return result
@@ -303,15 +376,26 @@ def publish(db,api,expected_actor,now,*,source):
         if cur.rowcount!=1:raise ValueError("OUTBOX_CHANGED")
     return "SENT"
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--audit-db",required=True);p.add_argument("--outbox-db",required=True)
-    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile","review-queue","review-ready","approve-continuation"));p.add_argument("--token-file");p.add_argument("--publisher-id",type=int)
+    p=argparse.ArgumentParser();p.add_argument("--audit-db",required=True);p.add_argument("--outbox-db")
+    p.add_argument("action",choices=("prepare","exchange","reconcile","apply-reconcile","review-queue","review-receipt","review-audit","review-ready","approve-continuation"));p.add_argument("--token-file");p.add_argument("--publisher-id",type=int)
     p.add_argument("--at",type=int);p.add_argument("--comment-id",type=int)
     p.add_argument("--digest");p.add_argument("--approval-ref")
+    p.add_argument("--through",type=int)
     args=p.parse_args();os.umask(0o077)
-    if args.action=="review-queue":
+    audit_only = args.action == "review-audit"
+    if audit_only != (args.outbox_db is None):
+        p.error("require --outbox-db except for review-audit, which forbids it")
+    if args.through is not None and args.action not in ("review-receipt","review-audit"):
+        p.error("--through requires review-receipt or review-audit")
+    if args.action in ("review-queue","review-receipt","review-audit"):
         try:
-            result=review_files(args.audit_db,args.outbox_db,int(time.time()))
-        except (OSError,ValueError,TypeError,KeyError,IndexError,RuntimeError,OverflowError,sqlite3.Error):
+            window = None
+            if audit_only or args.action == "review-receipt":
+                if args.at is None:
+                    raise ValueError("TIME_REQUIRED")
+                window = (args.at, args.at if args.through is None else args.through)
+            result=review_files(args.audit_db,args.outbox_db,int(time.time()),window=window,audit_only=audit_only)
+        except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError,RuntimeError,OverflowError,sqlite3.Error):
             print(core.canonical({"state":"UNVERIFIED","delivery_verified":False,"execution_authorized":False}))
             raise SystemExit(2)
         print(core.canonical(result))
