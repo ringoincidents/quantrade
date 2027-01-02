@@ -9,6 +9,66 @@ import broker_daily_work as daily
 from price_packet import pack,LABELS
 
 class LocalCycleTest(unittest.TestCase):
+    def test_read_only_request_window(self):
+        from unittest.mock import patch
+        import sop_status_publish as pub
+        import sop_status_transport as s
+        now=1800000000
+        base=dict(schema=s.SCHEMA,generated_at=now,report_at=None,issuer_count=0,required_cells=0,
+                  reference_cells=0,roles={r:"UNAVAILABLE" for r in s.ROLES},attempt_count=0,
+                  accepted=0,order_authorized=False)
+        with tempfile.TemporaryDirectory() as folder:
+            db=Path(folder)/"test.sqlite"
+            kernel=InstitutionalKernel(str(db))
+            org=OrganizationRuntime(kernel)
+            a=org.create_employee("DATA","Analyst","private")
+            parent=org.create_work_order(issuer_type="FOUNDER",issuer_id="FOUNDER",recipient_employee_id=a,objective="private")
+            for i in range(7):org.create_work_request(parent,a,"TECH" if i else "RISK",str(i))
+            kernel.conn.close()
+            before=db.read_bytes()
+            with patch.object(pub.a,"private_file",return_value=db),patch.dict(pub.os.environ,
+                    QT_SOP_WORK_TRACE_ENABLED="1",QT_SOP_REQUESTS_ENABLED="1"):
+                self.assertNotIn("requests",pub.build_v2(base,now))
+                packet=pub.build_v2(base,now,include_execution=True)
+                self.assertEqual([r["receiver"] for r in packet["requests"]["rows"]],["TECH"]*6)
+                pub.os.environ["QT_SOP_REQUESTS_ENABLED"]="0"
+                self.assertNotIn("requests",pub.build_v2(base,now,include_execution=True))
+            self.assertEqual(before,db.read_bytes())
+
+    def test_request_links(self):
+        import sop_status_publish as pub
+        k=InstitutionalKernel()
+        o=OrganizationRuntime(k)
+        a=o.create_employee("DATA","Analyst","private")
+        b=o.create_employee("TECH","Analyst","private")
+        parent=o.create_work_order(issuer_type="FOUNDER",issuer_id="FOUNDER",recipient_employee_id=a,objective="private")
+        rid=o.create_work_request(parent,a,"TECH","private")
+        def read():
+            k.conn.commit()
+            k.conn.execute("PRAGMA query_only=ON")
+            k.conn.execute("BEGIN")
+            try:
+                value=pub.request_summary(k.conn)
+                for raw in (a,b,parent,rid,"private"):self.assertNotIn(raw,str(value))
+                return value
+            finally:
+                k.conn.rollback()
+                k.conn.execute("PRAGMA query_only=OFF")
+        self.assertEqual(read()["rows"][0]["state"],"OPEN")
+        child=o.accept_work_request(rid,b)
+        row=read()["rows"][0]
+        self.assertEqual((row["sender"],row["receiver"],row["state"],row["artifact"]),("DATA","TECH","ASSIGNED",False))
+        k.conn.execute("UPDATE work_requests SET status='COMPLETED'")
+        self.assertEqual(read(),dict(rows=[],rejected=1))
+        k.conn.execute("UPDATE work_requests SET status='ACCEPTED'")
+        o.create_artifact(child,"REPORT","private",producer_employee_id=b)
+        self.assertTrue(read()["rows"][0]["artifact"])
+        task=o.create_task(child,"private",assignee_employee_id=b)
+        o.complete_employee_work(employee_id=b,work_order_id=child,task_id=task,summary="private")
+        self.assertEqual(read()["rows"][0]["state"],"COMPLETED")
+        k.conn.execute("UPDATE work_order_links SET relation='broken'")
+        self.assertEqual(read(),dict(rows=[],rejected=1))
+
     def test_actual_reference_projection_uses_transferred_price(self):
         at=datetime.fromisoformat("2026-12-08T10:30:00+00:00")
         price=pack({k:{"state":"KEY_MISSING"} for k in LABELS},at,

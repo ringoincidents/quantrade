@@ -178,6 +178,27 @@ def validate_report(report,base):
 UNRESOLVED_AFTER=900
 EXECUTION_STATES={"START_ONLY","END_UNCONFIRMED_STALE","FAILED","PARTIAL_REFERENCE","BLOCKED"}
 TRACE_PROFILE="WORK_TRACE_V1"
+REQUEST_PROFILE="WORK_REQUEST_V1"
+OFFICES=ROLES+("SPMG","IID-CHART","CCO","IPRO","IID","OTHER")
+
+def validate_requests(value):
+    require(isinstance(value,dict) and set(value)=={"rows","rejected"})
+    rows=value["rows"]
+    require(isinstance(rows,list) and counter(value["rejected"],6) and len(rows)+value["rejected"]<=6)
+    children=set()
+    for row in rows:
+        require(isinstance(row,dict) and set(row)=={"sender","receiver","parent","child","state","artifact"})
+        require(row["sender"] in OFFICES and row["receiver"] in OFFICES)
+        require(type(row["artifact"]) is bool and row["state"] in ("OPEN","ASSIGNED","COMPLETED"))
+        require(isinstance(row["parent"],str) and re.fullmatch("[0-9a-f]{16}",row["parent"]))
+        child=row["child"]
+        if row["state"]=="OPEN":
+            require(child is None and not row["artifact"])
+        else:
+            require(isinstance(child,str) and re.fullmatch("[0-9a-f]{16}",child))
+            require(child!=row["parent"] and child not in children)
+            children.add(child)
+
 REQUIRES=frozenset("""calendar event_calendar market_reference current_holdings cash open_orders risk_policy current_quotes intraday research_case committee_decision risk_opinion broker_orders fills close_finality department_receipts coverage blockers period_evidence actual_last_sessions reconciliation quarter_evidence mandate reconciled_nav policy alternatives independent_risk annual_evidence""".split())
 def validate_trace(t,state):
     require(isinstance(t,dict) and set(t)=={"work","receiver","requires","cause","missing"})
@@ -206,7 +227,7 @@ def validate_execution(rows,base):
         else:require(counter(x["ended_at"],2**40) and x["started_at"]<=x["ended_at"]<=base["generated_at"])
     return rows
 def validate_v2(body,now):
-    require(isinstance(body,dict) and {"schema","base","attempts"}<=set(body)<={"schema","base","attempts","report","execution","quality"} and body["schema"]==SCHEMA_V2)
+    require(isinstance(body,dict) and {"schema","base","attempts"}<=set(body)<={"schema","base","attempts","report","execution","quality","requests"} and body["schema"]==SCHEMA_V2)
     base=validate(body["base"],now)
     rows=body["attempts"]
     require(isinstance(rows,list) and len(rows)<=20 and len(rows)<=base["attempt_count"])
@@ -216,6 +237,9 @@ def validate_v2(body,now):
         require(counter(x["checked_at"],2**40) and 0<=x["checked_at"]<=previous)
         previous=x["checked_at"]
     if "report" in body and body["report"] is not None:validate_report(body["report"],base)
+    if "requests" in body:
+        require("execution" in body and "quality" in body)
+        validate_requests(body["requests"])
     if "execution" in body:validate_execution(body["execution"],base)
     if "quality" in body:
         q=body["quality"]
@@ -230,7 +254,7 @@ def key_v2(k,direction):return hmac.new(k,b"qt-sop-status-v2:"+direction,hashlib
 def request_v2(now,k,*,profile=None):
     obj={"schema":SCHEMA_V2,"nonce":secrets.token_hex(16),"issued_at":now}
     if profile is not None:
-        require(profile in (V2_PROFILE,TRACE_PROFILE))
+        require(profile in (V2_PROFILE,TRACE_PROFILE,REQUEST_PROFILE))
         obj["profile"]=profile
     return sign(obj,key_v2(k,b"request"))
 
@@ -238,7 +262,9 @@ def wire_v2(body,now,request):
     """The original request identifies only the shared attempts contract."""
     validate_v2(body,now)
     if "profile" in request:
-        require(request["profile"] in (V2_PROFILE,TRACE_PROFILE) and "quality" in body)
+        require(request["profile"] in (V2_PROFILE,TRACE_PROFILE,REQUEST_PROFILE) and "quality" in body)
+        if request["profile"]!=REQUEST_PROFILE and "requests" in body:
+            body={k:v for k,v in body.items() if k!="requests"}
         if request["profile"]==V2_PROFILE and "execution" in body:
             return {**body,"execution":[{k:v for k,v in row.items() if k!="trace"} for row in body["execution"]]}
         return body
@@ -286,7 +312,7 @@ def respond_v2(obj,now,rk,sk,loader,*,replay_guard):
     v=check(obj,key_v2(rk,b"request"))
     keys={"schema","nonce","issued_at"}
     require(set(v) in (keys,keys|{"profile"}) and v["schema"]==SCHEMA_V2 and isinstance(v["nonce"],str) and re.fullmatch(r"[a-f0-9]{32}",v["nonce"]))
-    require("profile" not in v or v["profile"] in (V2_PROFILE,TRACE_PROFILE))
+    require("profile" not in v or v["profile"] in (V2_PROFILE,TRACE_PROFILE,REQUEST_PROFILE))
     require(isinstance(replay_guard,ReplayGuard))
     now=replay_guard.reserve(v["nonce"],v["issued_at"],now)
     b=wire_v2(loader(),now,v)
@@ -302,7 +328,10 @@ def fetch_v2(lab):
     u=urlsplit(lab.url)
     require(u.scheme=="https" and u.hostname and u.port and not(u.username or u.password or u.query or u.fragment) and u.path=="/internal/v1/qt-chart-lab")
     require(lab.ctx.check_hostname and lab.ctx.verify_mode==ssl.CERT_REQUIRED)
-    obj=request_v2(int(time.time()),lab.rk,profile=TRACE_PROFILE if os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1" and os.getenv("QT_SOP_EXECUTION_ENABLED")=="1" else V2_PROFILE)
+    profile=V2_PROFILE
+    if os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1" and os.getenv("QT_SOP_EXECUTION_ENABLED")=="1":
+        profile=REQUEST_PROFILE if os.getenv("QT_SOP_REQUESTS_ENABLED")=="1" else TRACE_PROFILE
+    obj=request_v2(int(time.time()),lab.rk,profile=profile)
     url=u._replace(path=PATH_V2).geturl()
     with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=lab.ctx)).open(Request(url,data=canon(obj),headers={"Content-Type":"application/json"},method="POST"),timeout=5) as r:
         require(r.status==200 and r.geturl()==url)

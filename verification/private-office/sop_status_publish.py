@@ -154,7 +154,7 @@ def _project_executions(conn, now, starts, rejected, trace=False):
                 else:
                     raise ValueError("EXECUTION_TERMINAL")
             if trace:
-                alias=hashlib.sha256(("qt-work-v1:"+p["work_order_id"]).encode()).hexdigest()[:16]
+                alias=work_alias(p["work_order_id"])
                 row["trace"]=dict(work=alias,receiver=occurrence["receiver"],requires=occurrence["requires"],
                                   cause=cause,missing=missing)
             s.validate_execution([row],{"generated_at":now})
@@ -220,6 +220,77 @@ def local_execution_receipt(conn, run_id, now):
             "binding_sha256":hashlib.sha256(link.encode()).hexdigest(),
             "handoff_accepted":False, "order_authorized":False}
 
+def work_alias(wid):
+    return hashlib.sha256(("qt-work-v1:"+wid).encode()).hexdigest()[:16]
+
+def request_summary(conn):
+    """Use only inside the verified read snapshot. No inferred edges or final acceptance."""
+    from types import SimpleNamespace
+    from quantrade.institutional.organization import OrganizationRuntime
+    s.require(conn.in_transaction and conn.execute("PRAGMA query_only").fetchone()[0])
+    runtime=OrganizationRuntime(SimpleNamespace(conn=conn))
+    original=conn.row_factory
+    result={"rows":[],"rejected":0}
+    try:
+        conn.row_factory=sqlite3.Row
+        events=conn.execute("""SELECT aggregate_id,payload,ledger_id FROM ledger_events
+            WHERE aggregate_type='WorkOrder' AND event_type='WORK_REQUEST_CREATED'
+            ORDER BY ledger_id DESC LIMIT 6""").fetchall()
+        for parent,payload,start in events:
+            try:
+                row=_request_edge(conn,runtime,parent,json.loads(payload),start)
+                s.validate_requests(dict(rows=result["rows"]+[row],rejected=result["rejected"]))
+            except ROW_ERRORS:
+                result["rejected"]+=1
+            else:
+                result["rows"].append(row)
+        return result
+    finally:
+        conn.row_factory=original
+
+def _request_edge(conn,runtime,parent,event,start):
+    def office(code):
+        return code if code in s.OFFICES else "OTHER"
+    rid=event["request_id"]
+    req=conn.execute("SELECT * FROM work_requests WHERE request_id=?",(rid,)).fetchone()
+    s.require(req and req["work_order_id"]==parent and event=={k:req[k] for k in
+        ("request_id","issuer_employee_id","recipient_office","objective")})
+    source,=conn.execute("""SELECT payload FROM ledger_events WHERE aggregate_type='Employee'
+        AND aggregate_id=? AND event_type='EMPLOYEE_REGISTERED' AND ledger_id<?""",
+        (req["issuer_employee_id"],start)).fetchall()
+    projection=runtime.handoff_projection(rid)
+    child=projection["child_work_order_id"]
+    links=conn.execute("SELECT parent_work_order_id,child_work_order_id FROM work_order_links WHERE relation=?",
+                       ("WORK_REQUEST:"+rid,)).fetchall()
+    history=conn.execute("""SELECT ledger_id,event_type,payload FROM ledger_events
+        WHERE aggregate_type='WorkOrder' AND aggregate_id=? AND event_type IN
+        ('WORK_REQUEST_CREATED','WORK_REQUEST_ACCEPTED','WORK_REQUEST_COMPLETED')
+        AND json_extract(payload,'$.request_id')=? ORDER BY ledger_id""",(parent,rid)).fetchall()
+    state={"OPEN":"OPEN","ACCEPTED":"ASSIGNED","COMPLETED":"COMPLETED"}[req["status"]]
+    expected=["WORK_REQUEST_CREATED","WORK_REQUEST_ACCEPTED","WORK_REQUEST_COMPLETED"]
+    s.require(history[0][0]==start and [x[1] for x in history]==expected[:{"OPEN":1,"ASSIGNED":2,"COMPLETED":3}[state]])
+    row=dict(sender=office(json.loads(source[0])["office_id"]),receiver=office(req["recipient_office"]),
+             parent=work_alias(parent),child=None,state=state,artifact=False)
+    if state=="OPEN":
+        s.require(not links)
+        return row
+    emp=req["recipient_employee_id"]
+    s.require(projection["receiver_assignment_recorded"] and len(links)==1 and parent!=child)
+    s.require(json.loads(history[1][2])==dict(request_id=rid,employee_id=emp,child_work_order_id=child))
+    order=conn.execute("SELECT * FROM work_orders WHERE work_order_id=?",(child,)).fetchone()
+    s.require(order and order["recipient_employee_id"]==emp and order["recipient_office"]==req["recipient_office"])
+    s.require((order["status"]=="COMPLETED")== (state=="COMPLETED"))
+    if state=="COMPLETED":
+        s.require(json.loads(history[2][2])==dict(request_id=rid,child_work_order_id=child,summary=req["response_note"]))
+        s.require(conn.execute("""SELECT 1 FROM ledger_events WHERE aggregate_type='WorkOrder'
+            AND aggregate_id=? AND event_type='EMPLOYEE_WORK_FINISHED' AND json_extract(payload,'$.employee_id')=?
+            AND ledger_id>? AND ledger_id<?""",(child,emp,history[1][0],history[2][0])).fetchone())
+    for aid in projection["artifact_ids"]:
+        s.require(conn.execute("""SELECT 1 FROM ledger_events WHERE aggregate_type='WorkOrder'
+            AND aggregate_id=? AND event_type='ARTIFACT_CREATED' AND json_extract(payload,'$.artifact_id')=?
+            AND ledger_id>?""",(child,aid,history[1][0])).fetchone())
+    return dict(row,child=work_alias(child),artifact=projection["artifact_submitted"])
+
 def build_v2(base,now,*,report=None,include_report=False,include_execution=False):
     db=a.private_file(a.ROOT/"institutional-work.sqlite")
     with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5) as conn:
@@ -233,6 +304,10 @@ def build_v2(base,now,*,report=None,include_report=False,include_execution=False
         rows=attempts(conn,now,rejected=bad_attempts)
         if len(rows)+len(bad_attempts)!=min(count,20):raise ValueError("ATTEMPT_COVERAGE")
         executions=execution_rows(conn,now,rejected=bad_execution,trace=os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1") if include_execution else None
+        requests=None
+        if include_execution and os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1" and os.getenv("QT_SOP_REQUESTS_ENABLED")=="1":
+            try:requests=request_summary(conn)
+            except (sqlite3.Error,ImportError):pass  # absent extension must not erase base status
         selected_execution=min(10,conn.execute("SELECT count(*) FROM ledger_events WHERE aggregate_type='SOPExecution' AND event_type='SOP_EXECUTION_STARTED'").fetchone()[0]) if include_execution else 0
         if include_execution and len(executions)+len(bad_execution)!=selected_execution:raise ValueError("EXECUTION_COVERAGE")
     quality={"attempts_rejected":len(bad_attempts),"execution_rejected":len(bad_execution),"report_rejected":False}
@@ -245,6 +320,8 @@ def build_v2(base,now,*,report=None,include_report=False,include_execution=False
         # Preserve the base status when the optional labels exceed the signed wire budget.
         if len(s.canon(body))>s.MAX-512:
             for row in executions:row.pop("trace",None)
+    if requests is not None and len(s.canon(dict(body,requests=requests)))<=s.MAX-512:
+        body["requests"]=requests
     return s.validate_v2(body,now)
 def publish(body,target=FILE):
     if target not in (FILE,ROOT/"status-v2.json"):raise ValueError("STATUS_TARGET")

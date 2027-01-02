@@ -453,6 +453,7 @@ class OrgActivity(unittest.TestCase):
                 self.assertEqual(tree.count('data-office="'+role+'"'),1)
             self.assertIn("독립 거부권",tree)
             self.assertIn("독립 직보",tree)
+            self.assertEqual(tree.count("data-qt-requests"),1)
 
     def test_live_slots_and_scenario_isolation(self):
         page=u.home("office")
@@ -463,6 +464,7 @@ class OrgActivity(unittest.TestCase):
             self.assertEqual(u.fragment("/operations")[1].count(slot),1)
             self.assertIn('data-qt-history="'+role+'"',u.fragment("/operations/live/"+role)[1])
             self.assertNotIn("data-qt-history",u.fragment("/operations/scenario/"+role)[1])
+        self.assertNotIn("data-qt-requests",u.fragment("/operations/scenario")[1])
         self.assertNotIn("data-qt-last",u.fragment("/operations/scenario")[1])
 
     def test_clock_privacy_and_feature_gates(self):
@@ -494,6 +496,14 @@ class OrgActivity(unittest.TestCase):
             self.assertNotIn("trace",clock()["execution"][0])
             u.os.environ["QT_SOP_WORK_TRACE_ENABLED"]="1"
             self.assertEqual(clock()["execution"],activity["execution"])
+            activity["quality"]=dict(attempts_rejected=0,execution_rejected=0,report_rejected=False)
+            activity["requests"]=dict(rows=[],rejected=0)
+            u.os.environ["QT_SOP_REQUESTS_ENABLED"]="0"
+            self.assertNotIn("requests",clock())
+            u.os.environ["QT_SOP_REQUESTS_ENABLED"]="1"
+            self.assertEqual(clock()["requests"],activity["requests"])
+            u.os.environ["QT_SOP_WORK_TRACE_ENABLED"]="0"
+            self.assertNotIn("requests",clock())
             activity["execution"][0]["private"]="hidden"
             self.assertIsNone(clock()["execution"])
             u.os.environ["QT_SOP_STATUS_V2_ENABLED"]="0"

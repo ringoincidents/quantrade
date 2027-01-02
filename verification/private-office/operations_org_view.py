@@ -59,7 +59,8 @@ def hierarchy(p=None, *, primary=False):
     return ('<div class="qt-tree"><div class="qt-chief">Founder<small>최종 의사결정</small></div>'
             '<div class="qt-leads">'+card("AUD","독립 직보")+card("HQ","업무 조율")+card("IC","투자 심의")+'</div>'
             '<div class="qt-branches">'+''.join(groups)+'</div>'
-            '<p class="muted">부서를 선택하면 업무 기록을 볼 수 있습니다. 연결선은 조직 편제를 나타냅니다.</p></div>')
+            '<p class="muted">부서를 선택하면 업무 기록을 볼 수 있습니다. 연결선은 조직 편제를 나타냅니다.</p></div>'
+            '<section class="qt-edges" data-qt-requests><h3>부서 간 업무 요청</h3><p>요청 기록 미연결</p></section>')
 
 def render(mode='live',role=None,local_status=None,now=None):
     now=int(datetime.now(timezone.utc).timestamp()) if now is None else now

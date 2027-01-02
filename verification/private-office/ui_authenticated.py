@@ -107,6 +107,12 @@ body{color:var(--ink);background:#d7d7d5;word-break:keep-all;overflow-wrap:anywh
  dialog{padding:14px}.sheethead{top:-14px}.sheethead h2{font-size:18px}.sheetbody{word-break:normal}}
 @media(max-width:360px){.qt-work>a{padding:10px 8px;font-size:13px}.qt-work>a:after{display:none}
  .qt-totals>div{padding-left:6px}.qt-head{flex-wrap:wrap}.qt-work small{letter-spacing:-.045em}}
+.qt-edges{margin:16px 0;overflow-wrap:anywhere}
+.qt-edges ol{list-style:none;margin:8px 0;padding:0}
+.qt-edges li{padding:10px 0;border-top:1px solid #d7e2df}
+.qt-edges strong{display:block;font-size:14px;color:#174943}
+.qt-edges a{display:inline-block;padding:8px 2px;text-decoration:underline;text-underline-offset:3px}
+.qt-edges code{display:block;font-size:12px;line-height:1.7;color:#405b59}
 .qt-tree{--line:#a8bbb9;--deep:#143f40;container-type:inline-size;color:#193435;padding:12px 0}
 .qt-tree *{box-sizing:border-box;min-width:0}
 .qt-chief{margin:auto;width:47%;max-width:220px;background:var(--deep);color:white;text-align:center;padding:10px;border-radius:6px;font-size:17px;font-weight:650}
@@ -410,7 +416,36 @@ function describeTrace(li,x){
  pair('전달 · 인수',recorded?'전달 미확인 · 기록 당시 미인수':'미확인');
  li.append(dl);
 }
+function paintRequests(box,role){
+ box.replaceChildren();
+ const requests=snapshot?.requests;
+ function put(root,tag,text){const x=document.createElement(tag);x.textContent=text;root.append(x);return x}
+ put(box,'h3',role?'보낸 요청과 받은 요청':'부서 간 업무 요청');
+ if(!requests){put(box,'p','요청 기록 미연결');return}
+ put(box,'small','전체 최근 요청 6건 이내 · '+kst(snapshot.local_status.generated_at)+' 기준');
+ if(requests.rejected)put(box,'p','연결 검증 실패 '+requests.rejected+'건 제외 · 전체 기준');
+ const rows=requests.rows.filter(x=>!role||x.sender===role||x.receiver===role);
+ if(!rows.length){put(box,'p','이 범위에 표시할 요청 없음');return}
+ put(box,'p','화살표는 요청 방향입니다. 산출물 전달과 최종 인수 여부는 확인되지 않았습니다.');
+ const list=put(box,'ol','');
+ for(const x of rows){
+  const li=put(list,'li','');
+  const direction=!role?'':x.sender===x.receiver?'내부 · ':x.sender===role?'보냄 · ':'받음 · ';
+  put(li,'strong',direction+({OPEN:'배정 대기',ASSIGNED:'하위 업무 배정',COMPLETED:'하위 업무 종료'})[x.state]+
+      (x.artifact?' · 산출물 등록 확인':x.child?' · 산출물 미확인':''));
+  function office(code){
+   if(code===role||!snapshot.local_status.roles||!Object.hasOwn(snapshot.local_status.roles,code)){
+    put(li,'span',code==='OTHER'?'기타 부서':code);return
+   }
+   put(li,'a',code).href=link('/operations/live/'+code);
+  }
+  office(x.sender);put(li,'span',' → ');office(x.receiver);
+  put(li,'code','상위 W-'+x.parent);
+  if(x.child)put(li,'code','↳ 하위 W-'+x.child);
+ }
+}
 function paintDepartment(){
+ for(const box of document.querySelectorAll('[data-qt-requests]'))paintRequests(box,null);
  const runs=snapshot?.execution??null, attempts=snapshot?.attempts??null;
  const quality=snapshot?.quality;
  for(const el of document.querySelectorAll('[data-qt-last]')){
@@ -434,6 +469,7 @@ function paintDepartment(){
    const list=add('ol','');
    for(const x of selected){const li=document.createElement('li');li.textContent=format(x);if(format===executionText)describeTrace(li,x);list.append(li)}
   }
+  const edges=add('section','');edges.className='qt-edges';paintRequests(edges,role);
   section('실행 기록 · 전체 최근 10건 기준',runs,executionText,snapshot.execution_projection==='DISABLED'?'실행 기록 표시 비활성':'실행 구간 미연결');
   const incoming=(runs||[]).filter(x=>x.trace?.receiver===role);
   if(incoming.length){
@@ -632,6 +668,9 @@ class Handler(legacy.Handler):
                 if v2_enabled:
                     body["attempts"]=activity["attempts"] if activity is not None else None
                     body["execution"]=activity.get("execution") if activity is not None and os.environ.get("QT_SOP_EXECUTION_ENABLED")=="1" else None
+                    if (body["execution"] is not None and os.getenv("QT_SOP_WORK_TRACE_ENABLED")=="1"
+                            and os.getenv("QT_SOP_REQUESTS_ENABLED")=="1" and "requests" in activity):
+                        body["requests"]=activity["requests"]
                     if body["execution"] is not None and os.getenv("QT_SOP_WORK_TRACE_ENABLED")!="1":
                         body["execution"]=[{k:v for k,v in x.items() if k!="trace"} for x in body["execution"]]
                     body["quality"]=activity.get("quality") if activity is not None else None

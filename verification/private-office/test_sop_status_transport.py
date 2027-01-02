@@ -30,6 +30,17 @@ class StatusTransportTests(unittest.TestCase):
     def respond(self, obj, now=NOW, loader=packet):
         return s.respond_v2(obj, now, RK, SK, loader, replay_guard=self.guard)
 
+    def test_request_profile(self):
+        data=packet()
+        row=dict(sender="DATA",receiver="TECH",parent="a"*16,child=None,state="OPEN",artifact=False)
+        data["requests"]=dict(rows=[row],rejected=0)
+        for profile in (s.V2_PROFILE,s.TRACE_PROFILE,s.REQUEST_PROFILE):
+            obj=s.request_v2(NOW,RK,profile=profile)
+            checked=s.verify_v2(obj,self.respond(obj,loader=lambda:data),NOW,SK)
+            self.assertEqual("requests" in checked,profile==s.REQUEST_PROFILE)
+        for bad in (dict(accepted=True),dict(artifact=True),dict(sender="private"),dict(parent="private"),dict(state="COMPLETED")):
+            with self.assertRaises(ValueError):s.validate_v2(dict(data,requests=dict(rows=[dict(row,**bad)],rejected=0)),NOW)
+
     def test_trace_profile_is_bound_and_old_profile_gets_no_ids(self):
         data=packet()
         row=data["execution"][0]

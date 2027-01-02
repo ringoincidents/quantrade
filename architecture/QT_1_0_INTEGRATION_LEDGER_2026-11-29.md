@@ -494,3 +494,11 @@ Reuse signed, authenticated SOP clock projection in the existing owner organizat
 
 ### B12 follow-up · hierarchy and bounded work trace (2027-01-01)
 Retain the fifteen existing roles and four SOP groups. The authenticated organization and operations views share a hierarchy, including independent escalation. New diagnostics are gated off by default (QT_SOP_WORK_TRACE_ENABLED, plus existing execution and status flags). No enablement authorized. Do not mix the new runner failure payload with legacy-only readers. Update compatible readers before any separately approved rollout. Display labels are aliases, not join authority. Only required inputs, bounded missing codes, coarse failure stages and intended routing are shown. Local result evidence is not delivery or acceptance. No inferred work edges. Existing quality-profile clients receive no trace fields. Over-budget label sets are omitted. No remote browser or production acceptance.
+
+### B12 · explicit request dependencies (2027-01-02)
+
+Parent 163d3c79cc20c818fa0d0a27307f8661bed5e02c. Reuse OrganizationRuntime.handoff_projection on the verified read-only snapshot. Show at most six latest WorkRequest creation events across offices. Reconcile assignments, child work and recorded results. Exclude inconsistent rows with a count. Other request states remain unsupported. A target, assignment, artifact or finished child cannot prove delivery or final acceptance.
+
+WORK_REQUEST_V1 is optional and off by default. QT_SOP_REQUESTS_ENABLED also requires the existing execution and trace gates on the v2 path. Upgrade readers before any separately approved enablement. Missing or oversized projections show as disconnected. Legacy profiles receive no request list. No production changes.
+
+Offline checks in verification/private-office include LocalCycleTest.test_request_links and test_read_only_request_window, StatusTransportTests.test_request_profile and OrgActivity. Three boundary checks failed before implementation. Twelve local suites ran 652 unique tests, 650 passed and two archive permission fixtures skipped. Synthetic DOM expiry and recovery checked separately. Browser, live cross-host evidence and independent QA pending.
