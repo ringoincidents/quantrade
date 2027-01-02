@@ -1,0 +1,83 @@
+"""Read-only operational telemetry, isolated from synthetic Chart Lab commands.
+Only fixed role states, counts and timestamps may leave the local host.
+Existing mTLS client identity is reused, HMAC keys domain-separated.
+"""
+import hashlib,hmac,json,re,secrets,time,ssl
+from datetime import datetime,timezone
+from urllib.parse import urlsplit
+from urllib.request import Request,build_opener,ProxyHandler,HTTPSHandler,HTTPRedirectHandler
+
+PATH="/internal/v1/qt-sop-status"
+SCHEMA="QT-SOP-STATUS-v1"
+ROLES=("HQ","CLI","STR","DATA","MACRO","FUND","TECH","CTR","PORT","RISK","IC","DEC","EXEC","PERF","AUD")
+STATES={"PARTIAL_REFERENCE","BLOCKED","UNAVAILABLE"}
+MAX=8192
+TTL=60
+def require(v):
+    if not v:raise ValueError("SOP_STATUS_CONTRACT")
+def canon(x):return json.dumps(x,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+def key(k,direction):return hmac.new(k,b"qt-sop-status-v1:"+direction,hashlib.sha256).digest()
+def sign(x,k):return {**x,"signature":hmac.new(k,canon(x),hashlib.sha256).hexdigest()}
+def check(x,k):
+    require(isinstance(x,dict) and isinstance(x.get("signature"),str))
+    p={a:b for a,b in x.items() if a!="signature"}
+    require(hmac.compare_digest(sign(p,k)["signature"],x["signature"]))
+    return p
+def counter(x,limit=100000):return type(x) is int and 0<=x<=limit
+def validate(body,now):
+    require(isinstance(body,dict) and set(body)=={"schema","generated_at","report_at","issuer_count","reference_cells","required_cells","roles","attempt_count","accepted","order_authorized"})
+    require(body["schema"]==SCHEMA and body["order_authorized"] is False and body["accepted"]==0 and type(body["accepted"]) is int)
+    require(counter(body["generated_at"],2**40) and 0<=now-body["generated_at"]<=900)
+    require(body["report_at"] is None or counter(body["report_at"],2**40) and body["report_at"]<=body["generated_at"])
+    require(all(counter(body[k]) for k in ("issuer_count","reference_cells","required_cells","attempt_count")))
+    require(body["reference_cells"]<=body["required_cells"])
+    require(isinstance(body["roles"],dict) and set(body["roles"])==set(ROLES) and all(v in STATES for v in body["roles"].values()))
+    if body["report_at"] is None:
+        require(body["issuer_count"]==body["reference_cells"]==body["required_cells"]==0 and all(v=="UNAVAILABLE" for v in body["roles"].values()))
+    return body
+def request(now,k):
+    return sign({"schema":SCHEMA,"nonce":secrets.token_hex(16),"issued_at":now},key(k,b"request"))
+def respond(obj,now,rk,sk,loader):
+    v=check(obj,key(rk,b"request"))
+    require(set(v)=={"schema","nonce","issued_at"} and v["schema"]==SCHEMA and isinstance(v["nonce"],str) and re.fullmatch(r"[a-f0-9]{32}",v["nonce"]))
+    require(type(v["issued_at"]) is int and 0<=now-v["issued_at"]<TTL)
+    b=validate(loader(),now)
+    return sign({"schema":SCHEMA,"nonce":v["nonce"],"request_sha":hashlib.sha256(canon(obj)).hexdigest(),"checked_at":now,"body":b},key(sk,b"response"))
+def verify(obj,reply,now,sk):
+    v=check(reply,key(sk,b"response"))
+    require(set(v)=={"schema","nonce","request_sha","checked_at","body"} and v["schema"]==SCHEMA and v["nonce"]==obj["nonce"] and v["request_sha"]==hashlib.sha256(canon(obj)).hexdigest())
+    require(type(v["checked_at"]) is int and obj["issued_at"]<=v["checked_at"]<=now<obj["issued_at"]+TTL)
+    return validate(v["body"],now)
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kw):return None
+def fetch(lab):
+    u=urlsplit(lab.url)
+    require(u.scheme=="https" and u.hostname and u.port and not(u.username or u.password or u.query or u.fragment) and u.path=="/internal/v1/qt-chart-lab")
+    require(lab.ctx.check_hostname and lab.ctx.verify_mode==ssl.CERT_REQUIRED)
+    obj=request(int(time.time()),lab.rk)
+    url=u._replace(path=PATH).geturl()
+    with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=lab.ctx)).open(Request(url,data=canon(obj),headers={"Content-Type":"application/json"},method="POST"),timeout=5) as r:
+        require(r.status==200 and r.geturl()==url)
+        raw=r.read(MAX+1)
+    require(len(raw)<=MAX)
+    v=json.loads(raw);require(canon(v)==raw)
+    return verify(obj,v,int(time.time()),lab.sk)
+def summary(b):
+    if b is None:return "실제 업무 기록 미연결"
+    t=datetime.fromtimestamp(b["generated_at"],timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("Asia/Seoul")).strftime("%H:%M")
+    p=sum(v=="PARTIAL_REFERENCE" for v in b["roles"].values())
+    return f"실제 원장 {t} · 참고분석 {p}/15부서 · 정식 인수 {b['accepted']}건"
+def selftest():
+    now=1800000000;rk=b"a"*32;sk=b"b"*32
+    b={"schema":SCHEMA,"generated_at":now,"report_at":now-5,"issuer_count":2,"reference_cells":4,"required_cells":99,"roles":{r:"BLOCKED" for r in ROLES},"attempt_count":3,"accepted":0,"order_authorized":False}
+    obj=request(now,rk);reply=respond(obj,now,rk,sk,lambda:b)
+    assert verify(obj,reply,now,sk)==b
+    for bad in ({**b,"account_id":"secret"},{**b,"generated_at":now-901},{**b,"order_authorized":True}):
+        try:respond(obj,now,rk,sk,lambda:bad)
+        except ValueError:continue
+        raise AssertionError("unsafe projection")
+    try:verify(request(now,rk),reply,now,sk)
+    except ValueError:pass
+    else:raise AssertionError("reply binding")
+    print("QT_SOP_STATUS_CONTRACT_PASS")
+if __name__=="__main__":selftest()
